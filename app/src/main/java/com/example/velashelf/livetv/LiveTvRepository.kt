@@ -1,0 +1,159 @@
+package com.example.velashelf.livetv
+
+import android.util.Log
+import com.example.velashelf.data.SettingsStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class LiveTvState(
+    val channels: List<Channel> = emptyList(),
+    val tuners: List<Tuner> = emptyList(),
+    val scanning: Boolean = false,
+    val hasScanned: Boolean = false,
+    val status: String? = null,
+    /** Programme guide by channel URL; empty for channels with no guide data. */
+    val guide: Map<String, List<Programme>> = emptyMap(),
+)
+
+/** Merges auto-discovered HDHomeRun tuners, manual tuner IPs, custom streams and M3U playlists. */
+class LiveTvRepository(
+    private val store: SettingsStore,
+    private val scope: CoroutineScope,
+) {
+    private val _state = MutableStateFlow(LiveTvState())
+    val state: StateFlow<LiveTvState> = _state.asStateFlow()
+
+    private var lastDiscovered: List<Tuner> = emptyList()
+    private var job: Job? = null
+    private var guideJob: Job? = null
+
+    /**
+     * @param rescan run UDP auto-discovery again; when false, reuse the tuners found last time
+     *   (used after editing manual IPs / custom streams so the list updates quickly).
+     */
+    fun refresh(rescan: Boolean = true) {
+        job?.cancel()
+        guideJob?.cancel()
+        job = scope.launch {
+            _state.update { it.copy(scanning = true, status = if (rescan) "Searching for tuners…" else "Updating channels…") }
+            val prefs = store.tv.first()
+
+            if (rescan || !_state.value.hasScanned) {
+                lastDiscovered = HdHomeRunDiscovery.discover()
+            }
+            val discoveredIps = lastDiscovered.map { it.ip }.toSet()
+            val tunerSeeds = lastDiscovered + prefs.manualIps
+                .filter { it !in discoveredIps }
+                .map { Tuner(ip = it, discovered = false) }
+
+            val (tuners, ota) = coroutineScope {
+                val results = tunerSeeds.map { tuner ->
+                    async {
+                        try {
+                            val lineup = ChannelSources.fetchHdHomeRunLineup(tuner.ip)
+                            tuner.copy(channelCount = lineup.size) to lineup
+                        } catch (e: Exception) {
+                            Log.w(TAG, "lineup failed for ${tuner.ip}", e)
+                            tuner.copy(error = e.message ?: "Unreachable") to emptyList()
+                        }
+                    }
+                }.awaitAll()
+                results.map { it.first } to results.flatMap { it.second }
+            }
+
+            val playlists = coroutineScope {
+                prefs.playlists.map { url ->
+                    async {
+                        runCatching { ChannelSources.fetchPlaylist(url) }
+                            .onFailure { Log.w(TAG, "playlist failed: $url", it) }
+                            .getOrNull()
+                    }
+                }.awaitAll().filterNotNull()
+            }
+            val playlistChannels = playlists.flatMap { it.channels }
+
+            val custom = prefs.customStreams.map {
+                Channel(number = "", name = it.name, url = it.url, source = ChannelSource.CUSTOM)
+            }
+
+            val otaSorted = ota
+                .distinctBy { it.number }
+                .sortedWith(compareBy<Channel>({ it.number.majorNumber() }, { it.number.minorNumber() }))
+            val channels = (otaSorted + custom + playlistChannels).distinctBy { it.url }
+
+            _state.value = LiveTvState(
+                channels = channels,
+                tuners = tuners,
+                scanning = false,
+                hasScanned = true,
+                status = when {
+                    channels.isNotEmpty() -> "${channels.size} channels available"
+                    tuners.isEmpty() -> "No HDHomeRun tuners found on your network"
+                    else -> "No channels found"
+                },
+                // Keep showing the old guide until the new one arrives.
+                guide = _state.value.guide.filterKeys { url -> channels.any { it.url == url } },
+            )
+            loadGuide(tuners, channels, playlists.mapNotNull { it.guideUrl }.distinct())
+        }
+    }
+
+    /** Loads the programme guide in the background and refreshes it every half hour. */
+    private fun loadGuide(tuners: List<Tuner>, channels: List<Channel>, guideUrls: List<String>) {
+        guideJob?.cancel()
+        if (channels.isEmpty()) return
+        guideJob = scope.launch {
+            while (true) {
+                val byUrl = HashMap<String, List<Programme>>()
+
+                val byNumber = HashMap<String, List<Programme>>()
+                for (tuner in tuners.filter { it.error == null }) {
+                    runCatching { GuideSources.fetchHdHomeRunGuide(tuner.ip) }
+                        .onSuccess { byNumber.putAll(it) }
+                        .onFailure { Log.w(TAG, "guide failed for ${tuner.ip}", it) }
+                }
+                for (channel in channels) {
+                    if (channel.source == ChannelSource.OTA) byNumber[channel.number]?.let { byUrl[channel.url] = it }
+                }
+
+                val listed = channels.filter { it.source == ChannelSource.PLAYLIST }
+                if (listed.isNotEmpty()) {
+                    val ids = listed.mapNotNull { it.guideId }.toSet()
+                    val names = listed.map { it.name.lowercase() }.toSet()
+                    for (url in guideUrls) {
+                        runCatching { GuideSources.fetchXmltv(url, ids, names) }
+                            .onSuccess { xmltv ->
+                                for (channel in listed) {
+                                    if (channel.url in byUrl) continue
+                                    val id = channel.guideId?.takeIf { it in xmltv.byId }
+                                        ?: xmltv.idByName[channel.name.lowercase()]
+                                    xmltv.byId[id]?.let { byUrl[channel.url] = it }
+                                }
+                            }
+                            .onFailure { Log.w(TAG, "guide failed: $url", it) }
+                    }
+                }
+
+                _state.update { it.copy(guide = byUrl) }
+                delay(30 * 60_000L)
+            }
+        }
+    }
+
+    private fun String.majorNumber(): Int = substringBefore('.').toIntOrNull() ?: Int.MAX_VALUE
+    private fun String.minorNumber(): Int = substringAfter('.', "0").toIntOrNull() ?: 0
+
+    private companion object {
+        const val TAG = "LiveTvRepository"
+    }
+}

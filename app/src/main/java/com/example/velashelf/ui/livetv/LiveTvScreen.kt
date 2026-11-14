@@ -1,0 +1,425 @@
+package com.example.velashelf.ui.livetv
+
+import android.text.format.DateFormat
+import android.view.KeyEvent
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Icon
+import androidx.tv.material3.LocalContentColor
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Surface
+import androidx.tv.material3.Text
+import com.example.velashelf.livetv.Channel
+import com.example.velashelf.livetv.LiveTvState
+import com.example.velashelf.livetv.Programme
+import com.example.velashelf.livetv.nowAndNext
+import com.example.velashelf.player.PlaybackStatus
+import com.example.velashelf.player.VlcVideo
+import com.example.velashelf.ui.components.GlassButton
+import com.example.velashelf.ui.components.GlassCard
+import com.example.velashelf.ui.components.TvFocus
+import com.example.velashelf.ui.components.requestFocusSafely
+import com.example.velashelf.ui.theme.GlassPanel
+import com.example.velashelf.ui.theme.GlassStroke
+import com.example.velashelf.ui.theme.Ink
+import com.example.velashelf.ui.theme.LiveRed
+import com.example.velashelf.ui.theme.TextPrimary
+import com.example.velashelf.ui.theme.TextSecondary
+import com.example.velashelf.ui.theme.TextTertiary
+import kotlinx.coroutines.delay
+import java.util.Date
+
+private const val ENTRY_TIMEOUT_MS = 2000L
+private const val MAX_ENTRY = 6
+
+/**
+ * Full-screen libVLC player.
+ * D-pad Up/Down (or CH+/CH-) surf, Left opens the slide-over guide, OK shows channel info,
+ * number keys jump straight to a channel, Back closes the guide or returns Home.
+ */
+@Composable
+fun LiveTvScreen(
+    state: LiveTvState,
+    initialUrl: String?,
+    favorites: Set<String>,
+    onToggleFavorite: (Channel) -> Unit,
+    onChannelWatched: (Channel) -> Unit,
+    onBack: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onRescan: () -> Unit,
+) {
+    val channels = state.channels
+    if (channels.isEmpty()) {
+        NoChannels(state, onOpenSettings, onRescan, onBack)
+        return
+    }
+
+    // Tracked by URL, not list position, so a rescan that reorders the list keeps the same channel.
+    var currentUrl by remember { mutableStateOf(initialUrl) }
+    val index = channels.indexOfFirst { it.url == currentUrl }.coerceAtLeast(0)
+    val current = channels[index]
+
+    var guideOpen by remember { mutableStateOf(false) }
+    var infoTick by remember { mutableIntStateOf(0) }
+    var infoVisible by remember { mutableStateOf(true) }
+    var status by remember { mutableStateOf(PlaybackStatus.Idle) }
+    val rootFocus = remember { FocusRequester() }
+
+    // Channel number being typed on the remote, and the last number that matched nothing.
+    var entry by remember { mutableStateOf("") }
+    var entryMiss by remember { mutableStateOf<String?>(null) }
+
+    val context = LocalContext.current
+    val timeFormat = remember { DateFormat.getTimeFormat(context) }
+    val formatTime: (Long) -> String = { timeFormat.format(Date(it)) }
+    val now by produceState(System.currentTimeMillis()) {
+        while (true) {
+            delay(30_000)
+            value = System.currentTimeMillis()
+        }
+    }
+
+    fun commitEntry() {
+        val typed = entry
+        entry = ""
+        if (typed.isEmpty()) return
+        val match = findChannel(channels, typed)
+        if (match != null) currentUrl = match.url else entryMiss = typed
+    }
+
+    LaunchedEffect(current.url) { onChannelWatched(current) }
+    LaunchedEffect(index, infoTick) {
+        infoVisible = true
+        delay(5000)
+        infoVisible = false
+    }
+    LaunchedEffect(guideOpen) { if (!guideOpen) rootFocus.requestFocusSafely() }
+    LaunchedEffect(entry) {
+        if (entry.isNotEmpty()) {
+            delay(ENTRY_TIMEOUT_MS)
+            commitEntry()
+        }
+    }
+    LaunchedEffect(entryMiss) {
+        if (entryMiss != null) {
+            delay(ENTRY_TIMEOUT_MS)
+            entryMiss = null
+        }
+    }
+
+    BackHandler {
+        when {
+            guideOpen -> guideOpen = false
+            entry.isNotEmpty() -> entry = ""
+            else -> onBack()
+        }
+    }
+
+    fun surf(delta: Int) {
+        currentUrl = channels[(index + delta + channels.size) % channels.size].url
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .focusRequester(rootFocus)
+            .onKeyEvent { event ->
+                if (guideOpen || event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                val typed = entryChar(event.nativeKeyEvent.keyCode, entry)
+                if (typed != null) {
+                    if (entry.length < MAX_ENTRY) entry += typed
+                    entryMiss = null
+                    return@onKeyEvent true
+                }
+                when (event.key) {
+                    Key.DirectionUp, Key.ChannelUp -> { surf(1); true }
+                    Key.DirectionDown, Key.ChannelDown -> { surf(-1); true }
+                    Key.DirectionLeft, Key.Menu, Key.Guide -> { guideOpen = true; true }
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter ->
+                        { if (entry.isNotEmpty()) commitEntry() else infoTick++; true }
+                    Key.Info -> { infoTick++; true }
+                    else -> false
+                }
+            }
+            .focusable(),
+    ) {
+        VlcVideo(
+            url = current.url,
+            muted = false,
+            onStatus = { status = it },
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        // Hidden behind the guide, which is translucent and would show it through.
+        if (!guideOpen && (status == PlaybackStatus.Buffering || status == PlaybackStatus.Error)) {
+            GlassCard(Modifier.align(Alignment.Center), padding = PaddingValues(horizontal = 32.dp, vertical = 20.dp)) {
+                Text(
+                    if (status == PlaybackStatus.Buffering) "Tuning ${current.displayTitle()}…" else "Signal unavailable on ${current.displayTitle()}",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = TextPrimary,
+                )
+                if (status == PlaybackStatus.Error) {
+                    Text(
+                        "Press ▲ / ▼ to change channels, or ◀ for the guide.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondary,
+                    )
+                }
+            }
+        }
+
+        if (entry.isNotEmpty() || entryMiss != null) {
+            GlassCard(
+                Modifier.align(Alignment.TopEnd).padding(48.dp),
+                padding = PaddingValues(horizontal = 28.dp, vertical = 16.dp),
+            ) {
+                if (entry.isNotEmpty()) {
+                    Text(entry, style = MaterialTheme.typography.displaySmall, color = TextPrimary)
+                    Text(
+                        findChannel(channels, entry)?.displayTitle() ?: "No channel with this number",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondary,
+                    )
+                } else {
+                    Text("No channel $entryMiss", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = infoVisible && !guideOpen,
+            enter = slideInVertically { it } + fadeIn(),
+            exit = slideOutVertically { it } + fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            ChannelInfoBar(
+                channel = current,
+                index = index,
+                total = channels.size,
+                favorite = current.url in favorites,
+                programmes = state.guide[current.url].orEmpty(),
+                now = now,
+                formatTime = formatTime,
+            )
+        }
+
+        AnimatedVisibility(
+            visible = guideOpen,
+            enter = fadeIn(),
+            exit = fadeOut(),
+        ) {
+            GuideGrid(
+                channels = channels,
+                currentUrl = current.url,
+                favorites = favorites,
+                guide = state.guide,
+                now = now,
+                formatTime = formatTime,
+                onSelect = { channel ->
+                    currentUrl = channel.url
+                    guideOpen = false
+                },
+                onToggleFavorite = onToggleFavorite,
+            )
+        }
+    }
+}
+
+private fun Channel.displayTitle(): String =
+    listOf(number, name).filter { it.isNotBlank() }.joinToString(" ")
+
+/** The character a remote key adds to a channel number being typed, or null if it isn't one. */
+private fun entryChar(keyCode: Int, entry: String): Char? = when (keyCode) {
+    in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> '0' + (keyCode - KeyEvent.KEYCODE_0)
+    in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 -> '0' + (keyCode - KeyEvent.KEYCODE_NUMPAD_0)
+    // A dot or dash separates the sub-channel, as in 5.1.
+    KeyEvent.KEYCODE_PERIOD, KeyEvent.KEYCODE_NUMPAD_DOT, KeyEvent.KEYCODE_MINUS, KeyEvent.KEYCODE_NUMPAD_SUBTRACT ->
+        if (entry.isNotEmpty() && '.' !in entry) '.' else null
+    else -> null
+}
+
+/** Exact number first ("5.1"), otherwise the first sub-channel of that number ("5" finds "5.1"). */
+private fun findChannel(channels: List<Channel>, typed: String): Channel? {
+    val wanted = typed.trimEnd('.')
+    if (wanted.isEmpty()) return null
+    fun Channel.normal() = number.replace('-', '.')
+    return channels.firstOrNull { it.normal() == wanted }
+        ?: channels.firstOrNull { it.normal().substringBefore('.') == wanted }
+}
+
+@Composable
+private fun ChannelInfoBar(
+    channel: Channel,
+    index: Int,
+    total: Int,
+    favorite: Boolean,
+    programmes: List<Programme>,
+    now: Long,
+    formatTime: (Long) -> String,
+) {
+    val (current, next) = programmes.nowAndNext(now)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))))
+            .padding(horizontal = 64.dp, vertical = 40.dp),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(GlassPanel)
+                .border(1.dp, GlassStroke, RoundedCornerShape(24.dp))
+                .padding(horizontal = 32.dp, vertical = 22.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (channel.number.isNotBlank()) {
+                Text(channel.number, style = MaterialTheme.typography.displaySmall, color = TextPrimary)
+                Spacer(Modifier.width(28.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(9.dp).clip(CircleShape).background(LiveRed))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "LIVE · ${channel.source.label}" + if (favorite) " · ★ Favorite" else "",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TextSecondary,
+                    )
+                }
+                Text(
+                    channel.name,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (current != null) {
+                    Text(
+                        "Now: ${current.fullTitle()} · ${formatTime(current.start)} – ${formatTime(current.end)}",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (next != null) {
+                    Text(
+                        "Next: ${next.fullTitle()} · ${formatTime(next.start)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Spacer(Modifier.width(24.dp))
+            Column(horizontalAlignment = Alignment.End) {
+                Text("${index + 1} of $total", style = MaterialTheme.typography.labelLarge, color = TextSecondary)
+                Text("▲▼ Surf   ◀ Guide", style = MaterialTheme.typography.labelMedium, color = TextTertiary)
+            }
+        }
+    }
+}
+
+private fun Programme.fullTitle(): String = if (subtitle != null) "$title: $subtitle" else title
+
+@Composable
+private fun NoChannels(
+    state: LiveTvState,
+    onOpenSettings: () -> Unit,
+    onRescan: () -> Unit,
+    onBack: () -> Unit,
+) {
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { first.requestFocusSafely() }
+    BackHandler(onBack = onBack)
+
+    Box(Modifier.fillMaxSize().background(Ink), contentAlignment = Alignment.Center) {
+        GlassCard(Modifier.width(640.dp), padding = PaddingValues(40.dp)) {
+            Text("Live TV", style = MaterialTheme.typography.displaySmall, color = TextPrimary)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                when {
+                    state.scanning -> state.status ?: "Searching for tuners…"
+                    else -> (state.status ?: "No channels yet.") +
+                        "\nConnect an HDHomeRun on this network, enter its IP address, or add custom streams."
+                },
+                style = MaterialTheme.typography.bodyLarge,
+                color = TextSecondary,
+            )
+            Spacer(Modifier.height(28.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                GlassButton(
+                    "Live TV Settings",
+                    onClick = onOpenSettings,
+                    icon = Icons.Filled.Settings,
+                    modifier = Modifier.focusRequester(first),
+                )
+                GlassButton(
+                    if (state.scanning) "Scanning…" else "Scan Again",
+                    onClick = onRescan,
+                    icon = Icons.Filled.Refresh,
+                    enabled = !state.scanning,
+                )
+            }
+        }
+    }
+}

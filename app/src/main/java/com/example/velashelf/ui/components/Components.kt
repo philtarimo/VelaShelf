@@ -1,0 +1,255 @@
+package com.example.velashelf.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.tv.material3.Border
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Glow
+import androidx.tv.material3.Icon
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Surface
+import androidx.tv.material3.Text
+import com.example.velashelf.ui.theme.FocusGlow
+import com.example.velashelf.ui.theme.GlassFill
+import com.example.velashelf.ui.theme.GlassFillFocused
+import com.example.velashelf.ui.theme.GlassPanel
+import com.example.velashelf.ui.theme.GlassStroke
+import com.example.velashelf.ui.theme.Ink
+import com.example.velashelf.ui.theme.TextPrimary
+import com.example.velashelf.ui.theme.TextSecondary
+import com.example.velashelf.ui.theme.TextTertiary
+
+val TileShape = RoundedCornerShape(16.dp)
+
+/** Shared tvOS focus treatment: 1.08x scale, soft white glow, hairline white border. */
+object TvFocus {
+    @Composable
+    fun scale(focused: Float = 1.08f) = ClickableSurfaceDefaults.scale(focusedScale = focused, pressedScale = 0.98f)
+
+    @Composable
+    fun border(shape: androidx.compose.ui.graphics.Shape = TileShape) = ClickableSurfaceDefaults.border(
+        border = Border(BorderStroke(1.dp, GlassStroke), shape = shape),
+        focusedBorder = Border(BorderStroke(2.dp, Color.White.copy(alpha = 0.9f)), shape = shape),
+    )
+
+    @Composable
+    fun glow(elevation: Dp = 20.dp) = ClickableSurfaceDefaults.glow(
+        focusedGlow = Glow(elevationColor = FocusGlow, elevation = elevation),
+    )
+}
+
+/** Translucent dark glass container. */
+@Composable
+fun GlassCard(
+    modifier: Modifier = Modifier,
+    padding: PaddingValues = PaddingValues(28.dp),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier = modifier
+            .background(GlassPanel, RoundedCornerShape(24.dp))
+            .border(1.dp, GlassStroke, RoundedCornerShape(24.dp))
+            .padding(padding),
+        content = content,
+    )
+}
+
+/** A pill-shaped glass button with tvOS focus behaviour (inverts to white when focused). */
+@Composable
+fun GlassButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+) {
+    val shape = RoundedCornerShape(50)
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier,
+        shape = ClickableSurfaceDefaults.shape(shape),
+        scale = TvFocus.scale(1.05f),
+        glow = TvFocus.glow(12.dp),
+        border = ClickableSurfaceDefaults.border(),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = GlassFill,
+            contentColor = TextPrimary,
+            focusedContainerColor = Color.White,
+            focusedContentColor = Ink,
+            disabledContainerColor = GlassFill.copy(alpha = 0.05f),
+            disabledContentColor = TextTertiary,
+        ),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(10.dp))
+            }
+            Text(text, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+/** A full-width glass list row used by menus and settings. */
+@Composable
+fun GlassRow(
+    title: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    icon: ImageVector? = null,
+    leading: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    enabled: Boolean = true,
+    destructive: Boolean = false,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier,
+        shape = ClickableSurfaceDefaults.shape(shape),
+        scale = TvFocus.scale(1.03f),
+        glow = TvFocus.glow(10.dp),
+        border = ClickableSurfaceDefaults.border(),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Color.Transparent,
+            contentColor = if (destructive) Color(0xFFFF6B61) else TextPrimary,
+            focusedContainerColor = Color.White,
+            focusedContentColor = if (destructive) Color(0xFFD70015) else Ink,
+            disabledContainerColor = Color.Transparent,
+            disabledContentColor = TextTertiary,
+        ),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            when {
+                leading != null -> { leading(); Spacer(Modifier.width(16.dp)) }
+                icon != null -> {
+                    Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
+                    Spacer(Modifier.width(16.dp))
+                }
+            }
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                if (subtitle != null) {
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = androidx.tv.material3.LocalContentColor.current.copy(alpha = 0.7f),
+                    )
+                }
+            }
+            if (trailing != null) {
+                Spacer(Modifier.width(16.dp))
+                trailing()
+            }
+        }
+    }
+}
+
+/** D-pad friendly single-line text field (BasicTextField wrapped in glass). */
+@Composable
+fun TvTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    focusRequester: FocusRequester? = null,
+    onDone: () -> Unit = {},
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val shape = RoundedCornerShape(12.dp)
+    val focusManager = LocalFocusManager.current
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        singleLine = true,
+        interactionSource = interaction,
+        textStyle = TextStyle(color = TextPrimary, fontSize = 18.sp),
+        cursorBrush = SolidColor(TextPrimary),
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { onDone() }),
+        modifier = modifier
+            // A single-line field has no use for Up / Down, so they always move focus off it;
+            // otherwise some remotes leave the user stuck in the field.
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (event.key) {
+                    Key.DirectionDown -> focusManager.moveFocus(FocusDirection.Down)
+                    Key.DirectionUp -> focusManager.moveFocus(FocusDirection.Up)
+                    else -> false
+                }
+            }
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .background(if (focused) GlassFillFocused else GlassFill, shape)
+            .border(if (focused) 2.dp else 1.dp, if (focused) Color.White else GlassStroke, shape)
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+        decorationBox = { inner ->
+            Box(contentAlignment = Alignment.CenterStart) {
+                if (value.isEmpty()) Text(placeholder, color = TextTertiary, fontSize = 18.sp)
+                inner()
+            }
+        },
+    )
+}
+
+@Composable
+fun SectionHeader(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text.uppercase(),
+        modifier = modifier.padding(start = 4.dp, bottom = 8.dp),
+        style = MaterialTheme.typography.labelMedium,
+        color = TextSecondary,
+        letterSpacing = 1.5.sp,
+    )
+}
