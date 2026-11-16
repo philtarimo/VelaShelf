@@ -13,8 +13,8 @@ android {
         applicationId = "com.example.velashelf"
         minSdk = 23
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
 
     }
 
@@ -23,6 +23,13 @@ android {
             optimization {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
+            }
+            // Signed with this PC's debug key so it installs over the debug build without wiping
+            // settings. Fine for sideloading; the Play Store would need a dedicated upload key.
+            signingConfig = signingConfigs.getByName("debug")
+            // TV sticks and boxes are ARM; dropping the x86 video libraries halves the APK.
+            ndk {
+                abiFilters += listOf("armeabi-v7a", "arm64-v8a")
             }
         }
     }

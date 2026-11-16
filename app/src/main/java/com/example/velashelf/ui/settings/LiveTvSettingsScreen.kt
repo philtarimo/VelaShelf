@@ -60,6 +60,7 @@ fun LiveTvSettingsScreen(
     onRemoveStream: (CustomStream) -> Unit,
     onAddPlaylist: (String) -> Unit,
     onRemovePlaylist: (String) -> Unit,
+    onStereoAudio: (Boolean) -> Unit,
     onWatch: () -> Unit,
 ) {
     var ip by rememberSaveable { mutableStateOf("") }
@@ -95,6 +96,23 @@ fun LiveTvSettingsScreen(
                     onClick = onWatch,
                     icon = Icons.Filled.PlayArrow,
                     enabled = state.channels.isNotEmpty(),
+                )
+            }
+        }
+
+        item {
+            SectionHeader("Sound")
+            GlassCard(Modifier.fillMaxWidth(), padding = PaddingValues(12.dp)) {
+                GlassRow(
+                    title = if (prefs.stereoAudio) "Audio: Stereo (compatibility)" else "Audio: Standard",
+                    subtitle = if (prefs.stereoAudio) {
+                        "Mixed down to stereo. Press OK to go back to Standard."
+                    } else {
+                        "No sound on antenna channels? Press OK to switch to Stereo compatibility."
+                    },
+                    icon = Icons.Filled.Refresh,
+                    onClick = { onStereoAudio(!prefs.stereoAudio) },
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }

@@ -45,6 +45,7 @@ class SettingsStore(context: Context) {
         val LAST_NUMBER = stringPreferencesKey("tv_last_number")
         val TV_OPENED = booleanPreferencesKey("tv_opened")
         val FAV_CHANNELS = stringSetPreferencesKey("tv_favorite_channels")
+        val STEREO_AUDIO = booleanPreferencesKey("tv_stereo_audio")
 
         val WEATHER_PLACE = stringPreferencesKey("weather_place")
         val WEATHER_LAT = doublePreferencesKey("weather_lat")
@@ -79,6 +80,7 @@ class SettingsStore(context: Context) {
             lastChannelNumber = p[Keys.LAST_NUMBER],
             liveTvOpened = p[Keys.TV_OPENED] ?: false,
             favoriteChannels = p[Keys.FAV_CHANNELS] ?: emptySet(),
+            stereoAudio = p[Keys.STEREO_AUDIO] ?: false,
         )
     }.distinctUntilChanged()
 
@@ -178,6 +180,8 @@ class SettingsStore(context: Context) {
     }
 
     suspend fun setFahrenheit(fahrenheit: Boolean) = store.edit { it[Keys.WEATHER_F] = fahrenheit }
+
+    suspend fun setStereoAudio(stereo: Boolean) = store.edit { it[Keys.STEREO_AUDIO] = stereo }
 
     suspend fun toggleFavoriteChannel(url: String) = store.edit { p ->
         val current = p[Keys.FAV_CHANNELS] ?: emptySet()

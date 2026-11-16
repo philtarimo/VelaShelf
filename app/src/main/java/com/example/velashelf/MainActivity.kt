@@ -32,6 +32,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.draw.drawBehind
+import com.example.velashelf.player.AudioMode
 import com.example.velashelf.ui.components.LocalWallpaper
 import com.example.velashelf.ui.components.WallpaperPaint
 import com.example.velashelf.ui.components.drawWallpaper
@@ -154,6 +155,7 @@ class MainActivity : ComponentActivity() {
                                 state = liveTv,
                                 initialUrl = previewChannel?.url,
                                 favorites = tvPrefs.favoriteChannels,
+                                audioMode = if (tvPrefs.stereoAudio) AudioMode.STEREO else AudioMode.STANDARD,
                                 onToggleFavorite = { viewModel.toggleFavoriteChannel(it) },
                                 onChannelWatched = { viewModel.onChannelWatched(it) },
                                 onBack = { pop() },
@@ -192,6 +194,7 @@ class MainActivity : ComponentActivity() {
                                 onRemoveStream = { viewModel.removeCustomStream(it) },
                                 onAddPlaylist = { viewModel.addPlaylist(it) },
                                 onRemovePlaylist = { viewModel.removePlaylist(it) },
+                                onStereoAudio = { viewModel.setStereoAudio(it) },
                                 onWatch = {
                                     backStack.removeAll { it == Screen.LiveTv }
                                     push(Screen.LiveTv)

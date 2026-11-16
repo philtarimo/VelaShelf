@@ -69,6 +69,8 @@ import com.example.velashelf.livetv.Channel
 import com.example.velashelf.livetv.LiveTvState
 import com.example.velashelf.livetv.Programme
 import com.example.velashelf.livetv.nowAndNext
+import androidx.compose.foundation.layout.widthIn
+import com.example.velashelf.player.AudioMode
 import com.example.velashelf.player.PlaybackStatus
 import com.example.velashelf.player.VlcVideo
 import com.example.velashelf.ui.components.GlassButton
@@ -98,6 +100,7 @@ fun LiveTvScreen(
     state: LiveTvState,
     initialUrl: String?,
     favorites: Set<String>,
+    audioMode: AudioMode,
     onToggleFavorite: (Channel) -> Unit,
     onChannelWatched: (Channel) -> Unit,
     onBack: () -> Unit,
@@ -119,6 +122,7 @@ fun LiveTvScreen(
     var infoTick by remember { mutableIntStateOf(0) }
     var infoVisible by remember { mutableStateOf(true) }
     var status by remember { mutableStateOf(PlaybackStatus.Idle) }
+    var audioInfo by remember { mutableStateOf<String?>(null) }
     val rootFocus = remember { FocusRequester() }
 
     // Channel number being typed on the remote, and the last number that matched nothing.
@@ -203,9 +207,26 @@ fun LiveTvScreen(
         VlcVideo(
             url = current.url,
             muted = false,
+            audioMode = audioMode,
             onStatus = { status = it },
+            onAudioInfo = { audioInfo = it },
             modifier = Modifier.fillMaxSize(),
         )
+
+        // Say plainly why a channel is silent rather than leaving the user guessing.
+        if (!guideOpen && status == PlaybackStatus.Playing && current.audioUnsupported) {
+            GlassCard(
+                Modifier.align(Alignment.TopCenter).padding(top = 48.dp),
+                padding = PaddingValues(horizontal = 28.dp, vertical = 16.dp),
+            ) {
+                Text("No sound on this channel", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+                Text(
+                    "It broadcasts in ATSC 3.0 with AC-4 audio, which the built-in player can't decode.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary,
+                )
+            }
+        }
 
         // Hidden behind the guide, which is translucent and would show it through.
         if (!guideOpen && (status == PlaybackStatus.Buffering || status == PlaybackStatus.Error)) {
@@ -255,6 +276,11 @@ fun LiveTvScreen(
                 total = channels.size,
                 favorite = current.url in favorites,
                 programmes = state.guide[current.url].orEmpty(),
+                audio = when {
+                    current.audioUnsupported -> "Audio: AC-4 (not supported)"
+                    audioInfo != null -> "Audio: $audioInfo"
+                    else -> null
+                },
                 now = now,
                 formatTime = formatTime,
             )
@@ -311,6 +337,7 @@ private fun ChannelInfoBar(
     total: Int,
     favorite: Boolean,
     programmes: List<Programme>,
+    audio: String?,
     now: Long,
     formatTime: (Long) -> String,
 ) {
@@ -374,6 +401,16 @@ private fun ChannelInfoBar(
             Column(horizontalAlignment = Alignment.End) {
                 Text("${index + 1} of $total", style = MaterialTheme.typography.labelLarge, color = TextSecondary)
                 Text("▲▼ Surf   ◀ Guide", style = MaterialTheme.typography.labelMedium, color = TextTertiary)
+                if (audio != null) {
+                    Text(
+                        audio,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TextTertiary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 320.dp),
+                    )
+                }
             }
         }
     }

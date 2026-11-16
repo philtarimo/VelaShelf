@@ -1,6 +1,9 @@
 package com.example.velashelf.ui.home
 
-import android.os.Build
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -213,21 +216,20 @@ private fun IdleHero() {
 private fun AppHero(app: LauncherApp, loadArtwork: suspend (LauncherApp) -> AppArtwork) {
     val artwork by produceState<AppArtwork?>(null, app.id, app.version) { value = loadArtwork(app) }
     val art = artwork?.card
+    // A real blur filter is costly on TV-stick GPUs and re-runs on every frame of the crossfade.
+    // Shrinking the card to a few pixels and stretching it back gives the same soft glow for free.
+    val glow = remember(art) {
+        art?.let { Bitmap.createScaledBitmap(it.asAndroidBitmap(), 16, 9, true).asImageBitmap() }
+    }
 
     Box(Modifier.fillMaxSize()) {
-        if (art != null) {
+        if (glow != null) {
             Image(
-                bitmap = art,
+                bitmap = glow,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = 1.3f
-                        scaleY = 1.3f
-                        alpha = if (Build.VERSION.SDK_INT >= 31) 0.55f else 0.25f
-                    }
-                    .blur(80.dp),
+                filterQuality = FilterQuality.High,
+                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 0.5f },
             )
         }
         HeroScrims()

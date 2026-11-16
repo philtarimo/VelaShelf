@@ -181,6 +181,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun refreshChannels(rescan: Boolean = true) = liveTv.refresh(rescan)
 
+    fun setStereoAudio(stereo: Boolean) = viewModelScope.launch { store.setStereoAudio(stereo) }
+
     fun toggleFavoriteChannel(channel: Channel) = viewModelScope.launch {
         store.toggleFavoriteChannel(channel.url)
     }

@@ -2,6 +2,7 @@ package com.example.velashelf.player
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -19,6 +20,8 @@ import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.util.VLCVideoLayout
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 /** One LibVLC instance for the whole process (it's expensive to create). */
 object VlcEngine {
@@ -29,12 +32,14 @@ object VlcEngine {
         instance ?: LibVLC(
             context.applicationContext,
             arrayListOf(
-                "--network-caching=1200",
-                "--live-caching=1200",
-                "--deinterlace=1",
-                "--deinterlace-mode=yadif2x",
+                "--network-caching=1500",
+                "--live-caching=1500",
+                // No software deinterlacing: on a TV stick it pins the CPU (and forces every hardware
+                // decoded frame to be copied back to the CPU). TV decoders deinterlace by themselves.
+                "--deinterlace=0",
                 "--audio-time-stretch",
                 "--no-sub-autodetect-file",
+                "--no-spu",
             ),
         ).also { instance = it }
     }
@@ -42,63 +47,126 @@ object VlcEngine {
 
 enum class PlaybackStatus { Idle, Buffering, Playing, Error }
 
-class VlcController(context: Context) {
+/** How audio is sent to the TV. */
+enum class AudioMode(val vlcModule: String) {
+    /** Android AudioTrack: multichannel PCM, the normal choice. */
+    STANDARD("android_audiotrack"),
+
+    /** OpenSL ES: always mixed down to stereo; works on devices that stay silent with surround. */
+    STEREO("opensles_android"),
+}
+
+/**
+ * Wraps one libVLC player. Every libVLC call that can block (play, stop, release) runs on a
+ * private background thread, so network streams never freeze the remote's navigation.
+ */
+class VlcController(context: Context, audioMode: AudioMode) {
     private val libVlc = VlcEngine.get(context)
     val player = MediaPlayer(libVlc)
+    private val worker: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "vlc-player") }
+
     var status by mutableStateOf(PlaybackStatus.Idle)
         private set
 
+    /** Human-readable audio state, e.g. "Track 1 - [English]" or "No audio track". */
+    var audioInfo by mutableStateOf<String?>(null)
+        private set
+
+    @Volatile
     private var currentUrl: String? = null
 
+    @Volatile
+    private var released = false
+
     init {
+        player.setAudioOutput(audioMode.vlcModule)
         player.setEventListener { event ->
             when (event.type) {
                 MediaPlayer.Event.Opening -> status = PlaybackStatus.Buffering
                 MediaPlayer.Event.Buffering ->
                     if (event.buffering < 100f && status != PlaybackStatus.Playing) status = PlaybackStatus.Buffering
-                MediaPlayer.Event.Playing, MediaPlayer.Event.Vout ->
-                    if (event.type == MediaPlayer.Event.Playing || player.isPlaying) status = PlaybackStatus.Playing
+                MediaPlayer.Event.Playing -> {
+                    status = PlaybackStatus.Playing
+                    ensureAudio()
+                }
+                MediaPlayer.Event.Vout -> if (player.isPlaying) status = PlaybackStatus.Playing
+                MediaPlayer.Event.ESAdded, MediaPlayer.Event.ESSelected -> ensureAudio()
                 MediaPlayer.Event.EncounteredError, MediaPlayer.Event.EndReached -> status = PlaybackStatus.Error
                 MediaPlayer.Event.Stopped -> if (status != PlaybackStatus.Error) status = PlaybackStatus.Idle
             }
         }
     }
 
+    /**
+     * TV broadcasts often announce their audio a moment after the video, and libVLC can end up
+     * with no audio track selected. Pick the first real one when that happens.
+     */
+    private fun ensureAudio() {
+        if (released) return
+        worker.execute {
+            if (released) return@execute
+            runCatching {
+                val tracks = player.audioTracks?.filter { it.id >= 0 }.orEmpty()
+                if (tracks.isEmpty()) {
+                    audioInfo = "No audio track"
+                    return@runCatching
+                }
+                if (player.audioTrack < 0) player.setAudioTrack(tracks.first().id)
+                val selected = tracks.firstOrNull { it.id == player.audioTrack } ?: tracks.first()
+                audioInfo = selected.name
+            }.onFailure { Log.w(TAG, "audio track check failed", it) }
+        }
+    }
+
     fun play(url: String, muted: Boolean) {
-        if (url == currentUrl && player.isPlaying) return
+        if (released) return
         currentUrl = url
         status = PlaybackStatus.Buffering
-        val media = Media(libVlc, Uri.parse(url)).apply {
-            setHWDecoderEnabled(true, false)
-            addOption(":network-caching=1200")
-            addOption(":deinterlace=1")
-            if (muted) addOption(":no-audio")
+        audioInfo = null
+        worker.execute {
+            if (released || currentUrl != url) return@execute
+            if (player.isPlaying && player.media?.uri?.toString() == url) return@execute
+            val media = Media(libVlc, Uri.parse(url)).apply {
+                setHWDecoderEnabled(true, false)
+                if (muted) addOption(":no-audio")
+            }
+            player.media = media
+            media.release()
+            player.play()
         }
-        player.media = media
-        media.release()
-        player.play()
     }
 
     fun stop() {
-        val wasLoaded = currentUrl != null
         currentUrl = null
-        // Also stop a stream that is still tuning: isPlaying is false until the first frame, and
-        // leaving it would keep the tuner busy after Home goes to the background.
-        if (wasLoaded || player.isPlaying) player.stop()
         status = PlaybackStatus.Idle
+        audioInfo = null
+        if (released) return
+        // Also stops a stream that is still tuning: isPlaying is false until the first frame, and
+        // leaving it would keep the tuner and the hardware decoder busy.
+        worker.execute { if (!released && currentUrl == null) runCatching { player.stop() } }
     }
 
     fun release() {
+        if (released) return
+        released = true
         player.setEventListener(null)
-        runCatching { player.stop() }
         runCatching { player.detachViews() }
-        player.release()
+        worker.execute {
+            runCatching { player.stop() }
+            runCatching { player.release() }
+        }
+        worker.shutdown()
+    }
+
+    private companion object {
+        const val TAG = "VlcController"
     }
 }
 
 /**
- * Renders a libVLC stream. Playback only runs while the host lifecycle is STARTED, so the muted
- * Top Shelf preview stops as soon as another app is launched and resumes when Home comes back.
+ * Renders a libVLC stream. Playback only runs while the host is in front (RESUMED), so the Home
+ * preview lets go of the tuner and the hardware video decoder the moment another app starts —
+ * before that app needs the decoder for its own video.
  */
 @Composable
 fun VlcVideo(
@@ -107,13 +175,15 @@ fun VlcVideo(
     modifier: Modifier = Modifier,
     fillScreen: Boolean = false,
     useTextureView: Boolean = false,
+    audioMode: AudioMode = AudioMode.STANDARD,
     onStatus: (PlaybackStatus) -> Unit = {},
+    onAudioInfo: (String?) -> Unit = {},
 ) {
     val context = LocalContext.current
-    val controller = remember { VlcController(context) }
+    val controller = remember(audioMode) { VlcController(context, audioMode) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val lifecycleState by lifecycle.currentStateFlow.collectAsStateWithLifecycle()
-    val active = lifecycleState.isAtLeast(Lifecycle.State.STARTED)
+    val active = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
 
     DisposableEffect(controller) {
         onDispose { controller.release() }
@@ -133,10 +203,12 @@ fun VlcVideo(
         },
     )
 
-    LaunchedEffect(url, active) {
+    LaunchedEffect(controller, url, active) {
         if (active && url != null) controller.play(url, muted) else controller.stop()
     }
 
     val status = controller.status
     LaunchedEffect(status) { onStatus(status) }
+    val audio = controller.audioInfo
+    LaunchedEffect(audio) { onAudioInfo(audio) }
 }

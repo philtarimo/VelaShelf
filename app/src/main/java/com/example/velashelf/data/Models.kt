@@ -80,6 +80,8 @@ data class TvPrefs(
     val liveTvOpened: Boolean = false,
     /** Stream URLs of the channels the user starred. */
     val favoriteChannels: Set<String> = emptySet(),
+    /** Mix Live TV audio down to stereo through OpenSL ES instead of AudioTrack. */
+    val stereoAudio: Boolean = false,
 )
 
 /** What the home screen renders. */

@@ -15,7 +15,12 @@ data class Channel(
     val source: ChannelSource,
     /** The channel's id in its playlist's programme guide (tvg-id), when it has one. */
     val guideId: String? = null,
-)
+    /** Audio codec the tuner reports (e.g. "AC3", "AC4"), when it reports one. */
+    val audioCodec: String? = null,
+) {
+    /** ATSC 3.0 (NextGen TV) stations send AC-4 audio, which the built-in player can't decode. */
+    val audioUnsupported: Boolean get() = audioCodec.equals("AC4", ignoreCase = true)
+}
 
 /** A parsed M3U playlist. [guideUrl] is the XMLTV programme guide its header points to, if any. */
 class Playlist(val channels: List<Channel>, val guideUrl: String?)
@@ -48,6 +53,7 @@ object ChannelSources {
                         name = obj.optString("GuideName").ifBlank { "Channel $number" },
                         url = "http://$ip:5004/auto/v$number",
                         source = ChannelSource.OTA,
+                        audioCodec = obj.optString("AudioCodec").trim().ifEmpty { null },
                     )
                 )
             }
