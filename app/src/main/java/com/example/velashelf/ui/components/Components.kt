@@ -73,8 +73,8 @@ object TvFocus {
     )
 
     @Composable
-    fun glow(elevation: Dp = 20.dp) = ClickableSurfaceDefaults.glow(
-        focusedGlow = Glow(elevationColor = FocusGlow, elevation = elevation),
+    fun glow(elevation: Dp = 20.dp, color: Color = FocusGlow) = ClickableSurfaceDefaults.glow(
+        focusedGlow = Glow(elevationColor = color, elevation = elevation),
     )
 }
 

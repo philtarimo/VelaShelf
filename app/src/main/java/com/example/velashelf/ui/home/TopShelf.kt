@@ -1,9 +1,10 @@
 package com.example.velashelf.ui.home
 
-import android.graphics.Bitmap
-import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -34,7 +35,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
@@ -55,7 +55,6 @@ import com.example.velashelf.data.AppArtwork
 import com.example.velashelf.data.LauncherApp
 import com.example.velashelf.player.PlaybackStatus
 import com.example.velashelf.player.VlcVideo
-import com.example.velashelf.ui.components.WallpaperFade
 import com.example.velashelf.ui.theme.ClockFont
 import com.example.velashelf.ui.theme.GlassFill
 import com.example.velashelf.ui.theme.GlassStroke
@@ -81,8 +80,8 @@ fun TopShelf(
     statusBar: @Composable BoxScope.() -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // Clipped: the blurred, enlarged hero art must not spill onto the Favorites row below.
-    Box(modifier.fillMaxWidth().height(height).clipToBounds()) {
+    // Not clipped, so the hero card's coloured shadow can fall softly onto the row below.
+    Box(modifier.fillMaxWidth().height(height)) {
         Crossfade(targetState = app, animationSpec = tween(450), label = "topShelf") { target ->
             when {
                 target == null -> Box(Modifier.fillMaxSize())
@@ -106,18 +105,20 @@ private fun LiveTvHero(channel: PreviewChannel?) {
         playUrl = channel?.url
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        if (channel != null) {
-            VlcVideo(
-                url = playUrl,
-                muted = true,
-                fillScreen = true,
-                useTextureView = true,
-                onStatus = { status = it },
-                modifier = Modifier.fillMaxSize(),
-            )
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().fadeBottom().background(Color.Black)) {
+            if (channel != null) {
+                VlcVideo(
+                    url = playUrl,
+                    muted = true,
+                    fillScreen = true,
+                    useTextureView = true,
+                    onStatus = { status = it },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            HeroScrims()
         }
-        HeroScrims()
         Column(
             Modifier.align(Alignment.BottomStart).padding(start = 64.dp, bottom = 40.dp, end = 64.dp),
         ) {
@@ -216,23 +217,11 @@ private fun IdleHero() {
 private fun AppHero(app: LauncherApp, loadArtwork: suspend (LauncherApp) -> AppArtwork) {
     val artwork by produceState<AppArtwork?>(null, app.id, app.version) { value = loadArtwork(app) }
     val art = artwork?.card
-    // A real blur filter is costly on TV-stick GPUs and re-runs on every frame of the crossfade.
-    // Shrinking the card to a few pixels and stretching it back gives the same soft glow for free.
-    val glow = remember(art) {
-        art?.let { Bitmap.createScaledBitmap(it.asAndroidBitmap(), 16, 9, true).asImageBitmap() }
-    }
+    val tint = artwork?.tint
 
+    // The colour behind the hero comes from the Home screen's ambient glow.
     Box(Modifier.fillMaxSize()) {
-        if (glow != null) {
-            Image(
-                bitmap = glow,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                filterQuality = FilterQuality.High,
-                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 0.5f },
-            )
-        }
-        HeroScrims()
+        Box(Modifier.fillMaxSize().fadeBottom()) { HeroScrims(strength = 0.5f) }
         Row(
             Modifier
                 .fillMaxSize()
@@ -242,25 +231,34 @@ private fun AppHero(app: LauncherApp, loadArtwork: suspend (LauncherApp) -> AppA
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
+                    (if (app.isLeanback) "TV app" else "Mobile app").uppercase(),
+                    style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 3.sp),
+                    color = tint?.let { lerp(it, Color.White, 0.35f) } ?: TextSecondary,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
                     app.label,
-                    style = MaterialTheme.typography.displaySmall,
+                    style = MaterialTheme.typography.displaySmall.copy(fontSize = 54.sp, lineHeight = 60.sp),
                     color = TextPrimary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    if (app.isLeanback) "Android TV app" else "Mobile app",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = TextSecondary,
-                )
-                Spacer(Modifier.height(16.dp))
-                PromptPill("OK", "Launch")
+                Spacer(Modifier.height(18.dp))
+                PromptPill("OK", "Open")
             }
+            val cardShape = RoundedCornerShape(20.dp)
             Box(
                 Modifier
                     .fillMaxHeight()
                     .aspectRatio(16f / 9f, matchHeightConstraintsFirst = true)
-                    .clip(RoundedCornerShape(20.dp))
+                    // The card casts a shadow in its own colour.
+                    .shadow(
+                        elevation = 30.dp,
+                        shape = cardShape,
+                        ambientColor = tint ?: Color.Black,
+                        spotColor = tint ?: Color.Black,
+                    )
+                    .clip(cardShape)
                     .background(GlassFill)
                     .border(1.dp, GlassStroke, RoundedCornerShape(20.dp)),
                 contentAlignment = Alignment.Center,
@@ -273,13 +271,28 @@ private fun AppHero(app: LauncherApp, loadArtwork: suspend (LauncherApp) -> AppA
     }
 }
 
+/**
+ * Fades a hero background layer out towards its bottom edge, so it melts into whatever lies
+ * behind it (wallpaper and ambient glow) with no seam. Text and cards sit outside this layer.
+ */
+private fun Modifier.fadeBottom(): Modifier = this
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        drawRect(
+            Brush.verticalGradient(0.55f to Color.Black, 1f to Color.Transparent),
+            blendMode = BlendMode.DstIn,
+        )
+    }
+
+/** Darkens the hero for legible text; [strength] 1 suits live video, lower lets ambient colour through. */
 @Composable
-private fun HeroScrims() {
+private fun HeroScrims(strength: Float = 1f) {
     Box(
         Modifier.fillMaxSize().background(
             Brush.horizontalGradient(
-                0f to Color.Black.copy(alpha = 0.85f),
-                0.55f to Color.Black.copy(alpha = 0.25f),
+                0f to Color.Black.copy(alpha = 0.85f * strength),
+                0.55f to Color.Black.copy(alpha = 0.25f * strength),
                 1f to Color.Transparent,
             )
         )
@@ -287,14 +300,12 @@ private fun HeroScrims() {
     Box(
         Modifier.fillMaxSize().background(
             Brush.verticalGradient(
-                0f to Color.Black.copy(alpha = 0.35f),
+                0f to Color.Black.copy(alpha = 0.35f * strength),
                 0.25f to Color.Transparent,
                 1f to Color.Transparent,
             )
         )
     )
-    // Melt the hero's bottom edge into whichever wallpaper is set.
-    WallpaperFade()
 }
 
 @Composable

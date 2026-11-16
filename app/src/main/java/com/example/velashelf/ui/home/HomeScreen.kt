@@ -52,6 +52,11 @@ import com.example.velashelf.data.LauncherApp
 import com.example.velashelf.data.WeatherNow
 import com.example.velashelf.ui.components.bleedHorizontal
 import com.example.velashelf.ui.components.requestFocusSafely
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import com.example.velashelf.ui.theme.TextPrimary
 import com.example.velashelf.ui.theme.TextSecondary
 import com.example.velashelf.ui.theme.TextTertiary
 
@@ -240,7 +245,40 @@ fun HomeScreen(
         }
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // Ambient light: the screen glows softly in the colours of whatever app is focused, fading
+    // from one to the next as you move. It stays put while the rows scroll underneath.
+    val ambientApp = state.all.firstOrNull { it.id == lastFocusedId } ?: heroApp
+    var ambientTarget by remember { mutableStateOf(Color.Transparent) }
+    LaunchedEffect(ambientApp?.id) {
+        val app = ambientApp ?: return@LaunchedEffect
+        ambientTarget = loadArtwork(app).tint ?: Color.Transparent
+    }
+    val ambient = animateColorAsState(ambientTarget, tween(durationMillis = 700), label = "ambient")
+
+    BoxWithConstraints(
+        Modifier.fillMaxSize().drawBehind {
+            val glow = ambient.value
+            if (glow.alpha > 0f) {
+                drawRect(
+                    Brush.radialGradient(
+                        0f to glow.copy(alpha = glow.alpha * 0.40f),
+                        0.55f to glow.copy(alpha = glow.alpha * 0.12f),
+                        1f to Color.Transparent,
+                        center = Offset(size.width * 0.78f, -size.height * 0.08f),
+                        radius = size.width * 0.78f,
+                    )
+                )
+                drawRect(
+                    Brush.radialGradient(
+                        0f to glow.copy(alpha = glow.alpha * 0.14f),
+                        1f to Color.Transparent,
+                        center = Offset(size.width * 0.04f, size.height),
+                        radius = size.width * 0.5f,
+                    )
+                )
+            }
+        },
+    ) {
       CompositionLocalProvider(LocalBringIntoViewSpec provides bringIntoView) {
         val heroHeight = maxHeight * 0.45f
         val contentWidth = maxWidth - SidePadding * 2
@@ -406,8 +444,8 @@ fun HomeScreen(
 private fun RowTitle(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
-        style = MaterialTheme.typography.titleMedium,
-        color = TextSecondary,
+        style = MaterialTheme.typography.titleLarge,
+        color = TextPrimary.copy(alpha = 0.86f),
         modifier = modifier.fillMaxWidth().padding(start = SidePadding + 4.dp, top = 8.dp),
     )
 }

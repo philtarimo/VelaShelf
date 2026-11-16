@@ -54,31 +54,3 @@ fun DrawScope.drawWallpaper(wallpaper: WallpaperPaint, area: Size) {
     drawRect(Color.Black.copy(alpha = 0.45f), size = area)
 }
 
-/**
- * Dissolves the bottom of whatever is underneath into the wallpaper: repaints the slice of wallpaper
- * that sits behind this box (kept aligned to the screen while scrolling) through a vertical fade.
- */
-@Composable
-fun WallpaperFade(modifier: Modifier = Modifier) {
-    val wallpaper = LocalWallpaper.current
-    var origin by remember { mutableStateOf(Offset.Zero) }
-    var screen by remember { mutableStateOf(Size.Zero) }
-    Box(
-        modifier
-            .fillMaxSize()
-            .onGloballyPositioned {
-                origin = it.positionInRoot()
-                screen = it.findRootCoordinates().size.toSize()
-            }
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithContent {
-                if (screen != Size.Zero) {
-                    translate(-origin.x, -origin.y) { drawWallpaper(wallpaper, screen) }
-                }
-                drawRect(
-                    Brush.verticalGradient(0.62f to Color.Transparent, 1f to Color.Black),
-                    blendMode = BlendMode.DstIn,
-                )
-            }
-    )
-}

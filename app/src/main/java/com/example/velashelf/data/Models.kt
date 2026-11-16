@@ -28,8 +28,14 @@ data class LauncherApp(
     }
 }
 
-/** [card] is the full-bleed 16:9 home card composed by [CardArt]; [icon] is the plain app icon. */
-data class AppArtwork(val icon: ImageBitmap?, val card: ImageBitmap?)
+/**
+ * [card] is the full-bleed 16:9 home card composed by [CardArt]; [icon] is the plain app icon;
+ * [tint] is the card's signature colour, used for the ambient backdrop and the focus glow.
+ */
+data class AppArtwork(val icon: ImageBitmap?, val card: ImageBitmap?, val tint: Color? = null)
+
+/** Signature colour of the built-in Live TV tile. */
+val LiveTvTint = Color(0xFFE0245E)
 
 /** Persisted home-screen layout. */
 data class LayoutPrefs(

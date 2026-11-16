@@ -1,6 +1,15 @@
 package com.example.velashelf.ui.home
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import com.example.velashelf.ui.theme.FocusGlow
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -64,6 +73,18 @@ fun AppTile(
     val focused by interaction.collectIsFocusedAsState()
     val labelAlpha by animateFloatAsState(if (focused) 1f else 0f, label = "labelAlpha")
     val artwork by produceState<AppArtwork?>(null, app.id, app.version) { value = loadArtwork(app) }
+    val tint = artwork?.tint
+
+    // A band of light sweeps across the card once each time it gains focus.
+    val sheen = remember { Animatable(SHEEN_DONE) }
+    LaunchedEffect(focused) {
+        if (focused) {
+            sheen.snapTo(SHEEN_START)
+            sheen.animateTo(SHEEN_DONE, tween(durationMillis = 850, easing = FastOutSlowInEasing))
+        } else {
+            sheen.snapTo(SHEEN_DONE)
+        }
+    }
 
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Surface(
@@ -76,9 +97,10 @@ fun AppTile(
                 .focusRequester(focusRequester)
                 .onFocusChanged { if (it.isFocused) onFocused() },
             shape = ClickableSurfaceDefaults.shape(TileShape),
-            scale = TvFocus.scale(),
+            scale = TvFocus.scale(1.1f),
             border = TvFocus.border(),
-            glow = TvFocus.glow(),
+            // The focused card glows in its own colour rather than plain white.
+            glow = TvFocus.glow(26.dp, tint?.copy(alpha = 0.55f) ?: FocusGlow),
             colors = ClickableSurfaceDefaults.colors(
                 containerColor = GlassFill,
                 focusedContainerColor = GlassFillFocused,
@@ -86,9 +108,30 @@ fun AppTile(
                 focusedContentColor = TextPrimary,
             ),
         ) {
-            when {
-                app.isLiveTv -> LiveTvTileContent()
-                else -> AppTileContent(app, artwork)
+            Box(
+                Modifier.fillMaxSize().drawWithContent {
+                    drawContent()
+                    // Read only while drawing, so the sweep never recomposes the tile.
+                    val p = sheen.value
+                    if (p < SHEEN_DONE) {
+                        val x = p * size.width
+                        val band = size.width * 0.32f
+                        drawRect(
+                            Brush.linearGradient(
+                                0f to Color.Transparent,
+                                0.5f to Color.White.copy(alpha = 0.26f),
+                                1f to Color.Transparent,
+                                start = Offset(x - band, 0f),
+                                end = Offset(x + band, size.height),
+                            )
+                        )
+                    }
+                },
+            ) {
+                when {
+                    app.isLiveTv -> LiveTvTileContent()
+                    else -> AppTileContent(app, artwork)
+                }
             }
         }
         Text(
@@ -103,6 +146,9 @@ fun AppTile(
         )
     }
 }
+
+private const val SHEEN_START = -0.4f
+private const val SHEEN_DONE = 1.4f
 
 @Composable
 private fun AppTileContent(app: LauncherApp, artwork: AppArtwork?) {

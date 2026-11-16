@@ -6,7 +6,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.net.Uri
+import androidx.compose.ui.graphics.Color
 import android.os.Build
 import android.provider.Settings
 import android.util.Log
@@ -48,7 +50,7 @@ class AppRepository(private val context: Context) {
     fun invalidateArtwork() = artworkCache.clear()
 
     suspend fun artwork(app: LauncherApp): AppArtwork {
-        if (app.isLiveTv) return AppArtwork(null, null)
+        if (app.isLiveTv) return AppArtwork(null, null, LiveTvTint)
         val cacheKey = "${app.id}@${app.version}"
         artworkCache[cacheKey]?.let { return it }
         return withContext(Dispatchers.IO) {
@@ -56,9 +58,11 @@ class AppRepository(private val context: Context) {
                 val info = activityInfo(app)
                 val banner = info?.loadBanner(pm) ?: pm.getApplicationBanner(app.packageName)
                 val icon = info?.loadIcon(pm) ?: pm.getApplicationIcon(app.packageName)
+                val card = CardArt.compose(banner, icon, app.id.hashCode())
                 AppArtwork(
                     icon = icon?.let { it.toBitmap(192, 192).asImageBitmap() },
-                    card = CardArt.compose(banner, icon, app.id.hashCode())?.asImageBitmap(),
+                    card = card?.asImageBitmap(),
+                    tint = card?.let { tintOf(it) },
                 )
             }.getOrElse {
                 Log.w(TAG, "artwork failed for ${app.id}", it)
@@ -109,6 +113,27 @@ class AppRepository(private val context: Context) {
             pm.queryIntentActivities(intent, 0)
         }
         return list.mapNotNull { it.activityInfo }
+    }
+
+    /**
+     * The card's signature colour: its most saturated broad region, toned to glow softly on a
+     * dark screen. Near-white or grey cards get a neutral cool tint instead of a muddy one.
+     */
+    private fun tintOf(card: Bitmap): Color {
+        val small = Bitmap.createScaledBitmap(card, 8, 4, true)
+        val hsv = FloatArray(3)
+        var best: FloatArray? = null
+        for (y in 0 until small.height) for (x in 0 until small.width) {
+            android.graphics.Color.colorToHSV(small.getPixel(x, y), hsv)
+            val score = hsv[1] * (0.35f + hsv[2])
+            val current = best
+            if (current == null || score > current[1] * (0.35f + current[2])) best = hsv.copyOf()
+        }
+        if (small !== card) small.recycle()
+        val pick = best ?: return Color(0xFF5B6B8C)
+        if (pick[1] < 0.18f) return Color(0xFF5B6B8C)
+        val toned = floatArrayOf(pick[0], pick[1].coerceIn(0.45f, 0.85f), pick[2].coerceIn(0.6f, 0.9f))
+        return Color(android.graphics.Color.HSVToColor(toned))
     }
 
     private fun lastUpdate(packageName: String): Long = runCatching {
