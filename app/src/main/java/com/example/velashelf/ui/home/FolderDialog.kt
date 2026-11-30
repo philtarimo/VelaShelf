@@ -62,7 +62,8 @@ fun FolderDialog(
                         onClick = { onLaunch(app) },
                         onLongClick = { onLongPress(app) },
                         onFocused = {},
-                        focusRequester = requesters.getOrElse(i) { FocusRequester() },
+                        // One per app, remembered together with the list above.
+                        focusRequester = requesters[i],
                         locked = app.id in lockedApps,
                     )
                 }

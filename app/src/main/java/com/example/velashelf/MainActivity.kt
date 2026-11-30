@@ -98,6 +98,8 @@ import com.example.velashelf.ui.theme.TextSecondary
 import com.example.velashelf.ui.theme.ThemeState
 import com.example.velashelf.ui.theme.VelaShelfTheme
 import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.launch
 
 enum class Screen {
@@ -263,7 +265,7 @@ class MainActivity : ComponentActivity() {
         fun tryLaunch(block: () -> Unit): Boolean = try {
             block()
             true
-        } catch (e: ActivityNotFoundException) {
+        } catch (_: ActivityNotFoundException) {
             false
         }
 
@@ -311,7 +313,7 @@ class MainActivity : ComponentActivity() {
             idle = false
             val seconds = ambientPrefs.idleFadeSeconds
             if (seconds <= 0 || screen != Screen.Home) return@LaunchedEffect
-            delay(seconds * 1000L)
+            delay(seconds.seconds)
             idle = true
         }
 
@@ -530,7 +532,7 @@ class MainActivity : ComponentActivity() {
                     val reminder = dueReminder
                     if (reminder != null) {
                         LaunchedEffect(reminder.id) {
-                            delay(60_000)
+                            delay(1.minutes)
                             vm.removeReminder(reminder.id)
                         }
                         GlassCard(padding = PaddingValues(horizontal = 28.dp, vertical = 14.dp)) {
@@ -654,7 +656,7 @@ class MainActivity : ComponentActivity() {
         /** Extras remote shortcuts use to ask Home to do something. */
         const val EXTRA_OPEN = "com.example.velashelf.OPEN"
         const val EXTRA_LAUNCH = "com.example.velashelf.LAUNCH"
-        const val OPEN_LIVE_TV = "livetv"
+        const val OPEN_LIVE_TV = "live_tv"
         const val OPEN_SETTINGS = "settings"
     }
 }

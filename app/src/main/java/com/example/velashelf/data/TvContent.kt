@@ -164,7 +164,6 @@ class TvContentRepository(private val context: Context, private val shell: Devic
     }.getOrDefault("Picks")
 
     private fun inputs(): List<TvInput> = runCatching {
-        if (Build.VERSION.SDK_INT < 24) return emptyList()
         val manager = context.getSystemService(Context.TV_INPUT_SERVICE) as? TvInputManager ?: return emptyList()
         manager.tvInputList
             .filter { it.isPassthroughInput && !it.isHidden(context) }

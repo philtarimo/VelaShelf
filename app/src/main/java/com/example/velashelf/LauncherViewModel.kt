@@ -392,7 +392,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     /** Opens the start-up app once per boot. */
     fun handleBoot() = viewModelScope.launch {
-        if (Build.VERSION.SDK_INT < 24) return@launch
         val app = startup.first().app ?: return@launch
         val boot = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
         if (boot < 0 || !store.markBootHandled(boot)) return@launch

@@ -109,6 +109,7 @@ class SettingsStore(context: Context) {
     }
 
     private val data: Flow<Preferences> = store.data.catch { e ->
+        android.util.Log.w("SettingsStore", "settings unreadable", e)
         if (e is IOException) emit(emptyPreferences()) else throw e
     }
 
