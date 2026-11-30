@@ -61,6 +61,7 @@ import com.example.velashelf.ui.theme.ClockFont
 import com.example.velashelf.ui.theme.VelaShelfTheme
 import kotlinx.coroutines.delay
 import kotlin.random.Random
+import kotlin.time.Duration.Companion.minutes
 
 /**
  * Ambient: the wallpaper drifting slowly with a large clock and the weather. The clock block moves
@@ -81,7 +82,7 @@ fun AmbientScene() {
         if (!prefs.showWeather || weatherPrefs.place == null) return@produceState
         while (true) {
             value = WeatherSource.current(weatherPrefs) ?: value
-            delay(30 * 60_000L)
+            delay(30.minutes)
         }
     }
     // Slow zoom and pan, like a camera drifting over the picture.
@@ -93,7 +94,7 @@ fun AmbientScene() {
     )
     val spot by produceState(0) {
         while (true) {
-            delay(60_000)
+            delay(1.minutes)
             value = Random.nextInt(4)
         }
     }

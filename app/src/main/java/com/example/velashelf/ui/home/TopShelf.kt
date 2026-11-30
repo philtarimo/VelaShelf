@@ -64,6 +64,7 @@ import com.example.velashelf.ui.theme.TextPrimary
 import com.example.velashelf.ui.theme.TextSecondary
 import com.example.velashelf.ui.theme.TextTertiary
 import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 
 data class PreviewChannel(val number: String, val name: String, val url: String)
 
@@ -102,7 +103,7 @@ private fun LiveTvHero(channel: PreviewChannel?) {
     var playUrl by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf(PlaybackStatus.Idle) }
     LaunchedEffect(channel?.url) {
-        delay(450)
+        delay(450.milliseconds)
         playUrl = channel?.url
     }
 

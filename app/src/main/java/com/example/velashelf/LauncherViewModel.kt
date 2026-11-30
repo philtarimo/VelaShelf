@@ -81,6 +81,9 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.random.Random
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Duration.Companion.milliseconds
 
 class LauncherViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -438,7 +441,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 while (true) {
                     val now = WeatherSource.current(prefs)
                     if (now != null) _weather.value = now
-                    delay(if (now != null) 30 * 60_000L else 2 * 60_000L)
+                    delay(if (now != null) 30.minutes else 2.minutes)
                 }
             }
         }
@@ -460,7 +463,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             while (true) {
                 homeVisible.first { it }
                 refreshTvContent(force = true)
-                delay(5 * 60_000L)
+                delay(5.minutes)
             }
         }
         liveTv.refresh(rescan = true)
@@ -731,7 +734,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     val savedAt = onlinePrefs.getLong(KEY_ONLINE_AT, 0L)
                     val due = savedAt + minutes * 60_000L
                     val sameSource = onlinePrefs.getString(KEY_ONLINE_SOURCE, null) == source
-                    if (sameSource && due > System.currentTimeMillis()) delay(due - System.currentTimeMillis())
+                    if (sameSource && due > System.currentTimeMillis()) delay((due - System.currentTimeMillis()).milliseconds)
                     homeVisible.first { it }
                     var picture = OnlineWallpapers.next(wallpaper, subreddit)
                     if (picture == null) picture = OnlineWallpapers.next(wallpaper, subreddit) // e.g. today's was portrait
@@ -744,7 +747,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                         _wallpaperCaption.value = picture.caption
                         onlineStamp.value = System.currentTimeMillis()
                     } else {
-                        delay(5 * 60_000L)
+                        delay(5.minutes)
                     }
                 }
             }
@@ -764,7 +767,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 while (true) {
                     homeVisible.first { it }
                     _connection.value = ConnectionSource.read(context)
-                    delay(10_000)
+                    delay(10.seconds)
                 }
             }
         }
@@ -776,7 +779,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     homeVisible.first { it }
                     val games = ScoresSource.games(league, team)
                     if (games != null) _games.value = games
-                    delay(if (games?.any { it.live } == true) 60_000L else 10 * 60_000L)
+                    delay(if (games?.any { it.live } == true) 1.minutes else 10.minutes)
                 }
             }
         }
@@ -788,7 +791,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     homeVisible.first { it }
                     val titles = HeadlinesSource.titles(url)
                     if (titles != null) _headlines.value = titles
-                    delay(if (titles != null) 15 * 60_000L else 3 * 60_000L)
+                    delay(if (titles != null) 15.minutes else 3.minutes)
                 }
             }
         }
@@ -799,7 +802,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 // Forget reminders that are long past.
                 val stale = glances.value.reminders.filter { it.at < now - 24 * 3_600_000L }
                 if (stale.isNotEmpty()) updateGlances { g -> g.copy(reminders = g.reminders - stale.toSet()) }
-                delay(15_000)
+                delay(15.seconds)
             }
         }
     }

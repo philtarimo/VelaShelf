@@ -83,6 +83,7 @@ import com.example.velashelf.ui.theme.TextPrimary
 import com.example.velashelf.ui.theme.TextTertiary
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.seconds
 
 private val SidePadding = 56.dp
 private val ColumnGap = 28.dp
@@ -301,7 +302,7 @@ fun HomeScreen(
         if (waiting) {
             // Any state change restarts this effect. If none comes (the edit did nothing),
             // stop expecting and just put focus back on the tile, or the nearest one.
-            delay(3_000)
+            delay(3.seconds)
             pendingFocus = FocusTarget(request.id)
             return@LaunchedEffect
         }

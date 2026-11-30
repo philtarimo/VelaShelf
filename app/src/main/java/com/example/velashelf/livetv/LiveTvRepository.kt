@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.minutes
 
 data class LiveTvState(
     val channels: List<Channel> = emptyList(),
@@ -161,7 +162,7 @@ class LiveTvRepository(
                     s.copy(guide = guide)
                 }
                 // Retry sooner after a failure.
-                delay(if (failed) 5 * 60_000L else 30 * 60_000L)
+                delay(if (failed) 5.minutes else 30.minutes)
             }
         }
     }

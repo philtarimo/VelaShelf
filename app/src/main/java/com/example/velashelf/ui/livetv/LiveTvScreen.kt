@@ -86,6 +86,8 @@ import com.example.velashelf.ui.theme.TextSecondary
 import com.example.velashelf.ui.theme.TextTertiary
 import kotlinx.coroutines.delay
 import java.util.Date
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Duration.Companion.milliseconds
 
 private const val ENTRY_TIMEOUT_MS = 2000L
 private const val MAX_ENTRY = 6
@@ -134,7 +136,7 @@ fun LiveTvScreen(
     val formatTime: (Long) -> String = { timeFormat.format(Date(it)) }
     val now by produceState(System.currentTimeMillis()) {
         while (true) {
-            delay(30_000)
+            delay(30.seconds)
             value = System.currentTimeMillis()
         }
     }
@@ -150,19 +152,19 @@ fun LiveTvScreen(
     LaunchedEffect(current.url) { onChannelWatched(current) }
     LaunchedEffect(index, infoTick) {
         infoVisible = true
-        delay(5000)
+        delay(5.seconds)
         infoVisible = false
     }
     LaunchedEffect(guideOpen) { if (!guideOpen) rootFocus.requestFocusSafely() }
     LaunchedEffect(entry) {
         if (entry.isNotEmpty()) {
-            delay(ENTRY_TIMEOUT_MS)
+            delay(ENTRY_TIMEOUT_MS.milliseconds)
             commitEntry()
         }
     }
     LaunchedEffect(entryMiss) {
         if (entryMiss != null) {
-            delay(ENTRY_TIMEOUT_MS)
+            delay(ENTRY_TIMEOUT_MS.milliseconds)
             entryMiss = null
         }
     }

@@ -108,6 +108,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.milliseconds
 
 enum class Screen {
     Home, LiveTv, Settings, ManageApps, LiveTvSettings, Appearance, Weather, Forecast,
@@ -174,7 +175,7 @@ class MainActivity : ComponentActivity() {
 
         // Apply the saved theme before the first frame, so Daylight doesn't flash dark. The
         // settings file is tiny; the timeout only guards against a stuck disk.
-        runBlocking { withTimeoutOrNull(400) { SettingsStore(this@MainActivity).appearance.first() } }?.let { look ->
+        runBlocking { withTimeoutOrNull(400.milliseconds) { SettingsStore(this@MainActivity).appearance.first() } }?.let { look ->
             ThemeState.palette = if (look.themeMode == ThemeMode.DAYLIGHT) DaylightPalette else NightPalette
         }
         setContent { Root() }

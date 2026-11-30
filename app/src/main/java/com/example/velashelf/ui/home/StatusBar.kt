@@ -57,6 +57,8 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Duration.Companion.milliseconds
 
 /** Live panels shown under the clock. Empty lists / nulls are simply left out. */
 class GlanceStrip(
@@ -194,7 +196,7 @@ private fun GlanceChip(text: String, maxWidth: Int = 360) {
 private fun RotatingChip(lines: List<String>, maxWidth: Int) {
     val index by produceState(0, lines) {
         while (true) {
-            delay(7_000)
+            delay(7.seconds)
             value = (value + 1) % lines.size.coerceAtLeast(1)
         }
     }
@@ -250,7 +252,7 @@ internal fun rememberClock(): ClockText {
     val now by produceState(System.currentTimeMillis()) {
         while (true) {
             value = System.currentTimeMillis()
-            delay(1000 - value % 1000)
+            delay((1000 - value % 1000).milliseconds)
         }
     }
     // Re-read on every tick (cheap) so changing the system 12/24-hour setting applies right away.
