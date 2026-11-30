@@ -1,65 +1,82 @@
 package com.example.velashelf.data
 
+import androidx.core.graphics.scale
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
-import android.media.ExifInterface
+import androidx.exifinterface.media.ExifInterface
 import android.net.Uri
-import android.os.Build
 import android.util.Log
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.InputStream
 
-/** Keeps a private, downscaled copy of the photo the user picked as wallpaper. */
+/**
+ * Keeps private, downscaled copies of wallpaper pictures: the photo the user picked, and the
+ * latest picture downloaded from an online source.
+ */
 class WallpaperStore(private val context: Context) {
 
-    private val file = File(context.filesDir, "wallpaper.jpg")
+    private val photoFile = File(context.filesDir, "wallpaper.jpg")
+    private val onlineFile = File(context.filesDir, "wallpaper_online.jpg")
 
-    /** Copies [uri] into app storage (at most ~1920px wide). Returns false if it can't be read. */
+    /** Copies [uri] into app storage (at most 1920px wide). Returns false if it can't be read. */
     suspend fun import(uri: Uri): Boolean = withContext(Dispatchers.IO) {
         runCatching {
             val resolver = context.contentResolver
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching false
             // Cameras store photos sideways plus a rotation tag; apply it so the wallpaper is upright.
             val degrees = rotationOf(uri)
-            val uprightWidth = if (degrees == 90 || degrees == 270) bounds.outHeight else bounds.outWidth
-            // inSampleSize only halves, so decode at the smallest size still >= MAX_WIDTH wide…
-            var sample = 1
-            while (uprightWidth / (sample * 2) >= MAX_WIDTH) sample *= 2
-            val options = BitmapFactory.Options().apply { inSampleSize = sample }
-            val decoded = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
-                ?: return@runCatching false
-            // …then rotate and scale down to exactly MAX_WIDTH in one pass.
-            val rotatedWidth = if (degrees == 90 || degrees == 270) decoded.height else decoded.width
-            val scale = minOf(1f, MAX_WIDTH / rotatedWidth.toFloat())
-            val bitmap = if (degrees == 0 && scale == 1f) decoded else {
-                val matrix = Matrix().apply {
-                    postRotate(degrees.toFloat())
-                    postScale(scale, scale)
-                }
-                Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
-                    .also { if (it !== decoded) decoded.recycle() }
-            }
-            val tmp = File(context.filesDir, "wallpaper.tmp")
-            tmp.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
-            bitmap.recycle()
-            if (file.exists()) file.delete()
-            tmp.renameTo(file)
+            save(degrees, photoFile) { resolver.openInputStream(uri) }
         }.getOrElse {
             Log.w(TAG, "wallpaper import failed", it)
             false
         }
     }
 
+    /** Downloads [url] as the online wallpaper. */
+    suspend fun download(url: String): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val bytes = Http.getBytes(url)
+            save(0, onlineFile) { bytes.inputStream() }
+        }.getOrElse {
+            Log.w(TAG, "wallpaper download failed: $url", it)
+            false
+        }
+    }
+
+    /** Decodes from [open] (called twice: bounds, then pixels), scales to MAX_WIDTH and saves. */
+    private fun save(degrees: Int, target: File, open: () -> InputStream?): Boolean {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        open()?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return false
+        val uprightWidth = if (degrees == 90 || degrees == 270) bounds.outHeight else bounds.outWidth
+        // inSampleSize only halves, so decode at the smallest size still >= MAX_WIDTH wide…
+        var sample = 1
+        while (uprightWidth / (sample * 2) >= MAX_WIDTH) sample *= 2
+        val options = BitmapFactory.Options().apply { inSampleSize = sample }
+        val decoded = open()?.use { BitmapFactory.decodeStream(it, null, options) } ?: return false
+        // …then rotate and scale down to exactly MAX_WIDTH in one pass.
+        val rotatedWidth = if (degrees == 90 || degrees == 270) decoded.height else decoded.width
+        val scale = minOf(1f, MAX_WIDTH / rotatedWidth.toFloat())
+        val bitmap = if (degrees == 0 && scale == 1f) decoded else {
+            val matrix = Matrix().apply {
+                postRotate(degrees.toFloat())
+                postScale(scale, scale)
+            }
+            Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+                .also { if (it !== decoded) decoded.recycle() }
+        }
+        val tmp = File(target.parentFile, target.name + ".tmp")
+        tmp.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        bitmap.recycle()
+        if (target.exists()) target.delete()
+        return tmp.renameTo(target)
+    }
+
     /** Clockwise rotation the photo's EXIF tag asks for (0 when absent or unreadable). */
     private fun rotationOf(uri: Uri): Int {
-        if (Build.VERSION.SDK_INT < 24) return 0
         return runCatching {
             context.contentResolver.openInputStream(uri)?.use { stream ->
                 when (ExifInterface(stream).getAttributeInt(ExifInterface.TAG_ORIENTATION, 0)) {
@@ -72,9 +89,23 @@ class WallpaperStore(private val context: Context) {
         }.getOrNull() ?: 0
     }
 
-    suspend fun load(): ImageBitmap? = withContext(Dispatchers.IO) {
+    /**
+     * Loads the picture for [wallpaper] ([Wallpaper.PHOTO] or an online source), softened by
+     * [blur] (0-3). Blur is a cheap downscale-then-upscale, which looks like a gaussian at TV
+     * distances and works on every Android version.
+     */
+    suspend fun load(wallpaper: Wallpaper, blur: Int): Bitmap? = withContext(Dispatchers.IO) {
+        val file = if (wallpaper == Wallpaper.PHOTO) photoFile else onlineFile
         runCatching {
-            if (file.exists()) BitmapFactory.decodeFile(file.path)?.asImageBitmap() else null
+            if (!file.exists()) return@runCatching null
+            val full = BitmapFactory.decodeFile(file.path) ?: return@runCatching null
+            if (blur <= 0) return@runCatching full
+            val factor = when (blur) { 1 -> 12; 2 -> 24; else -> 48 }
+            val small = full.scale((full.width / factor).coerceAtLeast(2), (full.height / factor).coerceAtLeast(2))
+            val soft = small.scale(full.width / 2, full.height / 2)
+            small.recycle()
+            full.recycle()
+            soft
         }.getOrNull()
     }
 

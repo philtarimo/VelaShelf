@@ -59,6 +59,7 @@ import com.example.velashelf.ui.theme.ClockFont
 import com.example.velashelf.ui.theme.GlassFill
 import com.example.velashelf.ui.theme.GlassStroke
 import com.example.velashelf.ui.theme.LiveRed
+import com.example.velashelf.ui.theme.Scrim
 import com.example.velashelf.ui.theme.TextPrimary
 import com.example.velashelf.ui.theme.TextSecondary
 import com.example.velashelf.ui.theme.TextTertiary
@@ -117,7 +118,7 @@ private fun LiveTvHero(channel: PreviewChannel?) {
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            HeroScrims()
+            HeroScrims(color = Color.Black)
         }
         Column(
             Modifier.align(Alignment.BottomStart).padding(start = 64.dp, bottom = 40.dp, end = 64.dp),
@@ -132,7 +133,7 @@ private fun LiveTvHero(channel: PreviewChannel?) {
                 Text(
                     listOf(channel.number, channel.name).filter { it.isNotBlank() }.joinToString("  "),
                     style = MaterialTheme.typography.displaySmall,
-                    color = TextPrimary,
+                    color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -142,19 +143,19 @@ private fun LiveTvHero(channel: PreviewChannel?) {
                     else -> null
                 }
                 if (statusText != null) {
-                    Text(statusText, style = MaterialTheme.typography.bodyLarge, color = TextSecondary)
+                    Text(statusText, style = MaterialTheme.typography.bodyLarge, color = Color.White.copy(alpha = 0.72f))
                 }
                 Spacer(Modifier.height(16.dp))
-                PromptPill("OK", "Watch Full Screen")
+                PromptPill("OK", "Watch Full Screen", onVideo = true)
             } else {
-                Text("Set up Live TV", style = MaterialTheme.typography.displaySmall, color = TextPrimary)
+                Text("Set up Live TV", style = MaterialTheme.typography.displaySmall, color = Color.White)
                 Text(
                     "Connect an HDHomeRun tuner or add your own streams.",
                     style = MaterialTheme.typography.bodyLarge,
-                    color = TextSecondary,
+                    color = Color.White.copy(alpha = 0.72f),
                 )
                 Spacer(Modifier.height(16.dp))
-                PromptPill("OK", "Open Live TV")
+                PromptPill("OK", "Open Live TV", onVideo = true)
             }
         }
     }
@@ -215,7 +216,7 @@ private fun IdleHero() {
 
 @Composable
 private fun AppHero(app: LauncherApp, loadArtwork: suspend (LauncherApp) -> AppArtwork) {
-    val artwork by produceState<AppArtwork?>(null, app.id, app.version) { value = loadArtwork(app) }
+    val artwork = rememberArtwork(app, loadArtwork)
     val art = artwork?.card
     val tint = artwork?.tint
 
@@ -231,7 +232,7 @@ private fun AppHero(app: LauncherApp, loadArtwork: suspend (LauncherApp) -> AppA
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    (if (app.isLeanback) "TV app" else "Mobile app").uppercase(),
+                    when { app.isFolder -> "Folder · ${app.folderApps.size} apps"; app.isLeanback -> "TV app"; else -> "Mobile app" }.uppercase(),
                     style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 3.sp),
                     color = tint?.let { lerp(it, Color.White, 0.35f) } ?: TextSecondary,
                 )
@@ -287,12 +288,12 @@ private fun Modifier.fadeBottom(): Modifier = this
 
 /** Darkens the hero for legible text; [strength] 1 suits live video, lower lets ambient colour through. */
 @Composable
-private fun HeroScrims(strength: Float = 1f) {
+private fun HeroScrims(strength: Float = 1f, color: Color = Scrim) {
     Box(
         Modifier.fillMaxSize().background(
             Brush.horizontalGradient(
-                0f to Color.Black.copy(alpha = 0.85f * strength),
-                0.55f to Color.Black.copy(alpha = 0.25f * strength),
+                0f to color.copy(alpha = 0.85f * strength),
+                0.55f to color.copy(alpha = 0.25f * strength),
                 1f to Color.Transparent,
             )
         )
@@ -300,7 +301,7 @@ private fun HeroScrims(strength: Float = 1f) {
     Box(
         Modifier.fillMaxSize().background(
             Brush.verticalGradient(
-                0f to Color.Black.copy(alpha = 0.35f * strength),
+                0f to color.copy(alpha = 0.35f * strength),
                 0.25f to Color.Transparent,
                 1f to Color.Transparent,
             )
@@ -308,20 +309,23 @@ private fun HeroScrims(strength: Float = 1f) {
     )
 }
 
+/** "Press OK to …". [onVideo] keeps it white over the dark-scrimmed live picture in any theme. */
 @Composable
-private fun PromptPill(key: String, action: String) {
+private fun PromptPill(key: String, action: String, onVideo: Boolean = false) {
+    val primary = if (onVideo) Color.White else TextPrimary
+    val secondary = if (onVideo) Color.White.copy(alpha = 0.72f) else TextSecondary
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Press", style = MaterialTheme.typography.bodyLarge, color = TextSecondary)
+        Text("Press", style = MaterialTheme.typography.bodyLarge, color = secondary)
         Spacer(Modifier.width(10.dp))
         Box(
             Modifier
-                .background(Color.White.copy(alpha = 0.18f), RoundedCornerShape(8.dp))
+                .background(primary.copy(alpha = 0.16f), RoundedCornerShape(8.dp))
                 .border(1.dp, GlassStroke, RoundedCornerShape(8.dp))
                 .padding(horizontal = 10.dp, vertical = 2.dp),
         ) {
-            Text(key, style = MaterialTheme.typography.labelLarge, color = TextPrimary)
+            Text(key, style = MaterialTheme.typography.labelLarge, color = primary)
         }
         Spacer(Modifier.width(10.dp))
-        Text("to $action", style = MaterialTheme.typography.bodyLarge, color = TextSecondary)
+        Text("to $action", style = MaterialTheme.typography.bodyLarge, color = secondary)
     }
 }

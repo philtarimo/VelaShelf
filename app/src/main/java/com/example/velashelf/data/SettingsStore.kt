@@ -8,6 +8,8 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
@@ -17,27 +19,53 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.IOException
 
 private val Context.launcherDataStore: DataStore<Preferences> by preferencesDataStore(name = "velashelf_prefs")
 
-/** DataStore-backed persistence for layout (pins, order, hidden apps) and Live TV settings. */
+/**
+ * DataStore-backed persistence for everything VelaShelf remembers.
+ *
+ * Home layout, look and rows belong to the active viewer: viewer 0 uses the original key names
+ * (so existing installs keep their setup) and every other viewer's keys are prefixed "p<id>_".
+ */
 class SettingsStore(context: Context) {
 
     private val store = context.applicationContext.launcherDataStore
 
     private object Keys {
-        val INITIALIZED = booleanPreferencesKey("layout_initialized")
-        val PINNED = stringPreferencesKey("layout_pinned")
-        val ORDER = stringPreferencesKey("layout_order")
-        val HIDDEN = stringSetPreferencesKey("layout_hidden")
+        // Per viewer (see scoped()).
+        const val INITIALIZED = "layout_initialized"
+        const val PINNED = "layout_pinned"
+        const val ORDER = "layout_order"
+        const val HIDDEN = "layout_hidden"
+        const val FOLDERS = "layout_folders"
+        const val APPS_LAYOUT = "look_apps_layout"
+        const val WALLPAPER = "look_wallpaper"
+        const val PHOTO_STAMP = "look_photo_stamp"
+        const val TILE_STYLE = "look_tile_style"
+        const val ICON_SHAPE = "look_icon_shape"
+        const val FOCUS_ZOOM = "look_focus_zoom"
+        const val BOX_SIZE = "look_box_size"
+        const val THEME_MODE = "look_theme"
+        const val MATCH_WALLPAPER = "look_match_wallpaper"
+        const val ICON_PACK = "look_icon_pack"
+        const val VIDEO_URI = "look_video_uri"
+        const val SUBREDDIT = "look_subreddit"
+        const val ROTATE_MINUTES = "look_rotate_minutes"
+        const val BLUR = "look_blur"
+        const val DIM = "look_dim"
+        const val ROWS_ORDER = "rows_order"
+        const val ROWS_HIDDEN = "rows_hidden"
 
-        val APPS_LAYOUT = stringPreferencesKey("look_apps_layout")
-        val WALLPAPER = stringPreferencesKey("look_wallpaper")
-        val PHOTO_STAMP = longPreferencesKey("look_photo_stamp")
+        // Shared by everyone.
+        val ACTIVE_PROFILE = intPreferencesKey("profile_active")
+        val PROFILES = stringPreferencesKey("profiles")
         val STOCK_HOME = stringPreferencesKey("stock_home_package")
 
-        val MANUAL_IPS =stringPreferencesKey("tv_manual_ips")
+        val MANUAL_IPS = stringPreferencesKey("tv_manual_ips")
         val CUSTOM_STREAMS = stringPreferencesKey("tv_custom_streams")
         val PLAYLISTS = stringPreferencesKey("tv_playlists")
         val LAST_URL = stringPreferencesKey("tv_last_url")
@@ -51,20 +79,340 @@ class SettingsStore(context: Context) {
         val WEATHER_LAT = doublePreferencesKey("weather_lat")
         val WEATHER_LON = doublePreferencesKey("weather_lon")
         val WEATHER_F = booleanPreferencesKey("weather_fahrenheit")
+
+        val PARENT_PIN = stringPreferencesKey("family_pin")
+        val LOCKED_APPS = stringSetPreferencesKey("family_locked_apps")
+        val LOCK_SETTINGS = booleanPreferencesKey("family_lock_settings")
+        val DAILY_LIMIT = intPreferencesKey("family_daily_limit")
+        val BEDTIME_START = intPreferencesKey("family_bedtime_start")
+        val BEDTIME_END = intPreferencesKey("family_bedtime_end")
+        val USAGE_DAY = stringPreferencesKey("family_usage_day")
+        val USAGE_MS = longPreferencesKey("family_usage_ms")
+
+        val GLANCE_NOW_PLAYING = booleanPreferencesKey("glance_now_playing")
+        val GLANCE_CONNECTION = booleanPreferencesKey("glance_connection")
+        val GLANCE_SCORES = booleanPreferencesKey("glance_scores")
+        val GLANCE_LEAGUE = stringPreferencesKey("glance_league")
+        val GLANCE_TEAM = stringPreferencesKey("glance_team")
+        val GLANCE_HEADLINES = booleanPreferencesKey("glance_headlines")
+        val GLANCE_FEED = stringPreferencesKey("glance_feed")
+        val REMINDERS = stringPreferencesKey("glance_reminders")
+
+        val IDLE_FADE = intPreferencesKey("ambient_idle_fade")
+        val AMBIENT_CLOCK = booleanPreferencesKey("ambient_clock")
+        val AMBIENT_WEATHER = booleanPreferencesKey("ambient_weather")
+
+        val REMOTE_SHORTCUTS = stringPreferencesKey("remote_shortcuts")
+        val STARTUP_APP = stringPreferencesKey("startup_app")
+        val STARTUP_ON_WAKE = booleanPreferencesKey("startup_on_wake")
+        val STARTUP_BOOT = intPreferencesKey("startup_last_boot")
     }
 
     private val data: Flow<Preferences> = store.data.catch { e ->
         if (e is IOException) emit(emptyPreferences()) else throw e
     }
 
+    // ---- Per-viewer key helpers ----
+
+    private fun Preferences.pid(): Int = this[Keys.ACTIVE_PROFILE] ?: 0
+    private fun scoped(name: String, pid: Int) = if (pid == 0) name else "p${pid}_$name"
+    private fun Preferences.str(name: String) = this[stringPreferencesKey(scoped(name, pid()))]
+    private fun Preferences.bool(name: String) = this[booleanPreferencesKey(scoped(name, pid()))]
+    private fun Preferences.long(name: String) = this[longPreferencesKey(scoped(name, pid()))]
+    private fun Preferences.int(name: String) = this[intPreferencesKey(scoped(name, pid()))]
+    private fun Preferences.strSet(name: String) = this[stringSetPreferencesKey(scoped(name, pid()))]
+    private fun MutablePreferences.putStr(name: String, value: String?) {
+        val key = stringPreferencesKey(scoped(name, pid()))
+        if (value == null) remove(key) else this[key] = value
+    }
+    private fun MutablePreferences.putBool(name: String, value: Boolean) {
+        this[booleanPreferencesKey(scoped(name, pid()))] = value
+    }
+    private fun MutablePreferences.putLong(name: String, value: Long) {
+        this[longPreferencesKey(scoped(name, pid()))] = value
+    }
+    private fun MutablePreferences.putInt(name: String, value: Int) {
+        this[intPreferencesKey(scoped(name, pid()))] = value
+    }
+    private fun MutablePreferences.putStrSet(name: String, value: Set<String>) {
+        this[stringSetPreferencesKey(scoped(name, pid()))] = value
+    }
+
+    private suspend fun editViewer(block: MutablePreferences.() -> Unit) = store.edit { it.block() }
+
+    private inline fun <reified T : Enum<T>> String?.toEnum(default: T): T =
+        enumValues<T>().firstOrNull { it.name == this } ?: default
+
+    // ---- Layout ----
+
     val layout: Flow<LayoutPrefs> = data.map { p ->
         LayoutPrefs(
-            initialized = p[Keys.INITIALIZED] ?: false,
-            pinned = p[Keys.PINNED].toList(),
-            order = p[Keys.ORDER].toList(),
-            hidden = p[Keys.HIDDEN] ?: emptySet(),
+            initialized = p.bool(Keys.INITIALIZED) ?: false,
+            pinned = p.str(Keys.PINNED).toList(),
+            order = p.str(Keys.ORDER).toList(),
+            hidden = p.strSet(Keys.HIDDEN) ?: emptySet(),
+            folders = p.str(Keys.FOLDERS).toList().mapNotNull { line ->
+                val parts = line.split('\t')
+                if (parts.size < 2) return@mapNotNull null
+                Folder(parts[0], parts[1], parts.getOrNull(2)?.split(',')?.filter { it.isNotBlank() }.orEmpty())
+            },
         )
     }.distinctUntilChanged()
+
+    suspend fun initializeLayoutIfNeeded() = editViewer {
+        if (bool(Keys.INITIALIZED) != true) {
+            putStr(Keys.PINNED, listOf(LIVE_TV_ID).encode())
+            putBool(Keys.INITIALIZED, true)
+        }
+    }
+
+    suspend fun setPinned(ids: List<String>) = editViewer { putStr(Keys.PINNED, ids.encode()) }
+
+    suspend fun setOrder(ids: List<String>) = editViewer { putStr(Keys.ORDER, ids.encode()) }
+
+    suspend fun setHidden(id: String, hidden: Boolean) = editViewer {
+        val current = strSet(Keys.HIDDEN) ?: emptySet()
+        putStrSet(Keys.HIDDEN, if (hidden) current + id else current - id)
+    }
+
+    suspend fun setFolders(folders: List<Folder>) = editViewer {
+        putStr(
+            Keys.FOLDERS,
+            folders.map { "${it.id}\t${it.name.clean()}\t${it.apps.joinToString(",")}" }.encode(),
+        )
+    }
+
+    suspend fun resetLayout() = editViewer {
+        putStr(Keys.ORDER, null)
+        remove(stringSetPreferencesKey(scoped(Keys.HIDDEN, pid())))
+        putStr(Keys.FOLDERS, null)
+        putStr(Keys.PINNED, listOf(LIVE_TV_ID).encode())
+        putBool(Keys.INITIALIZED, true)
+    }
+
+    // ---- Look ----
+
+    val appearance: Flow<AppearancePrefs> = data.map { p ->
+        AppearancePrefs(
+            appsLayout = p.str(Keys.APPS_LAYOUT).toEnum(AppsLayout.GRID),
+            wallpaper = p.str(Keys.WALLPAPER).toEnum(Wallpaper.MIDNIGHT),
+            photoStamp = p.long(Keys.PHOTO_STAMP) ?: 0L,
+            tileStyle = p.str(Keys.TILE_STYLE).toEnum(TileStyle.GLASS),
+            iconShape = p.str(Keys.ICON_SHAPE).toEnum(IconShape.ROUNDED),
+            focusZoom = p.str(Keys.FOCUS_ZOOM).toEnum(FocusZoom.STANDARD),
+            boxSize = p.str(Keys.BOX_SIZE).toEnum(BoxSize.MEDIUM),
+            themeMode = p.str(Keys.THEME_MODE).toEnum(ThemeMode.NIGHT),
+            matchWallpaper = p.bool(Keys.MATCH_WALLPAPER) ?: true,
+            iconPack = p.str(Keys.ICON_PACK),
+            videoUri = p.str(Keys.VIDEO_URI),
+            subreddit = p.str(Keys.SUBREDDIT) ?: "EarthPorn",
+            rotateMinutes = p.int(Keys.ROTATE_MINUTES) ?: 60,
+            blur = p.int(Keys.BLUR) ?: 0,
+            dim = p.int(Keys.DIM) ?: 45,
+        )
+    }.distinctUntilChanged()
+
+    suspend fun updateAppearance(transform: (AppearancePrefs) -> AppearancePrefs) {
+        val old = appearance.first()
+        val new = transform(old)
+        editViewer {
+            putStr(Keys.APPS_LAYOUT, new.appsLayout.name)
+            putStr(Keys.WALLPAPER, new.wallpaper.name)
+            putLong(Keys.PHOTO_STAMP, new.photoStamp)
+            putStr(Keys.TILE_STYLE, new.tileStyle.name)
+            putStr(Keys.ICON_SHAPE, new.iconShape.name)
+            putStr(Keys.FOCUS_ZOOM, new.focusZoom.name)
+            putStr(Keys.BOX_SIZE, new.boxSize.name)
+            putStr(Keys.THEME_MODE, new.themeMode.name)
+            putBool(Keys.MATCH_WALLPAPER, new.matchWallpaper)
+            putStr(Keys.ICON_PACK, new.iconPack)
+            putStr(Keys.VIDEO_URI, new.videoUri)
+            putStr(Keys.SUBREDDIT, new.subreddit.clean())
+            putInt(Keys.ROTATE_MINUTES, new.rotateMinutes)
+            putInt(Keys.BLUR, new.blur)
+            putInt(Keys.DIM, new.dim)
+        }
+    }
+
+    // ---- Home rows ----
+
+    val rows: Flow<RowsPrefs> = data.map { p ->
+        val saved = p.str(Keys.ROWS_ORDER)?.split(',')?.mapNotNull { name -> HomeRow.entries.firstOrNull { it.name == name } }
+        // Rows added in later versions go to the end of a saved order.
+        val order = saved?.let { it + HomeRow.entries.filter { row -> row !in it } } ?: DEFAULT_ROW_ORDER
+        RowsPrefs(
+            order = order.distinct(),
+            hidden = p.str(Keys.ROWS_HIDDEN)?.split(',')?.mapNotNull { name ->
+                HomeRow.entries.firstOrNull { it.name == name }
+            }?.toSet().orEmpty(),
+        )
+    }.distinctUntilChanged()
+
+    suspend fun setRows(rows: RowsPrefs) = editViewer {
+        putStr(Keys.ROWS_ORDER, rows.order.joinToString(",") { it.name })
+        putStr(Keys.ROWS_HIDDEN, rows.hidden.joinToString(",") { it.name })
+    }
+
+    // ---- Viewers ----
+
+    val profiles: Flow<ProfilesState> = data.map { p ->
+        val list = p[Keys.PROFILES].toList().mapNotNull { line ->
+            val parts = line.split('\t')
+            val id = parts.getOrNull(0)?.toIntOrNull() ?: return@mapNotNull null
+            Profile(id, parts.getOrNull(1).orEmpty().ifBlank { "Viewer" }, parts.getOrNull(2)?.toIntOrNull() ?: 0, parts.getOrNull(3) == "1")
+        }
+        val profiles = if (list.none { it.id == 0 }) listOf(DEFAULT_PROFILE) + list else list
+        ProfilesState(profiles.sortedBy { it.id }, p.pid().takeIf { id -> profiles.any { it.id == id } } ?: 0)
+    }.distinctUntilChanged()
+
+    suspend fun setProfiles(profiles: List<Profile>) = store.edit { p ->
+        p[Keys.PROFILES] = profiles.map { "${it.id}\t${it.name.clean()}\t${it.color}\t${if (it.kids) 1 else 0}" }.encode()
+        if (profiles.none { it.id == p.pid() }) p[Keys.ACTIVE_PROFILE] = 0
+    }
+
+    suspend fun setActiveProfile(id: Int) = store.edit { it[Keys.ACTIVE_PROFILE] = id }
+
+    /** Removes a viewer and everything saved under it. */
+    suspend fun deleteProfile(id: Int) = store.edit { p ->
+        if (id == 0) return@edit
+        val prefix = "p${id}_"
+        @Suppress("UNCHECKED_CAST")
+        p.asMap().keys.filter { it.name.startsWith(prefix) }.forEach { p.remove(it as Preferences.Key<Any>) }
+        p[Keys.PROFILES] = p[Keys.PROFILES].toList().filter { it.substringBefore('\t') != id.toString() }.encode()
+        if (p.pid() == id) p[Keys.ACTIVE_PROFILE] = 0
+    }
+
+    // ---- Family ----
+
+    val family: Flow<FamilyPrefs> = data.map { p ->
+        FamilyPrefs(
+            parentPin = p[Keys.PARENT_PIN],
+            lockedApps = p[Keys.LOCKED_APPS] ?: emptySet(),
+            lockSettings = p[Keys.LOCK_SETTINGS] ?: false,
+            dailyLimitMinutes = p[Keys.DAILY_LIMIT] ?: 0,
+            bedtimeStart = p[Keys.BEDTIME_START] ?: -1,
+            bedtimeEnd = p[Keys.BEDTIME_END] ?: -1,
+            usageDay = p[Keys.USAGE_DAY].orEmpty(),
+            usageMs = p[Keys.USAGE_MS] ?: 0L,
+        )
+    }.distinctUntilChanged()
+
+    suspend fun updateFamily(transform: (FamilyPrefs) -> FamilyPrefs) = store.edit { p ->
+        val old = FamilyPrefs(
+            parentPin = p[Keys.PARENT_PIN],
+            lockedApps = p[Keys.LOCKED_APPS] ?: emptySet(),
+            lockSettings = p[Keys.LOCK_SETTINGS] ?: false,
+            dailyLimitMinutes = p[Keys.DAILY_LIMIT] ?: 0,
+            bedtimeStart = p[Keys.BEDTIME_START] ?: -1,
+            bedtimeEnd = p[Keys.BEDTIME_END] ?: -1,
+            usageDay = p[Keys.USAGE_DAY].orEmpty(),
+            usageMs = p[Keys.USAGE_MS] ?: 0L,
+        )
+        val new = transform(old)
+        if (new.parentPin == null) p.remove(Keys.PARENT_PIN) else p[Keys.PARENT_PIN] = new.parentPin
+        p[Keys.LOCKED_APPS] = new.lockedApps
+        p[Keys.LOCK_SETTINGS] = new.lockSettings
+        p[Keys.DAILY_LIMIT] = new.dailyLimitMinutes
+        p[Keys.BEDTIME_START] = new.bedtimeStart
+        p[Keys.BEDTIME_END] = new.bedtimeEnd
+        p[Keys.USAGE_DAY] = new.usageDay
+        p[Keys.USAGE_MS] = new.usageMs
+    }
+
+    // ---- Glances ----
+
+    val glances: Flow<GlancePrefs> = data.map { p ->
+        GlancePrefs(
+            nowPlaying = p[Keys.GLANCE_NOW_PLAYING] ?: false,
+            connection = p[Keys.GLANCE_CONNECTION] ?: false,
+            scores = p[Keys.GLANCE_SCORES] ?: false,
+            league = p[Keys.GLANCE_LEAGUE] ?: "nba",
+            team = p[Keys.GLANCE_TEAM].orEmpty(),
+            headlines = p[Keys.GLANCE_HEADLINES] ?: false,
+            feedUrl = p[Keys.GLANCE_FEED].orEmpty(),
+            reminders = p[Keys.REMINDERS].toList().mapNotNull { line ->
+                val parts = line.split('\t', limit = 3)
+                val id = parts.getOrNull(0)?.toLongOrNull() ?: return@mapNotNull null
+                val at = parts.getOrNull(1)?.toLongOrNull() ?: return@mapNotNull null
+                Reminder(id, parts.getOrNull(2).orEmpty(), at)
+            }.sortedBy { it.at },
+        )
+    }.distinctUntilChanged()
+
+    suspend fun updateGlances(transform: (GlancePrefs) -> GlancePrefs) {
+        val new = transform(glances.first())
+        store.edit { p ->
+            p[Keys.GLANCE_NOW_PLAYING] = new.nowPlaying
+            p[Keys.GLANCE_CONNECTION] = new.connection
+            p[Keys.GLANCE_SCORES] = new.scores
+            p[Keys.GLANCE_LEAGUE] = new.league
+            p[Keys.GLANCE_TEAM] = new.team.clean()
+            p[Keys.GLANCE_HEADLINES] = new.headlines
+            p[Keys.GLANCE_FEED] = new.feedUrl.clean()
+            p[Keys.REMINDERS] = new.reminders.map { "${it.id}\t${it.at}\t${it.text.clean()}" }.encode()
+        }
+    }
+
+    // ---- Ambient ----
+
+    val ambient: Flow<AmbientPrefs> = data.map { p ->
+        AmbientPrefs(
+            idleFadeSeconds = p[Keys.IDLE_FADE] ?: 0,
+            showClock = p[Keys.AMBIENT_CLOCK] ?: true,
+            showWeather = p[Keys.AMBIENT_WEATHER] ?: true,
+        )
+    }.distinctUntilChanged()
+
+    suspend fun setAmbient(prefs: AmbientPrefs) = store.edit { p ->
+        p[Keys.IDLE_FADE] = prefs.idleFadeSeconds
+        p[Keys.AMBIENT_CLOCK] = prefs.showClock
+        p[Keys.AMBIENT_WEATHER] = prefs.showWeather
+    }
+
+    // ---- Remote shortcuts ----
+
+    val remoteShortcuts: Flow<List<RemoteShortcut>> = data.map { p ->
+        p[Keys.REMOTE_SHORTCUTS].toList().mapNotNull { line ->
+            val parts = line.split('\t')
+            val code = parts.getOrNull(0)?.toIntOrNull() ?: return@mapNotNull null
+            val action = RemoteAction.entries.firstOrNull { it.name == parts.getOrNull(1) } ?: return@mapNotNull null
+            RemoteShortcut(code, action, parts.getOrNull(2)?.ifBlank { null })
+        }
+    }.distinctUntilChanged()
+
+    suspend fun setRemoteShortcuts(list: List<RemoteShortcut>) = store.edit { p ->
+        p[Keys.REMOTE_SHORTCUTS] = list.distinctBy { it.keyCode }
+            .map { "${it.keyCode}\t${it.action.name}\t${it.target.orEmpty()}" }.encode()
+    }
+
+    // ---- Start-up app ----
+
+    val startup: Flow<StartupPrefs> = data.map { p ->
+        StartupPrefs(app = p[Keys.STARTUP_APP], onWake = p[Keys.STARTUP_ON_WAKE] ?: false)
+    }.distinctUntilChanged()
+
+    suspend fun setStartup(prefs: StartupPrefs) = store.edit { p ->
+        if (prefs.app == null) p.remove(Keys.STARTUP_APP) else p[Keys.STARTUP_APP] = prefs.app
+        p[Keys.STARTUP_ON_WAKE] = prefs.onWake
+    }
+
+    /** Records [bootCount]; returns true the first time it's seen (i.e. once per boot). */
+    suspend fun markBootHandled(bootCount: Int): Boolean {
+        var first = false
+        store.edit { p ->
+            first = p[Keys.STARTUP_BOOT] != bootCount
+            p[Keys.STARTUP_BOOT] = bootCount
+        }
+        return first
+    }
+
+    // ---- Stock launcher ----
+
+    suspend fun stockHomePackage(): String? = data.first()[Keys.STOCK_HOME]
+
+    suspend fun setStockHomePackage(packageName: String) = store.edit { it[Keys.STOCK_HOME] = packageName }
+
+    // ---- Live TV ----
 
     val tv: Flow<TvPrefs> = data.map { p ->
         TvPrefs(
@@ -83,55 +431,6 @@ class SettingsStore(context: Context) {
             stereoAudio = p[Keys.STEREO_AUDIO] ?: false,
         )
     }.distinctUntilChanged()
-
-    val appearance: Flow<AppearancePrefs> = data.map { p ->
-        AppearancePrefs(
-            appsLayout = AppsLayout.entries.firstOrNull { it.name == p[Keys.APPS_LAYOUT] } ?: AppsLayout.GRID,
-            wallpaper = Wallpaper.entries.firstOrNull { it.name == p[Keys.WALLPAPER] } ?: Wallpaper.MIDNIGHT,
-            photoStamp = p[Keys.PHOTO_STAMP] ?: 0L,
-        )
-    }.distinctUntilChanged()
-
-    suspend fun setAppsLayout(layout: AppsLayout) = store.edit { it[Keys.APPS_LAYOUT] = layout.name }
-
-    suspend fun setWallpaper(wallpaper: Wallpaper) = store.edit { it[Keys.WALLPAPER] = wallpaper.name }
-
-    /** Selects the photo wallpaper and bumps the stamp so observers reload the saved image. */
-    suspend fun setPhotoWallpaper(stamp: Long) = store.edit { p ->
-        p[Keys.WALLPAPER] = Wallpaper.PHOTO.name
-        p[Keys.PHOTO_STAMP] = stamp
-    }
-
-    suspend fun stockHomePackage(): String? = data.first()[Keys.STOCK_HOME]
-
-    suspend fun setStockHomePackage(packageName: String) = store.edit { it[Keys.STOCK_HOME] = packageName }
-
-    // ---- Layout ----
-
-    suspend fun initializeLayoutIfNeeded() = store.edit { p ->
-        if (p[Keys.INITIALIZED] != true) {
-            p[Keys.PINNED] = listOf(LIVE_TV_ID).encode()
-            p[Keys.INITIALIZED] = true
-        }
-    }
-
-    suspend fun setPinned(ids: List<String>) = store.edit { it[Keys.PINNED] = ids.encode() }
-
-    suspend fun setOrder(ids: List<String>) = store.edit { it[Keys.ORDER] = ids.encode() }
-
-    suspend fun setHidden(id: String, hidden: Boolean) = store.edit { p ->
-        val current = p[Keys.HIDDEN] ?: emptySet()
-        p[Keys.HIDDEN] = if (hidden) current + id else current - id
-    }
-
-    suspend fun resetLayout() = store.edit { p ->
-        p.remove(Keys.ORDER)
-        p.remove(Keys.HIDDEN)
-        p[Keys.PINNED] = listOf(LIVE_TV_ID).encode()
-        p[Keys.INITIALIZED] = true
-    }
-
-    // ---- Live TV ----
 
     suspend fun addManualIp(ip: String) = editList(Keys.MANUAL_IPS) { if (ip in it) it else it + ip }
 
@@ -159,6 +458,15 @@ class SettingsStore(context: Context) {
         p[Keys.LAST_NUMBER] = number
     }
 
+    suspend fun setStereoAudio(stereo: Boolean) = store.edit { it[Keys.STEREO_AUDIO] = stereo }
+
+    suspend fun toggleFavoriteChannel(url: String) = store.edit { p ->
+        val current = p[Keys.FAV_CHANNELS] ?: emptySet()
+        p[Keys.FAV_CHANNELS] = if (url in current) current - url else current + url
+    }
+
+    suspend fun setLiveTvOpened() = store.edit { it[Keys.TV_OPENED] = true }
+
     // ---- Weather ----
 
     val weather: Flow<WeatherPrefs> = data.map { p ->
@@ -184,14 +492,54 @@ class SettingsStore(context: Context) {
 
     suspend fun setFahrenheit(fahrenheit: Boolean) = store.edit { it[Keys.WEATHER_F] = fahrenheit }
 
-    suspend fun setStereoAudio(stereo: Boolean) = store.edit { it[Keys.STEREO_AUDIO] = stereo }
+    // ---- Save & Restore ----
 
-    suspend fun toggleFavoriteChannel(url: String) = store.edit { p ->
-        val current = p[Keys.FAV_CHANNELS] ?: emptySet()
-        p[Keys.FAV_CHANNELS] = if (url in current) current - url else current + url
+    /** Every saved setting as JSON: {"key": {"t": type, "v": value}}. */
+    suspend fun exportJson(): String {
+        val root = JSONObject()
+        val prefs = JSONObject()
+        for ((key, value) in data.first().asMap()) {
+            val entry = JSONObject()
+            when (value) {
+                is String -> entry.put("t", "s").put("v", value)
+                is Boolean -> entry.put("t", "b").put("v", value)
+                is Int -> entry.put("t", "i").put("v", value)
+                is Long -> entry.put("t", "l").put("v", value)
+                is Float -> entry.put("t", "f").put("v", value.toDouble())
+                is Double -> entry.put("t", "d").put("v", value)
+                is Set<*> -> entry.put("t", "ss").put("v", JSONArray(value.map { it.toString() }))
+                else -> continue
+            }
+            prefs.put(key.name, entry)
+        }
+        root.put("app", "VelaShelf").put("version", 1).put("prefs", prefs)
+        return root.toString(2)
     }
 
-    suspend fun setLiveTvOpened() = store.edit { it[Keys.TV_OPENED] = true }
+    /** Replaces every setting with those in [json]. Throws if it isn't a VelaShelf backup. */
+    suspend fun importJson(json: String) {
+        val root = JSONObject(json)
+        require(root.optString("app") == "VelaShelf") { "Not a VelaShelf backup" }
+        val prefs = root.getJSONObject("prefs")
+        store.edit { p ->
+            p.clear()
+            for (name in prefs.keys()) {
+                val entry = prefs.getJSONObject(name)
+                when (entry.optString("t")) {
+                    "s" -> p[stringPreferencesKey(name)] = entry.getString("v")
+                    "b" -> p[booleanPreferencesKey(name)] = entry.getBoolean("v")
+                    "i" -> p[intPreferencesKey(name)] = entry.getInt("v")
+                    "l" -> p[longPreferencesKey(name)] = entry.getLong("v")
+                    "f" -> p[floatPreferencesKey(name)] = entry.getDouble("v").toFloat()
+                    "d" -> p[doublePreferencesKey(name)] = entry.getDouble("v")
+                    "ss" -> {
+                        val array = entry.getJSONArray("v")
+                        p[stringSetPreferencesKey(name)] = (0 until array.length()).map { array.getString(it) }.toSet()
+                    }
+                }
+            }
+        }
+    }
 
     private suspend fun editList(
         key: Preferences.Key<String>,
@@ -204,4 +552,8 @@ class SettingsStore(context: Context) {
     private fun List<String>.encode(): String = joinToString("\n")
 
     private fun String.clean(): String = replace('\n', ' ').replace('\t', ' ').trim()
+
+    private companion object {
+        val DEFAULT_ROW_ORDER = listOf(HomeRow.FAVORITES, HomeRow.UP_NEXT, HomeRow.APPS, HomeRow.INPUTS, HomeRow.PICKS)
+    }
 }

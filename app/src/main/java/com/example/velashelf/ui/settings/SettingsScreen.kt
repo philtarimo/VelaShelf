@@ -1,6 +1,5 @@
 package com.example.velashelf.ui.settings
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,20 +9,24 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Lock
-import com.example.velashelf.data.StockLauncherState
+import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,23 +40,31 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.example.velashelf.Screen
+import com.example.velashelf.data.StockLauncherState
 import com.example.velashelf.ui.components.GlassCard
 import com.example.velashelf.ui.components.GlassRow
+import com.example.velashelf.ui.components.SectionHeader
 import com.example.velashelf.ui.components.requestFocusSafely
 import com.example.velashelf.ui.theme.TextPrimary
 import com.example.velashelf.ui.theme.TextSecondary
 
+/** One-line summaries shown under each settings entry. */
+class SettingsSummaries(
+    val channels: String,
+    val appearance: String,
+    val weather: String,
+    val viewers: String,
+    val glances: String,
+    val rows: String,
+)
+
 @Composable
 fun SettingsScreen(
-    channelSummary: String,
-    appearanceSummary: String,
-    onManageApps: () -> Unit,
-    onAppearance: () -> Unit,
-    weatherSummary: String,
-    onWeather: () -> Unit,
+    summaries: SettingsSummaries,
+    onOpen: (Screen) -> Unit,
     stockLauncher: StockLauncherState,
     onSetStockLauncher: (Boolean) -> Unit,
-    onLiveTvSettings: () -> Unit,
     onDefaultHome: () -> Unit,
     onSystemSettings: () -> Unit,
     onResetLayout: () -> Unit,
@@ -64,60 +75,43 @@ fun SettingsScreen(
     LaunchedEffect(Unit) { first.requestFocusSafely() }
 
     Row(
-        Modifier.fillMaxSize().padding(horizontal = 80.dp, vertical = 64.dp),
+        Modifier.fillMaxSize().padding(horizontal = 80.dp, vertical = 56.dp),
         horizontalArrangement = Arrangement.spacedBy(64.dp),
     ) {
-        Column(Modifier.weight(0.8f).fillMaxSize(), verticalArrangement = Arrangement.Center) {
+        Column(Modifier.weight(0.7f).fillMaxSize(), verticalArrangement = Arrangement.Center) {
             Text("Settings", style = MaterialTheme.typography.displaySmall, color = TextPrimary)
             Spacer(Modifier.height(12.dp))
             Text(
-                "Customize your Home Screen, Live TV sources and system options.",
+                "Make Home yours: what it shows, how it looks, who's watching, and what your remote can do.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = TextSecondary,
             )
         }
-        Box(Modifier.weight(1.2f).fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(Modifier.weight(1.3f).fillMaxSize(), contentAlignment = Alignment.Center) {
             GlassCard(Modifier.fillMaxWidth()) {
-                // Scrolls: six rows don't fit a 1080p screen at once.
                 Column(
                     Modifier.verticalScroll(rememberScrollState()).padding(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    GlassRow(
-                        title = "Add / Manage Apps",
-                        subtitle = "Choose which apps appear on the Home Screen",
-                        icon = Icons.Filled.Add,
-                        onClick = onManageApps,
-                        modifier = Modifier.fillMaxWidth().focusRequester(first),
-                    )
-                    GlassRow(
-                        title = "Appearance",
-                        subtitle = appearanceSummary,
-                        icon = Icons.Filled.Edit,
-                        onClick = onAppearance,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    GlassRow(
-                        title = "Weather",
-                        subtitle = weatherSummary,
-                        icon = Icons.Filled.Place,
-                        onClick = onWeather,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    GlassRow(
-                        title = "Live TV Settings",
-                        subtitle = channelSummary,
-                        icon = Icons.Filled.PlayArrow,
-                        onClick = onLiveTvSettings,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    GlassRow(
-                        title = "Default Home App",
-                        subtitle = "Make VelaShelf your permanent launcher",
-                        icon = Icons.Filled.Home,
-                        onClick = onDefaultHome,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    SectionHeader("Home", Modifier.padding(start = 16.dp, top = 6.dp))
+                    Entry("Add / Manage Apps", "Choose which apps appear on Home", Icons.Filled.Add, Modifier.focusRequester(first)) { onOpen(Screen.ManageApps) }
+                    Entry("Appearance", summaries.appearance, Icons.Filled.Edit) { onOpen(Screen.Appearance) }
+                    Entry("Home Rows", summaries.rows, Icons.AutoMirrored.Filled.List) { onOpen(Screen.HomeRows) }
+                    Entry("Glances", summaries.glances, Icons.Filled.Star) { onOpen(Screen.Glances) }
+                    Entry("Weather", summaries.weather, Icons.Filled.Place) { onOpen(Screen.Weather) }
+                    Entry("Ambient", "Screensaver and fading Home when idle", Icons.Filled.DateRange) { onOpen(Screen.Ambient) }
+
+                    SectionHeader("People", Modifier.padding(start = 16.dp, top = 12.dp))
+                    Entry("Viewers & Family", summaries.viewers, Icons.Filled.Face) { onOpen(Screen.Viewers) }
+
+                    SectionHeader("TV", Modifier.padding(start = 16.dp, top = 12.dp))
+                    Entry("Live TV Settings", summaries.channels, Icons.Filled.PlayArrow) { onOpen(Screen.LiveTvSettings) }
+                    Entry("Remote Shortcuts", "Give spare remote buttons a job", Icons.Filled.ThumbUp) { onOpen(Screen.RemoteShortcuts) }
+                    Entry("Start-up & Access", "Start-up app, and device access for Up Next and more", Icons.Filled.Lock) { onOpen(Screen.Startup) }
+                    Entry("Save & Restore", "Back up this setup to a file", Icons.Filled.Check) { onOpen(Screen.Backup) }
+
+                    SectionHeader("System", Modifier.padding(start = 16.dp, top = 12.dp))
+                    Entry("Default Home App", "Make VelaShelf your permanent launcher", Icons.Filled.Home, onClick = onDefaultHome)
                     val stockPackage = stockLauncher.packageName
                     if (stockPackage != null) {
                         GlassRow(
@@ -150,16 +144,10 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                    GlassRow(
-                        title = "Android Settings",
-                        subtitle = "Network, display, sound and accounts",
-                        icon = Icons.Filled.Settings,
-                        onClick = onSystemSettings,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    Entry("Android Settings", "Network, display, sound and accounts", Icons.Filled.Settings, onClick = onSystemSettings)
                     GlassRow(
                         title = if (confirmReset) "Press OK again to reset" else "Reset Home Layout",
-                        subtitle = "Restore favorites, order and hidden apps to defaults",
+                        subtitle = "Restore this viewer's favorites, order, folders and hidden apps",
                         icon = Icons.Filled.Refresh,
                         destructive = true,
                         onClick = {
@@ -172,8 +160,20 @@ fun SettingsScreen(
                         },
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    Entry("About VelaShelf", "Weather by Open-Meteo · Pictures from Wikimedia Commons and Reddit · Scores by ESPN", Icons.Filled.Info) {}
                 }
             }
         }
     }
+}
+
+@Composable
+private fun Entry(
+    title: String,
+    subtitle: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    GlassRow(title = title, subtitle = subtitle, icon = icon, onClick = onClick, modifier = modifier.fillMaxWidth())
 }

@@ -51,6 +51,8 @@ import com.example.velashelf.livetv.Channel
 import com.example.velashelf.livetv.Programme
 import com.example.velashelf.ui.components.TvFocus
 import com.example.velashelf.ui.components.requestFocusSafely
+import com.example.velashelf.ui.theme.FocusSurface
+import com.example.velashelf.ui.theme.OnFocusSurface
 import com.example.velashelf.ui.theme.Ink
 import com.example.velashelf.ui.theme.LiveRed
 import com.example.velashelf.ui.theme.TextPrimary
@@ -250,7 +252,7 @@ private fun ChannelCell(channel: Channel, playing: Boolean, favorite: Boolean) {
             .fillMaxHeight()
             .padding(end = 8.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(if (playing) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.05f))
+            .background(if (playing) TextPrimary.copy(alpha = 0.14f) else TextPrimary.copy(alpha = 0.05f))
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -296,10 +298,10 @@ private fun ProgrammeCell(
             // No zoom: neighbouring blocks sit edge to edge.
             scale = TvFocus.scale(1f),
             colors = ClickableSurfaceDefaults.colors(
-                containerColor = Color.White.copy(alpha = if (airing) 0.16f else 0.07f),
+                containerColor = TextPrimary.copy(alpha = if (airing) 0.16f else 0.07f),
                 contentColor = TextPrimary,
-                focusedContainerColor = Color.White,
-                focusedContentColor = Ink,
+                focusedContainerColor = FocusSurface,
+                focusedContentColor = OnFocusSurface,
             ),
         ) {
             val content = LocalContentColor.current

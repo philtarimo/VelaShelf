@@ -1,5 +1,11 @@
 package com.example.velashelf.ui.home
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -10,66 +16,81 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.gestures.BringIntoViewSpec
-import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.platform.LocalDensity
-import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import com.example.velashelf.ui.theme.GlassFill
-import com.example.velashelf.ui.theme.GlassStroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.example.velashelf.data.AppArtwork
 import com.example.velashelf.data.AppsLayout
+import com.example.velashelf.data.Folder
+import com.example.velashelf.data.HomeRow
 import com.example.velashelf.data.HomeState
 import com.example.velashelf.data.LauncherApp
+import com.example.velashelf.data.MediaItem
+import com.example.velashelf.data.PicksChannel
+import com.example.velashelf.data.Profile
+import com.example.velashelf.data.RowsPrefs
+import com.example.velashelf.data.TvContentState
+import com.example.velashelf.data.TvInput
 import com.example.velashelf.data.WeatherNow
+import com.example.velashelf.ui.components.ChoiceDialog
+import com.example.velashelf.ui.components.LocalLook
+import com.example.velashelf.ui.components.TextEntryDialog
 import com.example.velashelf.ui.components.bleedHorizontal
 import com.example.velashelf.ui.components.requestFocusSafely
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import com.example.velashelf.ui.theme.Accent
+import com.example.velashelf.ui.theme.GlassFill
+import com.example.velashelf.ui.theme.GlassStroke
 import com.example.velashelf.ui.theme.TextPrimary
-import com.example.velashelf.ui.theme.TextSecondary
 import com.example.velashelf.ui.theme.TextTertiary
+import kotlinx.coroutines.launch
 
 private val SidePadding = 56.dp
 private val ColumnGap = 28.dp
 private val TrayOverhang = 20.dp // how far the favorites tray extends past the cards
 private val TrayPadding = 12.dp // tray space above and below the cards
-private const val FAVORITE_COLUMNS = 6
-private const val SECTIONS_START = 2 // hero and favorites come first
 private const val DEFAULT_FOCUS = "__default__"
 private const val FAVORITES = "dock"
 
-/** A titled run of apps below Favorites. Grid layouts have one; Shelves has one per app type. */
+/** A titled run of apps. Grid layouts have one; Shelves has one per app type. */
 private class Section(val key: String, val title: String, val apps: List<LauncherApp>)
 
 /** Where a tile sits: its row ([FAVORITES] or a section key) and its position in that row. */
@@ -82,6 +103,28 @@ private data class FocusTarget(
     val landed: Boolean = false,
 )
 
+/** One item of the Home grid, in display order. */
+private sealed interface Entry {
+    val key: String
+    val fullWidth: Boolean get() = true
+
+    data object Hero : Entry { override val key = "hero" }
+    data object Favorites : Entry { override val key = FAVORITES }
+    class Title(override val key: String, val text: String) : Entry
+    class SectionRowEntry(val section: Section) : Entry { override val key = section.key }
+    class SectionTile(val app: LauncherApp, val section: Section, val index: Int) : Entry {
+        override val key = app.id
+        override val fullWidth = false
+    }
+    data object Manage : Entry {
+        override val key = "manage"
+        override val fullWidth = false
+    }
+    class Media(override val key: String, val items: List<MediaItem>) : Entry
+    data object UpNextSetupEntry : Entry { override val key = "upnext:setup" }
+    data object Inputs : Entry { override val key = "inputs" }
+}
+
 class HomeActions(
     val onLaunch: (LauncherApp) -> Unit,
     val onOpenLiveTv: () -> Unit,
@@ -92,21 +135,47 @@ class HomeActions(
     val onMove: (String, String) -> Unit,
     val onHide: (String) -> Unit,
     val onAppInfo: (LauncherApp) -> Unit,
+    val onUninstall: (LauncherApp) -> Unit,
+    /** Makes a folder holding the app; returns the folder tile's id. */
+    val onCreateFolder: (String) -> String,
+    val onAddToFolder: (appId: String, folderId: String) -> Unit,
+    val onRemoveFromFolder: (String) -> Unit,
+    val onRenameFolder: (folderId: String, name: String) -> Unit,
+    val onDeleteFolder: (String) -> Unit,
+    val onChangeArt: (String) -> Unit,
+    val onResetArt: (String) -> Unit,
+    val hasCustomArt: (String) -> Boolean,
+    val onToggleLock: (String) -> Unit,
+    val onOpenMedia: (MediaItem) -> Unit,
+    val onOpenInput: (TvInput) -> Unit,
+    val onConnectShell: () -> Unit,
+    val onWeather: () -> Unit,
+    val onProfile: () -> Unit,
 )
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
     state: HomeState,
-    appsLayout: AppsLayout,
+    rows: RowsPrefs,
+    tvContent: TvContentState,
+    shellBusy: Boolean,
     previewChannel: PreviewChannel?,
     liveTvOpened: Boolean,
     weather: WeatherNow?,
+    profile: Profile?,
+    glances: GlanceStrip,
+    lockedApps: Set<String>,
+    /** Kids viewer: editing actions (hide, uninstall, folders…) are left out of the menu. */
+    restricted: Boolean,
+    idle: Boolean,
     loadArtwork: suspend (LauncherApp) -> AppArtwork,
     lastFocusedId: String?,
     onFocusedIdChange: (String) -> Unit,
     actions: HomeActions,
 ) {
+    val look = LocalLook.current
+    val appsLayout = look.appsLayout
     val scope = rememberCoroutineScope()
     val gridState = rememberLazyGridState()
     val dockState = rememberLazyListState()
@@ -115,25 +184,72 @@ fun HomeScreen(
     val requesters = remember { mutableMapOf<String, FocusRequester>() }
     fun requesterFor(id: String) = requesters.getOrPut(id) { FocusRequester() }
 
+    val visibleRows = rows.visible
+    val showFavorites = HomeRow.FAVORITES in visibleRows
     val scrollingRows = appsLayout == AppsLayout.SHELVES || appsLayout == AppsLayout.CAROUSEL
+    val delta = look.boxSize.columnDelta
     val columns = when (appsLayout) {
         AppsLayout.LARGE -> 3
         AppsLayout.COMPACT -> 8
         else -> 6
-    }
-    val sections = remember(state.grid, appsLayout) {
+    }.plus(delta).coerceAtLeast(2)
+    val favoriteColumns = (6 + delta).coerceAtLeast(3)
+    // With Favorites turned off, pinned apps join the others rather than vanishing.
+    val gridApps = if (showFavorites) state.grid else state.dock + state.grid
+    val sections = remember(gridApps, appsLayout) {
         when (appsLayout) {
             AppsLayout.SHELVES -> listOf(
-                Section("row:tv", "TV Apps", state.grid.filter { it.isLeanback }),
-                Section("row:mobile", "Mobile Apps", state.grid.filter { !it.isLeanback }),
+                Section("row:tv", "TV Apps", gridApps.filter { it.isLeanback }),
+                Section("row:mobile", "Mobile Apps", gridApps.filter { !it.isLeanback }),
             )
-            else -> listOf(Section("row:all", "All Apps", state.grid))
+            else -> listOf(Section("row:all", "Apps", gridApps))
         }.filter { it.apps.isNotEmpty() }
     }
 
+    val plan: List<Entry> = remember(sections, visibleRows, tvContent, scrollingRows) {
+        buildList {
+            add(Entry.Hero)
+            for (row in visibleRows) when (row) {
+                HomeRow.FAVORITES -> add(Entry.Favorites)
+                HomeRow.APPS -> {
+                    for (section in sections) {
+                        if (scrollingRows) {
+                            add(Entry.SectionRowEntry(section))
+                        } else {
+                            add(Entry.Title(section.key + ":title", section.title))
+                            section.apps.forEachIndexed { i, app -> add(Entry.SectionTile(app, section, i)) }
+                        }
+                    }
+                    if (!scrollingRows || sections.isEmpty()) add(Entry.Manage)
+                }
+                HomeRow.UP_NEXT -> when {
+                    tvContent.upNext.isNotEmpty() -> {
+                        add(Entry.Title("upnext:title", "Up Next"))
+                        add(Entry.Media("upnext", tvContent.upNext))
+                    }
+                    tvContent.needsShell -> {
+                        add(Entry.Title("upnext:title", "Up Next"))
+                        add(Entry.UpNextSetupEntry)
+                    }
+                }
+                HomeRow.PICKS -> tvContent.picks.forEach { channel: PicksChannel ->
+                    add(Entry.Title("picks:${channel.id}:title", channel.name))
+                    add(Entry.Media("picks:${channel.id}", channel.items))
+                }
+                HomeRow.INPUTS -> if (tvContent.inputs.isNotEmpty()) {
+                    add(Entry.Title("inputs:title", "Inputs"))
+                    add(Entry.Inputs)
+                }
+            }
+        }
+    }
+    val favoritesIndex = plan.indexOf(Entry.Favorites)
+
     fun locate(id: String): Location? {
-        val favorite = state.dock.indexOfFirst { it.id == id }
-        if (favorite >= 0) return Location(FAVORITES, favorite, -1)
+        if (showFavorites) {
+            val favorite = state.dock.indexOfFirst { it.id == id }
+            if (favorite >= 0) return Location(FAVORITES, favorite, -1)
+        }
         sections.forEachIndexed { s, section ->
             val i = section.apps.indexOfFirst { it.id == id }
             if (i >= 0) return Location(section.key, i, s)
@@ -143,6 +259,10 @@ fun HomeScreen(
 
     var heroId by remember { mutableStateOf(lastFocusedId) }
     var menuApp by remember { mutableStateOf<LauncherApp?>(null) }
+    var openFolderId by remember { mutableStateOf<String?>(null) }
+    var folderMenuApp by remember { mutableStateOf<LauncherApp?>(null) }
+    var pickFolderFor by remember { mutableStateOf<LauncherApp?>(null) }
+    var renameFolder by remember { mutableStateOf<LauncherApp?>(null) }
     // Tile that should own focus. After a favorite / move edit the DataStore write lands
     // asynchronously, so we wait until the tile shows up where we expect it, and ignore the focus
     // Compose hands to some other tile while the old one is disposed. Once landed, any user focus
@@ -152,6 +272,7 @@ fun HomeScreen(
     }
 
     val heroApp = state.dock.firstOrNull { it.id == heroId } ?: state.dock.firstOrNull()
+    val openFolder = (state.dock + state.grid).firstOrNull { it.id == openFolderId }
 
     fun tileFocused(id: String) {
         val pending = pendingFocus
@@ -159,41 +280,42 @@ fun HomeScreen(
         onFocusedIdChange(id)
     }
 
-    // The user moved to something that isn't an app tile (settings gear, Add / Manage): stop
-    // holding focus on the last tile, or the next app install would pull focus back to it.
+    // The user moved to something that isn't an app tile (settings gear, Add / Manage, a show):
+    // stop holding focus on the last tile, or the next app install would pull focus back to it.
     val releaseOnFocus = Modifier.onFocusChanged {
         if (it.hasFocus && pendingFocus?.landed == true) pendingFocus = null
     }
 
-    LaunchedEffect(pendingFocus, state, appsLayout) {
+    LaunchedEffect(pendingFocus, state, appsLayout, plan) {
         val request = pendingFocus ?: return@LaunchedEffect
         if (!state.loaded) return@LaunchedEffect
         val found = locate(request.id)
+        // A tile we expect to appear (e.g. a folder just made) isn't on screen yet: wait for it.
+        if (found == null && request.expectFavorite != null && !request.landed) return@LaunchedEffect
         if (found != null) {
             val stale = (request.expectFavorite != null && request.expectFavorite != (found.row == FAVORITES)) ||
                 (request.expectIndex != null && request.expectIndex != found.index)
             if (stale) return@LaunchedEffect // state hasn't caught up with the edit yet
         }
         val target = request.id.takeIf { found != null }
-            ?: state.dock.firstOrNull()?.id
-            ?: state.grid.firstOrNull()?.id
+            ?: state.dock.firstOrNull()?.takeIf { showFavorites }?.id
+            ?: sections.firstOrNull()?.apps?.firstOrNull()?.id
             ?: return@LaunchedEffect
         val place = found ?: locate(target) ?: return@LaunchedEffect
         when {
             place.row == FAVORITES -> {
                 if (dockState.layoutInfo.visibleItemsInfo.none { it.key == target }) dockState.scrollToItem(place.index)
-                if (gridState.firstVisibleItemIndex > 1) gridState.scrollToItem(0)
+                if (gridState.firstVisibleItemIndex > favoritesIndex.coerceAtLeast(1)) gridState.scrollToItem(0)
             }
             scrollingRows -> {
                 if (gridState.layoutInfo.visibleItemsInfo.none { it.key == place.row }) {
-                    gridState.scrollToItem(SECTIONS_START + place.sectionIndex)
+                    gridState.scrollToItem(plan.indexOfFirst { it.key == place.row }.coerceAtLeast(0))
                 }
                 val row = rowState(place.row)
                 if (row.layoutInfo.visibleItemsInfo.none { it.key == target }) row.scrollToItem(place.index)
             }
-            // Grid layouts: the section's title is one item, then its tiles.
             gridState.layoutInfo.visibleItemsInfo.none { it.key == target } ->
-                gridState.scrollToItem(SECTIONS_START + 1 + place.index)
+                gridState.scrollToItem(plan.indexOfFirst { it.key == target }.coerceAtLeast(0))
         }
         if (requesterFor(target).requestFocusSafely()) {
             pendingFocus = FocusTarget(target, landed = true)
@@ -201,7 +323,11 @@ fun HomeScreen(
     }
 
     fun onTileClick(app: LauncherApp) {
-        if (app.isLiveTv) actions.onOpenLiveTv() else actions.onLaunch(app)
+        when {
+            app.isFolder -> openFolderId = app.id
+            app.isLiveTv -> actions.onOpenLiveTv()
+            else -> actions.onLaunch(app)
+        }
     }
 
     @Composable
@@ -221,6 +347,7 @@ fun HomeScreen(
             },
             focusRequester = requesterFor(app.id),
             modifier = modifier,
+            locked = app.id in lockedApps,
         )
     }
 
@@ -247,16 +374,19 @@ fun HomeScreen(
 
     // Ambient light: the screen glows softly in the colours of whatever app is focused, fading
     // from one to the next as you move. It stays put while the rows scroll underneath.
-    val ambientApp = state.all.firstOrNull { it.id == lastFocusedId } ?: heroApp
+    val allTiles = state.dock + state.grid
+    val ambientApp = allTiles.firstOrNull { it.id == lastFocusedId } ?: heroApp
     var ambientTarget by remember { mutableStateOf(Color.Transparent) }
     LaunchedEffect(ambientApp?.id) {
         val app = ambientApp ?: return@LaunchedEffect
-        ambientTarget = loadArtwork(app).tint ?: Color.Transparent
+        ambientTarget = if (app.isFolder) Accent else loadArtwork(app).tint ?: Color.Transparent
     }
     val ambient = animateColorAsState(ambientTarget, tween(durationMillis = 700), label = "ambient")
+    // Idle: the rows fade away so the wallpaper (or video) has the screen to itself.
+    val contentAlpha by animateFloatAsState(if (idle) 0f else 1f, tween(if (idle) 1600 else 250), label = "idle")
 
     BoxWithConstraints(
-        Modifier.fillMaxSize().drawBehind {
+        Modifier.fillMaxSize().graphicsLayer { alpha = contentAlpha }.drawBehind {
             val glow = ambient.value
             if (glow.alpha > 0f) {
                 drawRect(
@@ -282,114 +412,128 @@ fun HomeScreen(
       CompositionLocalProvider(LocalBringIntoViewSpec provides bringIntoView) {
         val heroHeight = maxHeight * 0.45f
         val contentWidth = maxWidth - SidePadding * 2
-        val favoriteWidth = (contentWidth - ColumnGap * (FAVORITE_COLUMNS - 1)) / FAVORITE_COLUMNS
+        val favoriteWidth = (contentWidth - ColumnGap * (favoriteColumns - 1)) / favoriteColumns
         // Carousel shows three big cards with the fourth peeking in.
         val rowTileWidth: Dp =
-            if (appsLayout == AppsLayout.CAROUSEL) (contentWidth - ColumnGap * 3) / 3.3f else favoriteWidth
+            if (appsLayout == AppsLayout.CAROUSEL) (contentWidth - ColumnGap * 3) / (3.3f - delta * 0.6f) else favoriteWidth
 
         LazyVerticalGrid(
-            columns = GridCells.Fixed(columns),
+            columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(columns),
             state = gridState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = SidePadding, end = SidePadding, bottom = 64.dp),
             horizontalArrangement = Arrangement.spacedBy(ColumnGap),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            item(key = "hero", span = { GridItemSpan(maxLineSpan) }) {
-                TopShelf(
-                    app = heroApp,
-                    height = heroHeight,
-                    previewChannel = previewChannel,
-                    liveTvOpened = liveTvOpened,
-                    loadArtwork = loadArtwork,
-                    modifier = Modifier.bleedHorizontal(SidePadding),
-                    statusBar = {
-                        StatusBar(
-                            onSettings = actions.onOpenSettings,
-                            weather = weather,
-                            // The idle Live TV hero shows its own large clock.
-                            showClock = !(heroApp?.isLiveTv == true && previewChannel == null && liveTvOpened),
-                            modifier = releaseOnFocus
-                                .align(Alignment.TopEnd)
-                                .padding(top = 32.dp, end = SidePadding + 8.dp),
-                        )
-                    },
-                )
-            }
-
-            item(key = FAVORITES, span = { GridItemSpan(maxLineSpan) }) {
-                Column(Modifier.fillMaxWidth().bleedHorizontal(SidePadding)) {
-                    RowTitle("Favorites")
-                    if (state.dock.isEmpty() && state.loaded) {
-                        Text(
-                            "Long-press any app and choose Add to Favorites.",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = TextTertiary,
-                            modifier = Modifier.padding(start = SidePadding + 4.dp, top = 12.dp, bottom = 20.dp),
-                        )
-                    }
-                    LazyRow(
-                        state = dockState,
-                        // tvOS-style dock: the favorites sit in a translucent glass tray.
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp).drawBehind {
-                            if (state.dock.isEmpty()) return@drawBehind
-                            val inset = (SidePadding - TrayOverhang).toPx()
-                            // Wrap the cards only; the focused card's name appears just below the tray.
-                            val trayHeight = (favoriteWidth * 9f / 16f + TrayPadding * 2).toPx()
-                            val area = Size(size.width - inset * 2, trayHeight)
-                            val radius = CornerRadius(28.dp.toPx())
-                            drawRoundRect(GlassFill, Offset(inset, 0f), area, radius)
-                            drawRoundRect(GlassStroke, Offset(inset, 0f), area, radius, style = Stroke(1.dp.toPx()))
+            items(plan, key = { it.key }, span = { if (it.fullWidth) GridItemSpan(maxLineSpan) else GridItemSpan(1) }) { entry ->
+                when (entry) {
+                    Entry.Hero -> TopShelf(
+                        app = heroApp,
+                        height = heroHeight,
+                        previewChannel = previewChannel,
+                        liveTvOpened = liveTvOpened,
+                        loadArtwork = loadArtwork,
+                        modifier = Modifier.bleedHorizontal(SidePadding),
+                        statusBar = {
+                            StatusBar(
+                                onSettings = actions.onOpenSettings,
+                                weather = weather,
+                                onWeather = actions.onWeather,
+                                profile = profile,
+                                onProfile = actions.onProfile,
+                                glances = glances,
+                                // The idle Live TV hero shows its own large clock.
+                                showClock = !(heroApp?.isLiveTv == true && previewChannel == null && liveTvOpened),
+                                modifier = releaseOnFocus
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 32.dp, end = SidePadding + 8.dp),
+                            )
                         },
-                        contentPadding = PaddingValues(horizontal = SidePadding, vertical = TrayPadding),
-                        horizontalArrangement = Arrangement.spacedBy(ColumnGap),
-                    ) {
-                        itemsIndexed(state.dock, key = { _, app -> app.id }) { _, app ->
-                            Tile(app, Modifier.width(favoriteWidth), isFavorite = true)
+                    )
+
+                    Entry.Favorites -> Column(Modifier.fillMaxWidth().bleedHorizontal(SidePadding)) {
+                        RowTitle("Favorites")
+                        if (state.dock.isEmpty() && state.loaded) {
+                            Text(
+                                "Long-press any app and choose Add to Favorites.",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = TextTertiary,
+                                modifier = Modifier.padding(start = SidePadding + 4.dp, top = 12.dp, bottom = 20.dp),
+                            )
+                        }
+                        LazyRow(
+                            state = dockState,
+                            // The favorites sit in a translucent glass tray.
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp).drawBehind {
+                                if (state.dock.isEmpty()) return@drawBehind
+                                val inset = (SidePadding - TrayOverhang).toPx()
+                                // Wrap the cards only; the focused card's name appears just below the tray.
+                                val trayHeight = (favoriteWidth * 9f / 16f + TrayPadding * 2).toPx()
+                                val area = Size(size.width - inset * 2, trayHeight)
+                                val radius = CornerRadius(28.dp.toPx())
+                                drawRoundRect(GlassFill, Offset(inset, 0f), area, radius)
+                                drawRoundRect(GlassStroke, Offset(inset, 0f), area, radius, style = Stroke(1.dp.toPx()))
+                            },
+                            contentPadding = PaddingValues(horizontal = SidePadding, vertical = TrayPadding),
+                            horizontalArrangement = Arrangement.spacedBy(ColumnGap),
+                        ) {
+                            itemsIndexed(state.dock, key = { _, app -> app.id }) { _, app ->
+                                Tile(app, Modifier.width(favoriteWidth), isFavorite = true)
+                            }
                         }
                     }
-                }
-            }
 
-            sections.forEach { section ->
-                if (scrollingRows) {
-                    item(key = section.key, span = { GridItemSpan(maxLineSpan) }) {
-                        Column(Modifier.fillMaxWidth().bleedHorizontal(SidePadding)) {
-                            RowTitle(section.title)
-                            LazyRow(
-                                state = rowState(section.key),
-                                modifier = Modifier.fillMaxWidth(),
-                                contentPadding = PaddingValues(horizontal = SidePadding, vertical = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(ColumnGap),
-                            ) {
-                                itemsIndexed(section.apps, key = { _, app -> app.id }) { _, app ->
-                                    Tile(app, Modifier.width(rowTileWidth))
+                    is Entry.Title -> RowTitle(entry.text, Modifier.bleedHorizontal(SidePadding))
+
+                    is Entry.SectionRowEntry -> Column(Modifier.fillMaxWidth().bleedHorizontal(SidePadding)) {
+                        RowTitle(entry.section.title)
+                        LazyRow(
+                            state = rowState(entry.section.key),
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = SidePadding, vertical = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(ColumnGap),
+                        ) {
+                            itemsIndexed(entry.section.apps, key = { _, app -> app.id }) { _, app ->
+                                Tile(app, Modifier.width(rowTileWidth))
+                            }
+                            // The last shelf ends with the Add / Manage tile.
+                            if (entry.section == sections.last()) {
+                                item(key = "manage") {
+                                    ManageAppsTile(
+                                        onClick = actions.onManageApps,
+                                        modifier = releaseOnFocus.width(rowTileWidth),
+                                    )
                                 }
                             }
                         }
                     }
-                } else {
-                    item(key = section.key, span = { GridItemSpan(maxLineSpan) }) {
-                        RowTitle(section.title, Modifier.bleedHorizontal(SidePadding))
+
+                    is Entry.SectionTile -> Tile(entry.app, Modifier.padding(vertical = 12.dp))
+
+                    Entry.Manage -> ManageAppsTile(
+                        onClick = actions.onManageApps,
+                        compact = columns >= 8,
+                        modifier = releaseOnFocus.padding(vertical = 12.dp),
+                    )
+
+                    is Entry.Media -> Column(Modifier.fillMaxWidth().bleedHorizontal(SidePadding).then(releaseOnFocus)) {
+                        MediaRow(entry.items, rowState(entry.key), SidePadding, ColumnGap / 2, actions.onOpenMedia)
                     }
-                    itemsIndexed(section.apps, key = { _, app -> app.id }) { _, app ->
-                        Tile(app, Modifier.padding(vertical = 12.dp))
+
+                    Entry.UpNextSetupEntry -> Column(Modifier.fillMaxWidth().bleedHorizontal(SidePadding).then(releaseOnFocus)) {
+                        UpNextSetup(SidePadding, actions.onConnectShell, shellBusy)
+                    }
+
+                    Entry.Inputs -> Column(Modifier.fillMaxWidth().bleedHorizontal(SidePadding).then(releaseOnFocus)) {
+                        InputsRow(tvContent.inputs, rowState("inputs"), SidePadding, ColumnGap / 2, actions.onOpenInput)
                     }
                 }
-            }
-
-            item(key = "manage") {
-                ManageAppsTile(
-                    onClick = actions.onManageApps,
-                    compact = appsLayout == AppsLayout.COMPACT,
-                    modifier = releaseOnFocus
-                        .padding(vertical = 12.dp)
-                        .then(if (scrollingRows) Modifier.width(favoriteWidth) else Modifier),
-                )
             }
         }
       }
     }
+
+    // ---- Long-press menus and folder dialogs ----
 
     menuApp?.let { app ->
         val place = locate(app.id)
@@ -400,40 +544,161 @@ fun HomeScreen(
             else -> sections[place.sectionIndex].apps
         }
         val index = place?.index ?: -1
-        AppContextMenu(
-            app = app,
-            isPinned = isFavorite,
-            canMoveLeft = index > 0,
-            canMoveRight = index in 0 until row.lastIndex,
-            onDismiss = {
-                menuApp = null
-                pendingFocus = FocusTarget(app.id)
-            },
-            onTogglePin = {
+        fun close(focus: FocusTarget? = FocusTarget(app.id)) {
+            menuApp = null
+            if (focus != null) pendingFocus = focus
+        }
+        val list = buildList {
+            add(MenuAction(if (isFavorite) "Remove from Favorites" else "Add to Favorites", Icons.Filled.Star) {
                 actions.onTogglePin(app.id)
-                menuApp = null
-                pendingFocus = FocusTarget(app.id, expectFavorite = !isFavorite)
-            },
-            onMoveLeft = {
+                close(FocusTarget(app.id, expectFavorite = !isFavorite))
+            })
+            add(MenuAction("Move Left", Icons.AutoMirrored.Filled.KeyboardArrowLeft, enabled = index > 0) {
                 actions.onMove(app.id, row[index - 1].id)
-                menuApp = null
-                pendingFocus = FocusTarget(app.id, expectFavorite = isFavorite, expectIndex = index - 1)
-            },
-            onMoveRight = {
+                close(FocusTarget(app.id, expectFavorite = isFavorite, expectIndex = index - 1))
+            })
+            add(MenuAction("Move Right", Icons.AutoMirrored.Filled.KeyboardArrowRight, enabled = index in 0 until row.lastIndex) {
                 actions.onMove(app.id, row[index + 1].id)
-                menuApp = null
-                pendingFocus = FocusTarget(app.id, expectFavorite = isFavorite, expectIndex = index + 1)
+                close(FocusTarget(app.id, expectFavorite = isFavorite, expectIndex = index + 1))
+            })
+            if (!restricted) {
+                if (app.isFolder) {
+                    add(MenuAction("Rename Folder", Icons.Filled.Edit) {
+                        renameFolder = app
+                        close(null)
+                    })
+                    add(MenuAction("Ungroup Folder", Icons.Filled.Close, destructive = true) {
+                        actions.onDeleteFolder(app.id.removePrefix(com.example.velashelf.data.FOLDER_PREFIX))
+                        close(FocusTarget(app.folderApps.firstOrNull()?.id ?: DEFAULT_FOCUS))
+                    })
+                } else {
+                    add(MenuAction("Add to Folder…", Icons.AutoMirrored.Filled.List) {
+                        pickFolderFor = app
+                        close(null)
+                    })
+                    if (app.isInstalledApp) {
+                        add(MenuAction("Choose Artwork…", Icons.Filled.Edit) {
+                            actions.onChangeArt(app.id)
+                            close()
+                        })
+                        if (actions.hasCustomArt(app.id)) {
+                            add(MenuAction("Use Original Artwork", Icons.Filled.Refresh) {
+                                actions.onResetArt(app.id)
+                                close()
+                            })
+                        }
+                    }
+                    add(MenuAction(if (app.id in lockedApps) "Remove PIN Lock" else "Lock with PIN", Icons.Filled.Lock) {
+                        actions.onToggleLock(app.id)
+                        close()
+                    })
+                    add(MenuAction("Hide from Home Screen", Icons.Filled.Close, destructive = true) {
+                        val neighbor = row.getOrNull(index + 1) ?: row.getOrNull(index - 1)
+                        actions.onHide(app.id)
+                        close(FocusTarget(neighbor?.id ?: DEFAULT_FOCUS))
+                    })
+                    if (app.isInstalledApp) {
+                        add(MenuAction("App Info", Icons.Filled.Info) {
+                            close()
+                            actions.onAppInfo(app)
+                        })
+                        add(MenuAction("Uninstall", Icons.Filled.Delete, destructive = true) {
+                            close()
+                            actions.onUninstall(app)
+                        })
+                    }
+                }
+            }
+        }
+        AppContextMenu(
+            title = app.label,
+            subtitle = when {
+                app.isFolder -> "Folder · ${app.folderApps.size} apps"
+                app.isLiveTv -> "Built-in"
+                app.isLeanback -> "Android TV app"
+                else -> "Mobile app"
             },
-            onHide = {
-                val neighbor = row.getOrNull(index + 1) ?: row.getOrNull(index - 1)
-                actions.onHide(app.id)
-                menuApp = null
-                pendingFocus = FocusTarget(neighbor?.id ?: DEFAULT_FOCUS)
+            actions = list,
+            onDismiss = { close() },
+        )
+    }
+
+    openFolder?.let { folder ->
+        FolderDialog(
+            folder = folder,
+            loadArtwork = loadArtwork,
+            lockedApps = lockedApps,
+            onLaunch = { app ->
+                openFolderId = null
+                if (app.isLiveTv) actions.onOpenLiveTv() else actions.onLaunch(app)
             },
-            onAppInfo = {
-                menuApp = null
-                pendingFocus = FocusTarget(app.id)
-                actions.onAppInfo(app)
+            onLongPress = { app -> folderMenuApp = app },
+            onDismiss = {
+                openFolderId = null
+                pendingFocus = FocusTarget(folder.id)
+            },
+        )
+    }
+
+    folderMenuApp?.let { app ->
+        AppContextMenu(
+            title = app.label,
+            subtitle = "In ${openFolder?.label ?: "a folder"}",
+            actions = buildList {
+                if (!restricted) {
+                    add(MenuAction("Take Out of Folder", Icons.Filled.Close) {
+                        actions.onRemoveFromFolder(app.id)
+                        folderMenuApp = null
+                    })
+                }
+                add(MenuAction(if (app.id in lockedApps) "Remove PIN Lock" else "Lock with PIN", Icons.Filled.Lock, enabled = !restricted) {
+                    actions.onToggleLock(app.id)
+                    folderMenuApp = null
+                })
+                if (app.isInstalledApp) {
+                    add(MenuAction("App Info", Icons.Filled.Info) {
+                        folderMenuApp = null
+                        actions.onAppInfo(app)
+                    })
+                }
+            },
+            onDismiss = { folderMenuApp = null },
+        )
+    }
+
+    pickFolderFor?.let { app ->
+        val newFolder = Folder("__new__", "New Folder", emptyList())
+        ChoiceDialog(
+            title = "Add ${app.label} to…",
+            options = listOf(newFolder) + state.folders,
+            label = { it.name },
+            subtitle = { if (it === newFolder) "Make a folder with this app" else "${it.apps.size} apps" },
+            onDismiss = { pickFolderFor = null },
+            onPick = { folder ->
+                pickFolderFor = null
+                pendingFocus = if (folder === newFolder) {
+                    // The new folder takes the app's place, in Favorites or among the apps.
+                    val wasFavorite = locate(app.id)?.row == FAVORITES
+                    FocusTarget(actions.onCreateFolder(app.id), expectFavorite = wasFavorite)
+                } else {
+                    val tileId = com.example.velashelf.data.FOLDER_PREFIX + folder.id
+                    actions.onAddToFolder(app.id, folder.id)
+                    FocusTarget(tileId, expectFavorite = locate(tileId)?.row == FAVORITES)
+                }
+            },
+        )
+    }
+
+    renameFolder?.let { folder ->
+        TextEntryDialog(
+            title = "Rename Folder",
+            initial = folder.label,
+            placeholder = "Folder name",
+            onDismiss = { renameFolder = null },
+            onSave = { name ->
+                actions.onRenameFolder(folder.id.removePrefix(com.example.velashelf.data.FOLDER_PREFIX), name)
+                renameFolder = null
+                pendingFocus = FocusTarget(folder.id)
             },
         )
     }

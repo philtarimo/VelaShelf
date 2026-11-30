@@ -1,54 +1,112 @@
 package com.example.velashelf
 
+import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.core.content.ContextCompat
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import android.content.ActivityNotFoundException
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import com.example.velashelf.data.LaunchBlock
+import com.example.velashelf.data.LauncherApp
+import com.example.velashelf.data.MediaItem
+import com.example.velashelf.data.Profile
+import com.example.velashelf.data.ThemeMode
+import com.example.velashelf.data.Wallpaper
 import com.example.velashelf.player.AudioMode
+import com.example.velashelf.ui.components.ChoiceDialog
+import com.example.velashelf.ui.components.GlassButton
+import com.example.velashelf.ui.components.GlassCard
+import com.example.velashelf.ui.components.GlassDialog
+import com.example.velashelf.ui.components.LocalArtEpoch
+import com.example.velashelf.ui.components.LocalLook
 import com.example.velashelf.ui.components.LocalWallpaper
+import com.example.velashelf.ui.components.PinDialog
+import com.example.velashelf.ui.components.VideoWallpaper
 import com.example.velashelf.ui.components.WallpaperPaint
 import com.example.velashelf.ui.components.drawWallpaper
-import com.example.velashelf.ui.settings.AppearanceScreen
+import com.example.velashelf.ui.components.drawWallpaperScrim
+import com.example.velashelf.ui.home.GlanceStrip
 import com.example.velashelf.ui.home.HomeActions
 import com.example.velashelf.ui.home.HomeScreen
 import com.example.velashelf.ui.home.PreviewChannel
 import com.example.velashelf.ui.livetv.LiveTvScreen
+import com.example.velashelf.ui.settings.AmbientScreen
+import com.example.velashelf.ui.settings.AppearanceScreen
+import com.example.velashelf.ui.settings.BackupScreen
+import com.example.velashelf.ui.settings.ForecastScreen
+import com.example.velashelf.ui.settings.GlancesScreen
+import com.example.velashelf.ui.settings.HomeRowsScreen
 import com.example.velashelf.ui.settings.LiveTvSettingsScreen
 import com.example.velashelf.ui.settings.ManageAppsScreen
+import com.example.velashelf.ui.settings.RemoteShortcutsScreen
 import com.example.velashelf.ui.settings.SettingsScreen
+import com.example.velashelf.ui.settings.SettingsSummaries
+import com.example.velashelf.ui.settings.StartupScreen
+import com.example.velashelf.ui.settings.ViewersScreen
 import com.example.velashelf.ui.settings.WeatherScreen
+import com.example.velashelf.ui.theme.DaylightPalette
 import com.example.velashelf.ui.theme.Ink
+import com.example.velashelf.ui.theme.NightPalette
+import com.example.velashelf.ui.theme.TextPrimary
+import com.example.velashelf.ui.theme.TextSecondary
+import com.example.velashelf.ui.theme.ThemeState
 import com.example.velashelf.ui.theme.VelaShelfTheme
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
-enum class Screen { Home, LiveTv, Settings, ManageApps, LiveTvSettings, Appearance, Weather }
+enum class Screen {
+    Home, LiveTv, Settings, ManageApps, LiveTvSettings, Appearance, Weather, Forecast,
+    HomeRows, Glances, Viewers, Ambient, RemoteShortcuts, Startup, Backup,
+}
+
+/** Something waiting on the parent PIN, or a message about why it can't happen. */
+private class Gate(val block: LaunchBlock, val title: String, val onUnlocked: () -> Unit)
 
 class MainActivity : ComponentActivity() {
 
@@ -58,8 +116,21 @@ class MainActivity : ComponentActivity() {
     private val backStack = mutableStateListOf(Screen.Home)
     private var lastFocusedId by mutableStateOf<String?>(null)
 
+    /** Last remote press, for Home's idle fade; [idle] is true while Home is faded out. */
+    private var lastInput by mutableLongStateOf(System.currentTimeMillis())
+    private var idle by mutableStateOf(false)
+
+    /** A request from a remote shortcut (open Live TV, launch an app…) still to be handled. */
+    private var pendingRequest by mutableStateOf<Pair<String, String>?>(null)
+
     private val packageReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = viewModel.reloadApps(invalidateArtwork = true)
+    }
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SCREEN_ON) viewModel.handleWake()
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -77,77 +148,274 @@ class MainActivity : ComponentActivity() {
             },
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
+        ContextCompat.registerReceiver(this, screenReceiver, IntentFilter(Intent.ACTION_SCREEN_ON), ContextCompat.RECEIVER_NOT_EXPORTED)
+        viewModel.handleBoot()
+        readRequest(intent)
 
-        setContent {
-            VelaShelfTheme {
-                val home by viewModel.homeState.collectAsStateWithLifecycle()
-                val liveTv by viewModel.liveTvState.collectAsStateWithLifecycle()
-                val tvPrefs by viewModel.tvPrefs.collectAsStateWithLifecycle()
+        setContent { Root() }
+    }
 
-                fun push(screen: Screen) {
-                    if (backStack.last() != screen) backStack.add(screen)
+    @Composable
+    private fun Root() {
+        val vm = viewModel
+        val home by vm.homeState.collectAsStateWithLifecycle()
+        val liveTv by vm.liveTvState.collectAsStateWithLifecycle()
+        val tvPrefs by vm.tvPrefs.collectAsStateWithLifecycle()
+        val look by vm.appearance.collectAsStateWithLifecycle()
+        val accent by vm.accent.collectAsStateWithLifecycle()
+        val stock by vm.stockLauncher.collectAsStateWithLifecycle()
+        val photo by vm.wallpaperPhoto.collectAsStateWithLifecycle()
+        val weather by vm.weather.collectAsStateWithLifecycle()
+        val weatherPrefs by vm.weatherPrefs.collectAsStateWithLifecycle()
+        val rows by vm.rows.collectAsStateWithLifecycle()
+        val tvContent by vm.tvContent.collectAsStateWithLifecycle()
+        val profiles by vm.profiles.collectAsStateWithLifecycle()
+        val family by vm.family.collectAsStateWithLifecycle()
+        val glancePrefs by vm.glances.collectAsStateWithLifecycle()
+        val ambientPrefs by vm.ambient.collectAsStateWithLifecycle()
+        val nowPlaying by vm.nowPlayingSource.state.collectAsStateWithLifecycle()
+        val games by vm.games.collectAsStateWithLifecycle()
+        val headlines by vm.headlines.collectAsStateWithLifecycle()
+        val connection by vm.connection.collectAsStateWithLifecycle()
+        val dueReminder by vm.dueReminder.collectAsStateWithLifecycle()
+        val artEpoch by vm.artEpoch.collectAsStateWithLifecycle()
+        val scope = rememberCoroutineScope()
+
+        val light = look.themeMode == ThemeMode.DAYLIGHT
+        SideEffect {
+            ThemeState.palette = if (light) DaylightPalette else NightPalette
+            ThemeState.accent = accent
+        }
+
+        var gate by remember { mutableStateOf<Gate?>(null) }
+        var pinFor by remember { mutableStateOf<Gate?>(null) }
+        var choosingProfile by remember { mutableStateOf(false) }
+        var shellBusy by remember { mutableStateOf(false) }
+        var artFor by remember { mutableStateOf<String?>(null) }
+        var backupStatus by remember { mutableStateOf<String?>(null) }
+        val kids = profiles.active.kids
+        // Settings need the PIN for a kids viewer, or when the parent chose to lock them.
+        val settingsLocked = family.parentPin != null && (kids || family.lockSettings)
+
+        fun push(screen: Screen) {
+            if (backStack.last() != screen) backStack.add(screen)
+        }
+
+        fun pop() {
+            if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+        }
+
+        fun withPin(title: String, action: () -> Unit) {
+            if (family.parentPin == null) action() else pinFor = Gate(LaunchBlock.NEEDS_PIN, title, action)
+        }
+
+        fun openSettings(screen: Screen = Screen.Settings) {
+            if (settingsLocked) withPin("Settings are locked") { push(screen) } else push(screen)
+        }
+
+        fun explain(block: LaunchBlock, title: String, unlock: () -> Unit) {
+            when (block) {
+                LaunchBlock.NONE -> Unit
+                LaunchBlock.NEEDS_PIN -> pinFor = Gate(block, "$title is locked", unlock)
+                else -> gate = Gate(block, title, unlock)
+            }
+        }
+
+        fun launch(app: LauncherApp) = explain(vm.launch(app), app.label) { vm.launchUnlocked(app) }
+
+        fun openMedia(item: MediaItem) = explain(vm.openMedia(item), item.title) { vm.openMediaNow(item) }
+
+        fun switchProfile(profile: Profile) {
+            if (profile.id == profiles.activeId) return
+            // Leaving a kids viewer needs the parent PIN.
+            if (kids) withPin("Switch viewer") { vm.switchProfile(profile.id) } else vm.switchProfile(profile.id)
+            lastFocusedId = null
+        }
+
+        // ---- Pickers and permissions ----
+
+        val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+            if (uri != null) vm.setWallpaperPhoto(uri)
+        }
+        val pickVideoDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) vm.setWallpaperVideo(uri)
+        }
+        val pickVideo = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+            if (uri != null) vm.setWallpaperVideo(uri)
+        }
+        val pickArt = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+            val id = artFor
+            artFor = null
+            if (uri != null && id != null) vm.setCustomArt(id, uri)
+        }
+        val saveBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+            if (uri != null) scope.launch {
+                backupStatus = if (vm.exportSettings(uri)) "Saved." else "That file couldn't be written."
+            }
+        }
+        val openBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) scope.launch {
+                backupStatus = vm.importSettings(uri)?.let { "Couldn't restore: $it" } ?: "Restored. Everything is back as it was saved."
+            }
+        }
+        val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+        fun tryLaunch(block: () -> Unit): Boolean = try {
+            block()
+            true
+        } catch (e: ActivityNotFoundException) {
+            false
+        }
+
+        fun requestPermission(permission: String): Boolean {
+            if (ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED) return true
+            askPermission.launch(permission)
+            return false
+        }
+
+        // ---- Remote-shortcut requests ----
+
+        val request = pendingRequest
+        LaunchedEffect(request, home.loaded) {
+            val (kind, value) = request ?: return@LaunchedEffect
+            if (!home.loaded) return@LaunchedEffect
+            pendingRequest = null
+            when (kind) {
+                EXTRA_OPEN -> when (value) {
+                    OPEN_LIVE_TV -> {
+                        backStack.removeAll { it != Screen.Home }
+                        push(Screen.LiveTv)
+                    }
+                    OPEN_SETTINGS -> {
+                        backStack.removeAll { it != Screen.Home }
+                        openSettings()
+                    }
                 }
-
-                fun pop() {
-                    if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+                EXTRA_LAUNCH -> home.all.firstOrNull { it.id == value }?.let { app ->
+                    if (app.isLiveTv) push(Screen.LiveTv) else launch(app)
                 }
+            }
+        }
 
-                // Back on Home does nothing: a launcher must never finish itself.
-                BackHandler { pop() }
+        // Keep the TV awake only while watching Live TV, so the screensaver and sleep
+        // timer still work when it sits idle on the Home Screen.
+        val screen = backStack.last()
+        val watching = screen == Screen.LiveTv
+        DisposableEffect(watching) {
+            if (watching) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+        }
 
-                // Keep the TV awake only while watching Live TV, so the screensaver and sleep
-                // timer still work when it sits idle on the Home Screen.
-                val watching = backStack.last() == Screen.LiveTv
-                DisposableEffect(watching) {
-                    if (watching) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                    onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+        // Idle fade on Home.
+        LaunchedEffect(lastInput, ambientPrefs.idleFadeSeconds, screen) {
+            idle = false
+            val seconds = ambientPrefs.idleFadeSeconds
+            if (seconds <= 0 || screen != Screen.Home) return@LaunchedEffect
+            delay(seconds * 1000L)
+            idle = true
+        }
+
+        val previewChannel = tvPrefs.lastChannelUrl
+            // Trust the remembered channel only until the first scan says what really exists.
+            ?.takeIf { url -> !liveTv.hasScanned || liveTv.channels.any { it.url == url } }
+            ?.let { PreviewChannel(tvPrefs.lastChannelNumber.orEmpty(), tvPrefs.lastChannelName.orEmpty(), it) }
+            ?: liveTv.channels.firstOrNull()?.let { PreviewChannel(it.number, it.name, it.url) }
+
+        val wallpaper = remember(look.wallpaper, photo, look.dim, light) {
+            WallpaperPaint(look.wallpaper.colors, photo, look.dim / 100f, light)
+        }
+        val video = look.videoUri.takeIf { look.wallpaper == Wallpaper.VIDEO }
+
+        VelaShelfTheme {
+            BackHandler { pop() }
+
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    // Sees every press before the focused item does (focus is always inside).
+                    .onPreviewKeyEvent { noteKey(it.nativeKeyEvent) }
+                    .background(Ink)
+                    .drawBehind { drawWallpaper(wallpaper, size) },
+            ) {
+                if (video != null && !watching) {
+                    VideoWallpaper(video, Modifier.fillMaxSize())
+                    Canvas(Modifier.fillMaxSize()) { drawWallpaperScrim(wallpaper, size, hasPicture = true) }
                 }
-
-                val previewChannel = tvPrefs.lastChannelUrl
-                    // Trust the remembered channel only until the first scan says what really exists.
-                    ?.takeIf { url -> !liveTv.hasScanned || liveTv.channels.any { it.url == url } }
-                    ?.let { PreviewChannel(tvPrefs.lastChannelNumber.orEmpty(), tvPrefs.lastChannelName.orEmpty(), it) }
-                    ?: liveTv.channels.firstOrNull()?.let { PreviewChannel(it.number, it.name, it.url) }
-
-                val look by viewModel.appearance.collectAsStateWithLifecycle()
-                val stock by viewModel.stockLauncher.collectAsStateWithLifecycle()
-                val photo by viewModel.wallpaperPhoto.collectAsStateWithLifecycle()
-                val weather by viewModel.weather.collectAsStateWithLifecycle()
-                val weatherPrefs by viewModel.weatherPrefs.collectAsStateWithLifecycle()
-                val wallpaper = remember(look.wallpaper, photo) { WallpaperPaint(look.wallpaper.colors, photo) }
-                val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-                    if (uri != null) viewModel.setWallpaperPhoto(uri)
-                }
-
-                Box(Modifier.fillMaxSize().background(Ink).drawBehind { drawWallpaper(wallpaper, size) }) {
-                  CompositionLocalProvider(LocalWallpaper provides wallpaper) {
+                CompositionLocalProvider(
+                    LocalWallpaper provides wallpaper,
+                    LocalLook provides look,
+                    LocalArtEpoch provides artEpoch,
+                ) {
                     AnimatedContent(
-                        targetState = backStack.last(),
+                        targetState = screen,
                         transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
                         label = "screen",
-                    ) { screen ->
-                        when (screen) {
+                    ) { target ->
+                        when (target) {
                             Screen.Home -> HomeScreen(
                                 state = home,
-                                appsLayout = look.appsLayout,
+                                rows = rows,
+                                tvContent = tvContent,
+                                shellBusy = shellBusy,
                                 previewChannel = previewChannel,
                                 liveTvOpened = tvPrefs.liveTvOpened,
                                 weather = weather,
-                                loadArtwork = viewModel::artwork,
+                                profile = profiles.active.takeIf { profiles.profiles.size > 1 || it.kids },
+                                glances = GlanceStrip(
+                                    nowPlaying = nowPlaying.takeIf { glancePrefs.nowPlaying },
+                                    onPlayPause = { vm.nowPlayingSource.playPause() },
+                                    games = games,
+                                    headlines = headlines,
+                                    connection = connection,
+                                ),
+                                lockedApps = if (family.parentPin != null) family.lockedApps else emptySet(),
+                                restricted = kids,
+                                idle = idle,
+                                loadArtwork = vm::artwork,
                                 lastFocusedId = lastFocusedId,
                                 onFocusedIdChange = { lastFocusedId = it },
                                 actions = HomeActions(
-                                    onLaunch = { viewModel.launch(it) },
+                                    onLaunch = { launch(it) },
                                     onOpenLiveTv = {
-                                        viewModel.markLiveTvOpened()
+                                        vm.markLiveTvOpened()
                                         push(Screen.LiveTv)
                                     },
-                                    onOpenSettings = { push(Screen.Settings) },
-                                    onManageApps = { push(Screen.ManageApps) },
-                                    onTogglePin = { viewModel.togglePin(it) },
-                                    onMove = { id, neighborId -> viewModel.move(id, neighborId) },
-                                    onHide = { viewModel.setHidden(it, true) },
-                                    onAppInfo = { viewModel.openAppInfo(it) },
+                                    onOpenSettings = { openSettings() },
+                                    onManageApps = { openSettings(Screen.ManageApps) },
+                                    onTogglePin = { vm.togglePin(it) },
+                                    onMove = { id, neighborId -> vm.move(id, neighborId) },
+                                    onHide = { vm.setHidden(it, true) },
+                                    onAppInfo = { vm.openAppInfo(it) },
+                                    onUninstall = { vm.uninstall(it) },
+                                    onCreateFolder = { vm.createFolder(it) },
+                                    onAddToFolder = { app, folder -> vm.addToFolder(app, folder) },
+                                    onRemoveFromFolder = { vm.removeFromFolder(it) },
+                                    onRenameFolder = { folder, name -> vm.renameFolder(folder, name) },
+                                    onDeleteFolder = { vm.deleteFolder(it) },
+                                    onChangeArt = { id ->
+                                        artFor = id
+                                        if (!tryLaunch { pickArt.launch("image/*") }) artFor = null
+                                    },
+                                    onResetArt = { vm.clearCustomArt(it) },
+                                    hasCustomArt = { vm.hasCustomArt(it) },
+                                    onToggleLock = { id ->
+                                        if (family.parentPin == null) {
+                                            gate = Gate(LaunchBlock.NEEDS_PIN, "Set a parent PIN first") { push(Screen.Viewers) }
+                                        } else {
+                                            withPin("Change app lock") { vm.toggleAppLock(id) }
+                                        }
+                                    },
+                                    onOpenMedia = { openMedia(it) },
+                                    onOpenInput = { vm.openInput(it) },
+                                    onConnectShell = {
+                                        shellBusy = true
+                                        scope.launch {
+                                            vm.connectShell()
+                                            shellBusy = false
+                                        }
+                                    },
+                                    onWeather = { push(Screen.Forecast) },
+                                    onProfile = { choosingProfile = true },
                                 ),
                             )
 
@@ -156,45 +424,53 @@ class MainActivity : ComponentActivity() {
                                 initialUrl = previewChannel?.url,
                                 favorites = tvPrefs.favoriteChannels,
                                 audioMode = if (tvPrefs.stereoAudio) AudioMode.STEREO else AudioMode.STANDARD,
-                                onToggleFavorite = { viewModel.toggleFavoriteChannel(it) },
-                                onChannelWatched = { viewModel.onChannelWatched(it) },
+                                onToggleFavorite = { vm.toggleFavoriteChannel(it) },
+                                onChannelWatched = { vm.onChannelWatched(it) },
                                 onBack = { pop() },
-                                onOpenSettings = { push(Screen.LiveTvSettings) },
-                                onRescan = { viewModel.refreshChannels(rescan = true) },
+                                onOpenSettings = { openSettings(Screen.LiveTvSettings) },
+                                onRescan = { vm.refreshChannels(rescan = true) },
                             )
 
                             Screen.Settings -> SettingsScreen(
-                                channelSummary = liveTv.status ?: "HDHomeRun, manual tuners and custom streams",
-                                appearanceSummary = "${look.appsLayout.title} layout · ${look.wallpaper.title} wallpaper",
-                                onManageApps = { push(Screen.ManageApps) },
-                                onAppearance = { push(Screen.Appearance) },
-                                weatherSummary = weatherPrefs.place ?: "Off · choose a city",
-                                onWeather = { push(Screen.Weather) },
+                                summaries = SettingsSummaries(
+                                    channels = liveTv.status ?: "HDHomeRun, manual tuners and custom streams",
+                                    appearance = "${look.themeMode.title} · ${look.tileStyle.title} boxes · ${look.wallpaper.title}",
+                                    weather = weatherPrefs.place ?: "Off · choose a city",
+                                    viewers = "${profiles.profiles.size} viewer${if (profiles.profiles.size > 1) "s" else ""} · " +
+                                        if (family.parentPin != null) "PIN set" else "No PIN",
+                                    glances = listOfNotNull(
+                                        "Now Playing".takeIf { glancePrefs.nowPlaying },
+                                        "Connection".takeIf { glancePrefs.connection },
+                                        "Scores".takeIf { glancePrefs.scores },
+                                        "Headlines".takeIf { glancePrefs.headlines },
+                                    ).joinToString(" · ").ifBlank { "None on · reminders too" },
+                                    rows = rows.visible.joinToString(" · ") { it.title },
+                                ),
+                                onOpen = { push(it) },
                                 stockLauncher = stock,
-                                onSetStockLauncher = { viewModel.setStockLauncherEnabled(it) },
-                                onLiveTvSettings = { push(Screen.LiveTvSettings) },
-                                onDefaultHome = { viewModel.openHomeSettings() },
-                                onSystemSettings = { viewModel.openSystemSettings() },
-                                onResetLayout = { viewModel.resetLayout() },
+                                onSetStockLauncher = { vm.setStockLauncherEnabled(it) },
+                                onDefaultHome = { vm.openHomeSettings() },
+                                onSystemSettings = { vm.openSystemSettings() },
+                                onResetLayout = { vm.resetLayout() },
                             )
 
                             Screen.ManageApps -> ManageAppsScreen(
                                 state = home,
-                                loadArtwork = viewModel::artwork,
-                                onSetVisible = { app, visible -> viewModel.setHidden(app.id, !visible) },
+                                loadArtwork = vm::artwork,
+                                onSetVisible = { app, visible -> vm.setHidden(app.id, !visible) },
                             )
 
                             Screen.LiveTvSettings -> LiveTvSettingsScreen(
                                 state = liveTv,
                                 prefs = tvPrefs,
-                                onScan = { viewModel.refreshChannels(rescan = true) },
-                                onAddIp = { viewModel.addManualIp(it) },
-                                onRemoveIp = { viewModel.removeManualIp(it) },
-                                onAddStream = { name, url -> viewModel.addCustomStream(name, url) },
-                                onRemoveStream = { viewModel.removeCustomStream(it) },
-                                onAddPlaylist = { viewModel.addPlaylist(it) },
-                                onRemovePlaylist = { viewModel.removePlaylist(it) },
-                                onStereoAudio = { viewModel.setStereoAudio(it) },
+                                onScan = { vm.refreshChannels(rescan = true) },
+                                onAddIp = { vm.addManualIp(it) },
+                                onRemoveIp = { vm.removeManualIp(it) },
+                                onAddStream = { name, url -> vm.addCustomStream(name, url) },
+                                onRemoveStream = { vm.removeCustomStream(it) },
+                                onAddPlaylist = { vm.addPlaylist(it) },
+                                onRemovePlaylist = { vm.removePlaylist(it) },
+                                onStereoAudio = { vm.setStereoAudio(it) },
                                 onWatch = {
                                     backStack.removeAll { it == Screen.LiveTv }
                                     push(Screen.LiveTv)
@@ -204,31 +480,139 @@ class MainActivity : ComponentActivity() {
                             Screen.Weather -> WeatherScreen(
                                 prefs = weatherPrefs,
                                 current = weather,
-                                search = viewModel::searchPlaces,
-                                onPick = { viewModel.setWeatherPlace(it) },
-                                onFahrenheit = { viewModel.setFahrenheit(it) },
-                                onTurnOff = { viewModel.clearWeatherPlace() },
+                                search = vm::searchPlaces,
+                                onPick = { vm.setWeatherPlace(it) },
+                                onFahrenheit = { vm.setFahrenheit(it) },
+                                onTurnOff = { vm.clearWeatherPlace() },
                             )
 
+                            Screen.Forecast -> ForecastScreen(vm, onOpenWeatherSettings = { openSettings(Screen.Weather) })
+
                             Screen.Appearance -> AppearanceScreen(
-                                prefs = look,
-                                onLayout = { viewModel.setAppsLayout(it) },
-                                onWallpaper = { viewModel.setWallpaper(it) },
-                                onChoosePhoto = {
-                                    try {
-                                        pickPhoto.launch("image/*")
-                                        true
-                                    } catch (e: ActivityNotFoundException) {
-                                        false
-                                    }
+                                vm = vm,
+                                onChoosePhoto = { tryLaunch { pickPhoto.launch("image/*") } },
+                                onChooseVideo = {
+                                    // A document can be reopened after a restart; fall back to a one-off pick.
+                                    tryLaunch { pickVideoDocument.launch(arrayOf("video/*")) } || tryLaunch { pickVideo.launch("video/*") }
                                 },
+                            )
+
+                            Screen.HomeRows -> HomeRowsScreen(vm)
+                            Screen.Glances -> GlancesScreen(
+                                vm = vm,
+                                requestBluetooth = {
+                                    Build.VERSION.SDK_INT < 31 || requestPermission(Manifest.permission.BLUETOOTH_CONNECT)
+                                },
+                                requestNotifications = {
+                                    if (Build.VERSION.SDK_INT >= 33) requestPermission(Manifest.permission.POST_NOTIFICATIONS)
+                                },
+                            )
+                            Screen.Viewers -> ViewersScreen(vm)
+                            Screen.Ambient -> AmbientScreen(vm)
+                            Screen.RemoteShortcuts -> RemoteShortcutsScreen(vm)
+                            Screen.Startup -> StartupScreen(vm)
+                            Screen.Backup -> BackupScreen(
+                                onSave = { tryLaunch { saveBackup.launch("VelaShelf-backup.json") } },
+                                onRestore = { tryLaunch { openBackup.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) } },
+                                status = backupStatus,
                             )
                         }
                     }
-                  }
+                }
+
+                // A due reminder slides in at the top of Home and leaves on its own.
+                AnimatedVisibility(
+                    visible = dueReminder != null && screen == Screen.Home,
+                    enter = slideInVertically { -it } + fadeIn(),
+                    exit = slideOutVertically { -it } + fadeOut(),
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 28.dp),
+                ) {
+                    val reminder = dueReminder
+                    if (reminder != null) {
+                        LaunchedEffect(reminder.id) {
+                            delay(60_000)
+                            vm.removeReminder(reminder.id)
+                        }
+                        GlassCard(padding = PaddingValues(horizontal = 28.dp, vertical = 14.dp)) {
+                            Text("Reminder", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                            Text(reminder.text, style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+                        }
+                    }
+                }
+            }
+
+            // ---- Dialogs ----
+
+            if (choosingProfile) {
+                val manage = Profile(-1, "Manage Viewers…", 0)
+                ChoiceDialog(
+                    title = "Who's Watching?",
+                    options = profiles.profiles + manage,
+                    label = { it.name },
+                    subtitle = { if (it === manage) null else if (it.kids) "Kids" else null },
+                    selected = profiles.active,
+                    onDismiss = { choosingProfile = false },
+                    onPick = { profile ->
+                        choosingProfile = false
+                        if (profile === manage) openSettings(Screen.Viewers) else switchProfile(profile)
+                    },
+                )
+            }
+
+            pinFor?.let { pending ->
+                PinDialog(pending.title, "Enter the parent PIN.", onDismiss = { pinFor = null }) { pin ->
+                    vm.verifyPin(pin).also { ok ->
+                        if (ok) {
+                            pinFor = null
+                            pending.onUnlocked()
+                        }
+                    }
+                }
+            }
+
+            gate?.let { blocked ->
+                val message = when (blocked.block) {
+                    LaunchBlock.BEDTIME -> "It's bedtime, so apps won't open until morning."
+                    LaunchBlock.TIME_UP -> "Today's screen time is used up. It resets tomorrow."
+                    else -> "A parent PIN protects app locks and kids viewers. Set one in Viewers & Family."
+                }
+                GlassDialog(
+                    title = when (blocked.block) {
+                        LaunchBlock.BEDTIME -> "Bedtime"
+                        LaunchBlock.TIME_UP -> "Time's Up"
+                        else -> blocked.title
+                    },
+                    onDismiss = { gate = null },
+                    message = message,
+                ) {
+                    androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+                        GlassButton("OK", onClick = { gate = null })
+                        if (blocked.block == LaunchBlock.NEEDS_PIN) {
+                            GlassButton("Open Viewers & Family", onClick = {
+                                gate = null
+                                blocked.onUnlocked()
+                            })
+                        } else if (family.parentPin != null) {
+                            GlassButton("Parent Override", onClick = {
+                                gate = null
+                                pinFor = Gate(LaunchBlock.NEEDS_PIN, "Parent override", blocked.onUnlocked)
+                            })
+                        }
+                    }
                 }
             }
         }
+    }
+
+    /**
+     * Any remote press counts as activity; the first press after Home faded only wakes it.
+     * Returns true when the press was used up waking Home.
+     */
+    private fun noteKey(event: KeyEvent): Boolean {
+        lastInput = System.currentTimeMillis()
+        if (!idle) return false
+        if (event.action == KeyEvent.ACTION_UP) idle = false
+        return true
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -238,16 +622,39 @@ class MainActivity : ComponentActivity() {
             backStack.clear()
             backStack.add(Screen.Home)
         }
+        readRequest(intent)
+    }
+
+    private fun readRequest(intent: Intent?) {
+        intent ?: return
+        intent.getStringExtra(EXTRA_OPEN)?.let { pendingRequest = EXTRA_OPEN to it }
+        intent.getStringExtra(EXTRA_LAUNCH)?.let { pendingRequest = EXTRA_LAUNCH to it }
+        intent.removeExtra(EXTRA_OPEN)
+        intent.removeExtra(EXTRA_LAUNCH)
     }
 
     override fun onResume() {
         super.onResume()
-        viewModel.reloadApps()
-        viewModel.refreshStockLauncher()
+        lastInput = System.currentTimeMillis()
+        viewModel.onHomeResumed()
+    }
+
+    override fun onPause() {
+        viewModel.onHomePaused()
+        super.onPause()
     }
 
     override fun onDestroy() {
         unregisterReceiver(packageReceiver)
+        unregisterReceiver(screenReceiver)
         super.onDestroy()
+    }
+
+    companion object {
+        /** Extras remote shortcuts use to ask Home to do something. */
+        const val EXTRA_OPEN = "com.example.velashelf.OPEN"
+        const val EXTRA_LAUNCH = "com.example.velashelf.LAUNCH"
+        const val OPEN_LIVE_TV = "livetv"
+        const val OPEN_SETTINGS = "settings"
     }
 }

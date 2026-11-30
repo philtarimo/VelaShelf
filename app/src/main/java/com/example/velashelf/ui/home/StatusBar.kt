@@ -1,13 +1,25 @@
 package com.example.velashelf.ui.home
 
 import android.text.format.DateFormat
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -15,18 +27,27 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import com.example.velashelf.data.Profile
 import com.example.velashelf.data.WeatherNow
+import com.example.velashelf.glance.ConnectionInfo
+import com.example.velashelf.glance.Game
+import com.example.velashelf.glance.NowPlaying
 import com.example.velashelf.ui.components.TvFocus
+import com.example.velashelf.ui.theme.FocusSurface
 import com.example.velashelf.ui.theme.GlassFill
-import com.example.velashelf.ui.theme.Ink
+import com.example.velashelf.ui.theme.GlassPanel
+import com.example.velashelf.ui.theme.GlassStroke
+import com.example.velashelf.ui.theme.OnFocusSurface
 import com.example.velashelf.ui.theme.TextPrimary
 import com.example.velashelf.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
@@ -35,54 +56,186 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-/** tvOS-style top-right status: clock, date and a subtle settings gear. */
+/** Live panels shown under the clock. Empty lists / nulls are simply left out. */
+class GlanceStrip(
+    val nowPlaying: NowPlaying? = null,
+    val onPlayPause: () -> Unit = {},
+    val games: List<Game> = emptyList(),
+    val headlines: List<String> = emptyList(),
+    val connection: ConnectionInfo? = null,
+)
+
+/** Colours for viewer avatars, indexed by [Profile.color]. */
+internal val ProfileColors = listOf(
+    Color(0xFF5B8DEF), Color(0xFFE5675F), Color(0xFF4DB38A), Color(0xFFE8A33D), Color(0xFFA070E0), Color(0xFF3FB6C9),
+)
+
+/** Top-right status: weather, clock, the viewer, settings, and any glances below. */
 @Composable
 fun StatusBar(
     onSettings: () -> Unit,
     modifier: Modifier = Modifier,
     showClock: Boolean = true,
     weather: WeatherNow? = null,
+    onWeather: () -> Unit = {},
+    profile: Profile? = null,
+    onProfile: () -> Unit = {},
+    glances: GlanceStrip = GlanceStrip(),
 ) {
     val (time, date) = rememberClock()
 
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
-        if (weather != null) {
-            Text(
-                "${weather.temperature}°",
-                style = MaterialTheme.typography.headlineMedium,
-                color = TextPrimary,
-                modifier = Modifier.padding(end = 4.dp),
-            )
-        }
-        if (showClock) {
-            Column(horizontalAlignment = Alignment.End) {
-                Text(time, style = MaterialTheme.typography.headlineMedium, color = TextPrimary)
-                Text(date, style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+    Column(modifier, horizontalAlignment = Alignment.End) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            if (weather != null) {
+                Surface(
+                    onClick = onWeather,
+                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
+                    scale = TvFocus.scale(1.06f),
+                    glow = TvFocus.glow(12.dp),
+                    colors = ClickableSurfaceDefaults.colors(
+                        containerColor = Color.Transparent,
+                        contentColor = TextPrimary,
+                        focusedContainerColor = FocusSurface,
+                        focusedContentColor = OnFocusSurface,
+                    ),
+                ) {
+                    Text("${weather.temperature}°", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp))
+                }
+            }
+            if (showClock) {
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(time, style = MaterialTheme.typography.headlineMedium, color = TextPrimary)
+                    Text(date, style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                }
+            }
+            if (profile != null) {
+                Surface(
+                    onClick = onProfile,
+                    modifier = Modifier.size(48.dp),
+                    shape = ClickableSurfaceDefaults.shape(CircleShape),
+                    scale = TvFocus.scale(1.12f),
+                    glow = TvFocus.glow(14.dp),
+                    border = TvFocus.border(CircleShape),
+                    colors = ClickableSurfaceDefaults.colors(
+                        containerColor = ProfileColors[profile.color % ProfileColors.size],
+                        contentColor = Color.White,
+                        focusedContainerColor = ProfileColors[profile.color % ProfileColors.size],
+                        focusedContentColor = Color.White,
+                    ),
+                ) {
+                    Text(
+                        profile.name.take(1).uppercase(),
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                }
+            }
+            Surface(
+                onClick = onSettings,
+                modifier = Modifier.size(48.dp),
+                shape = ClickableSurfaceDefaults.shape(CircleShape),
+                scale = TvFocus.scale(1.12f),
+                glow = TvFocus.glow(14.dp),
+                border = TvFocus.border(CircleShape),
+                colors = ClickableSurfaceDefaults.colors(
+                    containerColor = GlassFill,
+                    contentColor = TextSecondary,
+                    focusedContainerColor = FocusSurface,
+                    focusedContentColor = OnFocusSurface,
+                ),
+            ) {
+                Icon(
+                    Icons.Filled.Settings,
+                    contentDescription = "Settings",
+                    modifier = Modifier.align(Alignment.Center).padding(2.dp).size(26.dp),
+                )
             }
         }
+        GlanceRow(glances, Modifier.padding(top = 14.dp))
+    }
+}
+
+@Composable
+private fun GlanceRow(glances: GlanceStrip, modifier: Modifier) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        glances.nowPlaying?.let { NowPlayingChip(it, glances.onPlayPause) }
+        if (glances.games.isNotEmpty()) RotatingChip(glances.games.take(6).map { it.line() }, maxWidth = 300)
+        if (glances.headlines.isNotEmpty()) RotatingChip(glances.headlines, maxWidth = 420)
+        glances.connection?.let { c ->
+            GlanceChip(listOfNotNull(if (c.online || c.network == "Offline") c.network else "${c.network} · no internet", c.bluetooth).joinToString("  ·  "))
+        }
+    }
+}
+
+private fun Game.line(): String {
+    val score = if (awayScore.isNotBlank() && homeScore.isNotBlank()) "$away $awayScore – $homeScore $home" else "$away @ $home"
+    return "$score · $status"
+}
+
+@Composable
+private fun GlanceChip(text: String, maxWidth: Int = 360) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(GlassPanel.copy(alpha = 0.72f))
+            .border(1.dp, GlassStroke, RoundedCornerShape(50))
+            .widthIn(max = maxWidth.dp)
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+    ) {
+        Text(text, style = MaterialTheme.typography.labelMedium, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Cycles through [lines] every few seconds with a cross-fade. */
+@Composable
+private fun RotatingChip(lines: List<String>, maxWidth: Int) {
+    val index by produceState(0, lines) {
+        while (true) {
+            delay(7_000)
+            value = (value + 1) % lines.size.coerceAtLeast(1)
+        }
+    }
+    AnimatedContent(
+        targetState = lines.getOrElse(index) { lines.first() },
+        transitionSpec = { fadeIn(tween(400)) togetherWith fadeOut(tween(300)) },
+        label = "glance",
+    ) { line -> GlanceChip(line, maxWidth) }
+}
+
+@Composable
+private fun NowPlayingChip(playing: NowPlaying, onPlayPause: () -> Unit) {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(GlassPanel.copy(alpha = 0.72f))
+            .border(1.dp, GlassStroke, RoundedCornerShape(50))
+            .padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        val art = playing.art
+        if (art != null) Image(art, null, Modifier.size(30.dp).clip(CircleShape))
+        Column(Modifier.widthIn(max = 260.dp)) {
+            Text(playing.title, style = MaterialTheme.typography.labelMedium, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            playing.artist?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
         Surface(
-            onClick = onSettings,
-            modifier = Modifier.size(48.dp),
+            onClick = onPlayPause,
+            modifier = Modifier.size(32.dp),
             shape = ClickableSurfaceDefaults.shape(CircleShape),
             scale = TvFocus.scale(1.12f),
-            glow = TvFocus.glow(14.dp),
-            border = TvFocus.border(CircleShape),
             colors = ClickableSurfaceDefaults.colors(
                 containerColor = GlassFill,
-                contentColor = TextSecondary,
-                focusedContainerColor = Color.White,
-                focusedContentColor = Ink,
+                contentColor = TextPrimary,
+                focusedContainerColor = FocusSurface,
+                focusedContentColor = OnFocusSurface,
             ),
         ) {
-            Icon(
-                Icons.Filled.Settings,
-                contentDescription = "Settings",
-                modifier = Modifier.align(Alignment.Center).padding(2.dp).size(26.dp),
-            )
+            if (playing.playing) {
+                Text("❚❚", style = MaterialTheme.typography.labelMedium, modifier = Modifier.align(Alignment.Center))
+            } else {
+                Icon(Icons.Filled.PlayArrow, "Play", Modifier.align(Alignment.Center).size(20.dp))
+            }
         }
     }
 }

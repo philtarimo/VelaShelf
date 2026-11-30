@@ -34,6 +34,20 @@ data class WeatherNow(
     val place: String,
 )
 
+data class HourForecast(val time: Long, val temperature: Int, val sky: Sky, val isDay: Boolean)
+
+data class DayForecast(
+    val date: Long,
+    val high: Int,
+    val low: Int,
+    val sky: Sky,
+    val summary: String,
+    /** Highest chance of rain that day, in percent. */
+    val rainChance: Int?,
+)
+
+data class Forecast(val place: String, val hours: List<HourForecast>, val days: List<DayForecast>)
+
 /** Countries that use Fahrenheit day to day. */
 fun defaultFahrenheit(): Boolean =
     Locale.getDefault().country in setOf("US", "BS", "BZ", "KY", "PW", "LR", "FM", "MH")
@@ -95,6 +109,50 @@ object WeatherSource {
             )
         }.getOrElse {
             Log.w(TAG, "weather failed", it)
+            null
+        }
+    }
+
+    /** The next 12 hours and the next 7 days for the saved place; null when off or unreachable. */
+    suspend fun forecast(prefs: WeatherPrefs): Forecast? = withContext(Dispatchers.IO) {
+        val place = prefs.place ?: return@withContext null
+        runCatching {
+            val url = String.format(
+                Locale.US,
+                "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f" +
+                    "&hourly=temperature_2m,weather_code,is_day" +
+                    "&daily=temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max" +
+                    "&temperature_unit=%s&timezone=auto&timeformat=unixtime&forecast_days=7",
+                prefs.lat, prefs.lon, if (prefs.fahrenheit) "fahrenheit" else "celsius",
+            )
+            val json = JSONObject(httpGet(url))
+            val now = System.currentTimeMillis()
+            val hourly = json.getJSONObject("hourly")
+            val hourTimes = hourly.getJSONArray("time")
+            val hours = (0 until hourTimes.length()).map { i ->
+                HourForecast(
+                    time = hourTimes.getLong(i) * 1000,
+                    temperature = hourly.getJSONArray("temperature_2m").optDouble(i).roundToInt(),
+                    sky = skyOf(hourly.getJSONArray("weather_code").optInt(i, -1)),
+                    isDay = hourly.getJSONArray("is_day").optInt(i, 1) == 1,
+                )
+            }.filter { it.time + 3_600_000 > now }.take(12)
+            val daily = json.getJSONObject("daily")
+            val dayTimes = daily.getJSONArray("time")
+            val days = (0 until dayTimes.length()).map { i ->
+                val code = daily.getJSONArray("weather_code").optInt(i, -1)
+                DayForecast(
+                    date = dayTimes.getLong(i) * 1000,
+                    high = daily.getJSONArray("temperature_2m_max").optDouble(i).roundToInt(),
+                    low = daily.getJSONArray("temperature_2m_min").optDouble(i).roundToInt(),
+                    sky = skyOf(code),
+                    summary = summaryOf(code),
+                    rainChance = daily.optJSONArray("precipitation_probability_max")?.optInt(i, -1)?.takeIf { it >= 0 },
+                )
+            }
+            Forecast(place, hours, days)
+        }.getOrElse {
+            Log.w(TAG, "forecast failed", it)
             null
         }
     }

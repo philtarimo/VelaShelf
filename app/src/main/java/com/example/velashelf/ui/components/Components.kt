@@ -49,6 +49,8 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import com.example.velashelf.ui.theme.FocusSurface
+import com.example.velashelf.ui.theme.OnFocusSurface
 import com.example.velashelf.ui.theme.FocusGlow
 import com.example.velashelf.ui.theme.GlassFill
 import com.example.velashelf.ui.theme.GlassFillFocused
@@ -69,7 +71,7 @@ object TvFocus {
     @Composable
     fun border(shape: androidx.compose.ui.graphics.Shape = TileShape) = ClickableSurfaceDefaults.border(
         border = Border(BorderStroke(1.dp, GlassStroke), shape = shape),
-        focusedBorder = Border(BorderStroke(2.dp, Color.White.copy(alpha = 0.9f)), shape = shape),
+        focusedBorder = Border(BorderStroke(2.dp, FocusSurface.copy(alpha = 0.9f)), shape = shape),
     )
 
     @Composable
@@ -115,8 +117,8 @@ fun GlassButton(
         colors = ClickableSurfaceDefaults.colors(
             containerColor = GlassFill,
             contentColor = TextPrimary,
-            focusedContainerColor = Color.White,
-            focusedContentColor = Ink,
+            focusedContainerColor = FocusSurface,
+            focusedContentColor = OnFocusSurface,
             disabledContainerColor = GlassFill.copy(alpha = 0.05f),
             disabledContentColor = TextTertiary,
         ),
@@ -160,7 +162,7 @@ fun GlassRow(
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Color.Transparent,
             contentColor = if (destructive) Color(0xFFFF6B61) else TextPrimary,
-            focusedContainerColor = Color.White,
+            focusedContainerColor = FocusSurface,
             focusedContentColor = if (destructive) Color(0xFFD70015) else Ink,
             disabledContainerColor = Color.Transparent,
             disabledContentColor = TextTertiary,
@@ -232,7 +234,7 @@ fun TvTextField(
             }
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .background(if (focused) GlassFillFocused else GlassFill, shape)
-            .border(if (focused) 2.dp else 1.dp, if (focused) Color.White else GlassStroke, shape)
+            .border(if (focused) 2.dp else 1.dp, if (focused) FocusSurface else GlassStroke, shape)
             .padding(horizontal = 18.dp, vertical = 14.dp),
         decorationBox = { inner ->
             Box(contentAlignment = Alignment.CenterStart) {

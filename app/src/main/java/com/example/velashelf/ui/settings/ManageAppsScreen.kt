@@ -39,6 +39,9 @@ import com.example.velashelf.data.AppArtwork
 import com.example.velashelf.data.HomeState
 import com.example.velashelf.data.LauncherApp
 import com.example.velashelf.ui.components.GlassRow
+import com.example.velashelf.ui.components.LocalArtEpoch
+import com.example.velashelf.ui.components.LocalLook
+import com.example.velashelf.ui.components.toShape
 import com.example.velashelf.ui.components.requestFocusSafely
 import com.example.velashelf.ui.theme.GlassFill
 import com.example.velashelf.ui.theme.LiveRed
@@ -93,9 +96,9 @@ fun ManageAppsScreen(
 
 @Composable
 private fun AppIcon(app: LauncherApp, loadArtwork: suspend (LauncherApp) -> AppArtwork) {
-    val artwork by produceState<AppArtwork?>(null, app.id, app.version) { value = loadArtwork(app) }
+    val artwork by produceState<AppArtwork?>(null, app.id, app.version, LocalArtEpoch.current) { value = loadArtwork(app) }
     Box(
-        Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(GlassFill),
+        Modifier.size(44.dp).clip(LocalLook.current.iconShape.toShape()).background(GlassFill),
         contentAlignment = Alignment.Center,
     ) {
         val icon = artwork?.icon

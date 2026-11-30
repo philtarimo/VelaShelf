@@ -1,0 +1,236 @@
+package com.example.velashelf.ui.settings
+
+import android.content.Intent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import com.example.velashelf.LauncherViewModel
+import com.example.velashelf.ambient.AmbientActivity
+import com.example.velashelf.data.HomeRow
+import com.example.velashelf.data.LauncherApp
+import com.example.velashelf.ui.components.ChoiceDialog
+import com.example.velashelf.ui.components.GlassButton
+import com.example.velashelf.ui.components.GlassRow
+import com.example.velashelf.ui.theme.TextSecondary
+import kotlinx.coroutines.launch
+
+/** Which rows Home shows, and in what order. */
+@Composable
+fun HomeRowsScreen(vm: LauncherViewModel) {
+    val rows by vm.rows.collectAsStateWithLifecycle()
+    val content by vm.tvContent.collectAsStateWithLifecycle()
+    SettingsPage(
+        "Home Rows",
+        "Choose what Home shows below the hero, and the order. Rows with nothing to show stay out of the way.",
+    ) { first ->
+        SettingsSection("Rows, top to bottom") {
+            rows.order.forEachIndexed { i, row ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GlassRow(
+                        title = row.title,
+                        subtitle = row.description + when {
+                            row == HomeRow.UP_NEXT && content.needsShell -> " · Needs Device Access (Start-up & Access)"
+                            row == HomeRow.INPUTS && content.inputs.isEmpty() -> " · No inputs on this device"
+                            else -> ""
+                        },
+                        onClick = {
+                            val hidden = if (row in rows.hidden) rows.hidden - row else rows.hidden + row
+                            vm.setRows(rows.copy(hidden = hidden))
+                        },
+                        trailing = { CheckMark(row !in rows.hidden) },
+                        modifier = Modifier.weight(1f).then(if (i == 0) Modifier.focusRequester(first) else Modifier),
+                    )
+                    GlassButton("▲", onClick = { vm.setRows(rows.copy(order = rows.order.moved(i, i - 1))) }, enabled = i > 0, modifier = Modifier.width(72.dp))
+                    GlassButton("▼", onClick = { vm.setRows(rows.copy(order = rows.order.moved(i, i + 1))) }, enabled = i < rows.order.lastIndex, modifier = Modifier.width(72.dp))
+                }
+            }
+        }
+    }
+}
+
+private fun <T> List<T>.moved(from: Int, to: Int): List<T> {
+    if (to !in indices) return this
+    return toMutableList().apply { add(to, removeAt(from)) }
+}
+
+private val FADE_CHOICES = listOf(0, 30, 60, 120, 300)
+
+/** The screensaver and Home's idle fade. */
+@Composable
+fun AmbientScreen(vm: LauncherViewModel) {
+    val prefs by vm.ambient.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var noSettings by remember { mutableStateOf(false) }
+    SettingsPage(
+        "Ambient",
+        "A calm full-screen view of your wallpaper with a large clock and the weather. It drifts slowly so nothing burns into the screen.",
+    ) { first ->
+        SettingsSection("Screensaver") {
+            ActionRow(
+                "Use as the TV's Screensaver",
+                {
+                    noSettings = !vm.openScreensaverSettings()
+                },
+                subtitle = if (noSettings) "This TV hides its screensaver settings. Try Settings › Device Preferences › Screen saver." else "Opens the TV's screensaver settings: pick \"VelaShelf Ambient\"",
+                icon = Icons.Filled.Settings,
+                modifier = Modifier.focusRequester(first),
+            )
+            ActionRow(
+                "Preview Ambient",
+                { context.startActivity(Intent(context, AmbientActivity::class.java)) },
+                subtitle = "Press any button to leave",
+                icon = Icons.Filled.PlayArrow,
+            )
+            ToggleRow("Show the Clock", prefs.showClock, { vm.setAmbient(prefs.copy(showClock = it)) })
+            ToggleRow("Show the Weather", prefs.showWeather, { vm.setAmbient(prefs.copy(showWeather = it)) }, subtitle = "Needs a city in Weather settings")
+        }
+        SettingsSection("On Home") {
+            OptionRow(
+                "Fade Home When Idle",
+                FADE_CHOICES,
+                prefs.idleFadeSeconds,
+                { s -> if (s == 0) "Off" else if (s < 60) "After $s seconds" else "After ${s / 60} minute${if (s >= 120) "s" else ""}" },
+                { vm.setAmbient(prefs.copy(idleFadeSeconds = it)) },
+                describe = { if (it == 0) "Home always shows its rows" else "The rows fade out to show the wallpaper; any button brings them back" },
+            )
+        }
+    }
+}
+
+/** The app to open at start-up, and VelaShelf's access to the TV's system features. */
+@Composable
+fun StartupScreen(vm: LauncherViewModel) {
+    val prefs by vm.startup.collectAsStateWithLifecycle()
+    val home by vm.homeState.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    var picking by remember { mutableStateOf(false) }
+    var shellMessage by remember { mutableStateOf<String?>(null) }
+    var mediaMessage by remember { mutableStateOf<String?>(null) }
+    var remoteMessage by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val apps = home.all.filter { it.isInstalledApp }
+    val chosen = apps.firstOrNull { it.id == prefs.app }
+
+    SettingsPage("Start-up & Access") { first ->
+        SettingsSection("When the TV Starts") {
+            ActionRow(
+                "Start-up App",
+                { picking = true },
+                subtitle = chosen?.label ?: if (prefs.app != null) "That app isn't installed any more" else "None · Home stays on screen",
+                icon = Icons.Filled.PlayArrow,
+                modifier = Modifier.focusRequester(first),
+            )
+            ToggleRow(
+                "Also After Standby",
+                prefs.onWake,
+                { vm.setStartup(prefs.copy(onWake = it)) },
+                subtitle = "Open it again whenever the TV wakes up",
+                enabled = prefs.app != null,
+            )
+        }
+
+        SettingsSection("Device Access") {
+            Text(
+                "Up Next, Picks and some switches below need VelaShelf to talk to the TV's own debugging service. " +
+                    "Turn on USB debugging (or Network debugging) in Developer options, then Connect and choose Always allow.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextSecondary,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            ActionRow(
+                if (vm.shell.approved) "Connected" else if (busy) "Waiting for the TV…" else "Connect",
+                {
+                    busy = true
+                    scope.launch {
+                        shellMessage = vm.connectShell() ?: "Connected. Up Next and Picks will fill in shortly."
+                        busy = false
+                    }
+                },
+                subtitle = shellMessage ?: if (vm.shell.approved) "VelaShelf can read Up Next and Picks" else "Not connected yet",
+                icon = if (vm.shell.approved) Icons.Filled.Check else Icons.Filled.Refresh,
+                enabled = !busy,
+            )
+            ActionRow(
+                if (vm.nowPlayingSource.hasAccess) "Media Access: On" else "Give Media Access",
+                {
+                    scope.launch { mediaMessage = vm.grantMediaAccess() ?: "Done. Now Playing can follow your music and videos." }
+                },
+                subtitle = mediaMessage ?: "Lets the Now Playing glance see what's playing and pause it",
+                icon = if (vm.nowPlayingSource.hasAccess) Icons.Filled.Check else Icons.Filled.PlayArrow,
+            )
+            ActionRow(
+                if (com.example.velashelf.remote.RemoteKeyService.isEnabled(LocalContext.current)) "Remote Shortcuts: On" else "Turn On Remote Shortcuts",
+                {
+                    scope.launch { remoteMessage = vm.enableRemoteService() ?: "Done. Map buttons in Remote Shortcuts." }
+                },
+                subtitle = remoteMessage ?: "Lets buttons you map work from inside any app",
+                icon = Icons.Filled.Home,
+            )
+        }
+    }
+
+    if (picking) {
+        ChoiceDialog(
+            title = "Start-up App",
+            options = listOf<LauncherApp?>(null) + apps,
+            label = { it?.label ?: "None" },
+            selected = chosen,
+            onDismiss = { picking = false },
+            onPick = { app ->
+                picking = false
+                vm.setStartup(prefs.copy(app = app?.id, onWake = app != null && prefs.onWake))
+            },
+        )
+    }
+}
+
+/** Save every setting to a file, or bring them back from one. */
+@Composable
+fun BackupScreen(onSave: () -> Boolean, onRestore: () -> Boolean, status: String?) {
+    var missing by remember { mutableStateOf(false) }
+    SettingsPage(
+        "Save & Restore",
+        "Keep a copy of VelaShelf's setup (viewers, layouts, looks, glances, shortcuts and Live TV sources) " +
+            "on a USB drive or in cloud storage, and restore it here or on another TV.",
+    ) { first ->
+        SettingsSection("Backup") {
+            ActionRow(
+                "Save Settings to a File…",
+                { missing = !onSave() },
+                subtitle = "Pictures you chose (wallpaper, app artwork) aren't included",
+                icon = Icons.Filled.Check,
+                modifier = Modifier.focusRequester(first),
+            )
+            ActionRow(
+                "Restore from a File…",
+                { missing = !onRestore() },
+                subtitle = "Replaces everything set up here now",
+                icon = Icons.Filled.Refresh,
+                destructive = true,
+            )
+        }
+        val message = if (missing) "No file manager was found on this TV. Install one (for example from the Play Store) and try again." else status
+        if (message != null) Text(message, style = MaterialTheme.typography.bodyLarge, color = TextSecondary)
+    }
+}

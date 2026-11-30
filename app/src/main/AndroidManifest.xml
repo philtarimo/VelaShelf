@@ -7,6 +7,22 @@
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
+    <!-- Uninstall from the long-press menu. -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- Reminder notifications. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Connection glance: whether Bluetooth is on and how many devices are connected. -->
+    <uses-permission
+        android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+
+    <uses-feature
+        android:name="android.hardware.bluetooth"
+        android:required="false" />
+    <uses-feature
+        android:name="android.software.live_tv"
+        android:required="false" />
 
     <uses-feature
         android:name="android.hardware.touchscreen"
@@ -46,6 +62,53 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".ambient.AmbientActivity"
+            android:exported="false"
+            android:label="@string/ambient_label"
+            android:theme="@style/Theme.VelaShelf" />
+
+        <!-- Ambient as the system screensaver. -->
+        <service
+            android:name=".ambient.AmbientDream"
+            android:exported="true"
+            android:label="@string/ambient_label"
+            android:permission="android.permission.BIND_DREAM_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
+
+        <!-- Gives Now Playing access to the active media sessions. -->
+        <service
+            android:name=".glance.MediaListener"
+            android:exported="true"
+            android:label="@string/media_listener_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <!-- Remote Shortcuts and the Quick Shelf. -->
+        <service
+            android:name=".remote.RemoteKeyService"
+            android:exported="true"
+            android:label="@string/remote_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/remote_service" />
+        </service>
+
+        <receiver
+            android:name=".glance.ReminderReceiver"
+            android:exported="false" />
     </application>
 
 </manifest>

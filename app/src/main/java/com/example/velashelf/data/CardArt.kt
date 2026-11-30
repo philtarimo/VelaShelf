@@ -1,5 +1,7 @@
 package com.example.velashelf.data
 
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -35,7 +37,7 @@ internal object CardArt {
 
     fun compose(banner: Drawable?, icon: Drawable?, seed: Int): Bitmap? {
         if (banner == null && icon == null) return null
-        val out = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
+        val out = createBitmap(WIDTH, HEIGHT)
         val canvas = Canvas(out)
         // Some apps set their square icon as the "banner"; cover-cropping that would cut the logo
         // off top and bottom, so treat it as an icon instead.
@@ -47,6 +49,19 @@ internal object CardArt {
         }
         if (!drawn) return null
         drawSheen(canvas)
+        return out
+    }
+
+    /** Cover-crops a picture the user chose into a card of [width] × [height]. */
+    fun cover(source: Bitmap, width: Int = WIDTH, height: Int = HEIGHT): Bitmap {
+        val out = createBitmap(width, height)
+        val canvas = Canvas(out)
+        val scale = max(width / source.width.toFloat(), height / source.height.toFloat())
+        val dw = source.width * scale
+        val dh = source.height * scale
+        val left = (width - dw) / 2f
+        val top = (height - dh) / 2f
+        canvas.drawBitmap(source, null, RectF(left, top, left + dw, top + dh), bitmapPaint)
         return out
     }
 
@@ -162,7 +177,7 @@ internal object CardArt {
     }
 
     private fun sample(source: Bitmap): IntArray {
-        val small = Bitmap.createScaledBitmap(source, SAMPLE, SAMPLE, true)
+        val small = source.scale(SAMPLE, SAMPLE)
         val px = IntArray(SAMPLE * SAMPLE)
         small.getPixels(px, 0, SAMPLE, 0, 0, SAMPLE, SAMPLE)
         if (small !== source) small.recycle()

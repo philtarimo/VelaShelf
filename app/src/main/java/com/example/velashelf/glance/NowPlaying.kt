@@ -1,0 +1,120 @@
+package com.example.velashelf.glance
+
+import androidx.core.graphics.scale
+import android.content.ComponentName
+import android.content.Context
+import android.graphics.Bitmap
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
+import android.os.Handler
+import android.os.Looper
+import android.service.notification.NotificationListenerService
+import android.util.Log
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.app.NotificationManagerCompat
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * Does nothing itself: Android only hands the list of playing media sessions to apps that hold
+ * notification-listener access, and this service is how VelaShelf holds it.
+ */
+class MediaListener : NotificationListenerService()
+
+data class NowPlaying(
+    val title: String,
+    val artist: String?,
+    val packageName: String,
+    val playing: Boolean,
+    val art: ImageBitmap?,
+)
+
+/** Follows whichever media session is active (music, podcasts, a cast video…). */
+class NowPlayingSource(private val context: Context) {
+
+    private val _state = MutableStateFlow<NowPlaying?>(null)
+    val state: StateFlow<NowPlaying?> = _state
+
+    private val manager = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
+    private val component = ComponentName(context, MediaListener::class.java)
+    private val main = Handler(Looper.getMainLooper())
+    private var controller: MediaController? = null
+    private var started = false
+
+    val hasAccess: Boolean
+        get() = context.packageName in NotificationManagerCompat.getEnabledListenerPackages(context)
+
+    private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { list -> follow(list.orEmpty()) }
+
+    private val callback = object : MediaController.Callback() {
+        override fun onPlaybackStateChanged(state: PlaybackState?) = publish()
+        override fun onMetadataChanged(metadata: MediaMetadata?) = publish()
+        override fun onSessionDestroyed() = follow(runCatching { manager.getActiveSessions(component) }.getOrDefault(emptyList()))
+    }
+
+    fun start() {
+        if (started || !hasAccess) return
+        runCatching {
+            manager.addOnActiveSessionsChangedListener(sessionsListener, component, main)
+            follow(manager.getActiveSessions(component))
+            started = true
+        }.onFailure { Log.w(TAG, "media sessions unavailable", it) }
+    }
+
+    fun stop() {
+        if (!started) return
+        runCatching { manager.removeOnActiveSessionsChangedListener(sessionsListener) }
+        controller?.unregisterCallback(callback)
+        controller = null
+        started = false
+        _state.value = null
+    }
+
+    private fun follow(sessions: List<MediaController>) {
+        // Prefer whatever is actually playing; otherwise the most recent session.
+        val next = sessions.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING } ?: sessions.firstOrNull()
+        if (next?.sessionToken != controller?.sessionToken) {
+            controller?.unregisterCallback(callback)
+            controller = next
+            next?.registerCallback(callback, main)
+        }
+        publish()
+    }
+
+    private fun publish() {
+        val c = controller
+        val meta = c?.metadata
+        val title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+        if (c == null || meta == null || title.isNullOrBlank()) {
+            _state.value = null
+            return
+        }
+        val art: Bitmap? = meta.getBitmap(MediaMetadata.METADATA_KEY_ART) ?: meta.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+        _state.value = NowPlaying(
+            title = title,
+            artist = meta.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE),
+            packageName = c.packageName,
+            playing = c.playbackState?.state == PlaybackState.STATE_PLAYING,
+            art = art?.let { it.scale(96, 96 * it.height / it.width.coerceAtLeast(1)).asImageBitmap() },
+        )
+    }
+
+    fun playPause() {
+        val c = controller ?: return
+        if (c.playbackState?.state == PlaybackState.STATE_PLAYING) c.transportControls.pause() else c.transportControls.play()
+    }
+
+    fun next() = controller?.transportControls?.skipToNext()
+
+    fun previous() = controller?.transportControls?.skipToPrevious()
+
+    /** Shell command that grants VelaShelf the listener access. */
+    val grantCommand: String get() = "cmd notification allow_listener ${component.flattenToString()}"
+
+    private companion object {
+        const val TAG = "NowPlaying"
+    }
+}

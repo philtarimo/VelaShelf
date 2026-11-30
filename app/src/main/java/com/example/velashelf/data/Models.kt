@@ -4,8 +4,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 
 const val LIVE_TV_ID = "builtin:livetv"
+const val FOLDER_PREFIX = "folder:"
 
-/** A launchable entry on the home screen. [id] is the package name, or [LIVE_TV_ID]. */
+/**
+ * A launchable entry on the home screen. [id] is the package name, [LIVE_TV_ID], or
+ * [FOLDER_PREFIX] + a folder id for a folder tile (whose apps are in [folderApps]).
+ */
 data class LauncherApp(
     val id: String,
     val label: String,
@@ -14,8 +18,13 @@ data class LauncherApp(
     val isLeanback: Boolean,
     /** When the package was last installed / updated; artwork is reloaded when it changes. */
     val version: Long = 0L,
+    val folderApps: List<LauncherApp> = emptyList(),
 ) {
     val isLiveTv: Boolean get() = id == LIVE_TV_ID
+    val isFolder: Boolean get() = id.startsWith(FOLDER_PREFIX)
+
+    /** A real installed package (not Live TV, not a folder). */
+    val isInstalledApp: Boolean get() = !isLiveTv && !isFolder
 
     companion object {
         val LiveTv = LauncherApp(
@@ -25,24 +34,43 @@ data class LauncherApp(
             className = "",
             isLeanback = true,
         )
+
+        fun folder(folder: Folder, apps: List<LauncherApp>) = LauncherApp(
+            id = FOLDER_PREFIX + folder.id,
+            label = folder.name,
+            packageName = "",
+            className = "",
+            isLeanback = true,
+            folderApps = apps,
+        )
     }
 }
 
 /**
  * [card] is the full-bleed 16:9 home card composed by [CardArt]; [icon] is the plain app icon;
  * [tint] is the card's signature colour, used for the ambient backdrop and the focus glow.
+ * [custom] is true when the card is artwork the user chose for this app.
  */
-data class AppArtwork(val icon: ImageBitmap?, val card: ImageBitmap?, val tint: Color? = null)
+data class AppArtwork(
+    val icon: ImageBitmap?,
+    val card: ImageBitmap?,
+    val tint: Color? = null,
+    val custom: Boolean = false,
+)
 
 /** Signature colour of the built-in Live TV tile. */
 val LiveTvTint = Color(0xFFE0245E)
 
-/** Persisted home-screen layout. */
+/** A user-made group of apps shown as one tile. */
+data class Folder(val id: String, val name: String, val apps: List<String>)
+
+/** Persisted home-screen layout (per viewer). */
 data class LayoutPrefs(
     val initialized: Boolean = false,
     val pinned: List<String> = emptyList(),
     val order: List<String> = emptyList(),
     val hidden: Set<String> = emptySet(),
+    val folders: List<Folder> = emptyList(),
 )
 
 /** How the apps below the Favorites row are arranged. */
@@ -54,7 +82,45 @@ enum class AppsLayout(val title: String, val description: String) {
     CAROUSEL("Carousel", "One scrolling row of large cards"),
 }
 
-/** Home background. [colors] is a top-to-bottom gradient; [PHOTO] draws the user's image over it. */
+/** How each app box is drawn. */
+enum class TileStyle(val title: String, val description: String) {
+    GLASS("Glass", "Frosted glass in the app's colour, with its icon, a soft shine and a light edge"),
+    COLOUR("Full Colour", "Edge-to-edge cards in each app's own banner art"),
+}
+
+/** Outline of app icons on Glass boxes, in folders and in lists. */
+enum class IconShape(val title: String) {
+    ROUNDED("Rounded"),
+    CIRCLE("Circle"),
+    SOFT("Soft Square"),
+    SQUARE("Square"),
+    LEAF("Leaf"),
+}
+
+/** How much a box grows when it's focused. */
+enum class FocusZoom(val title: String, val scale: Float) {
+    NONE("None", 1f),
+    GENTLE("Gentle", 1.05f),
+    STANDARD("Standard", 1.1f),
+    BOLD("Bold", 1.16f),
+}
+
+/** Box size: shifts how many boxes fit on a row. */
+enum class BoxSize(val title: String, val columnDelta: Int) {
+    SMALL("Small", 1),
+    MEDIUM("Medium", 0),
+    LARGE("Large", -1),
+}
+
+enum class ThemeMode(val title: String, val description: String) {
+    NIGHT("Night", "Dark glass and light text"),
+    DAYLIGHT("Daylight", "Bright glass and dark text, for sunny rooms"),
+}
+
+/**
+ * Home background. [colors] is a top-to-bottom gradient, drawn on its own for the presets and as
+ * the backdrop under a picture or video for the others.
+ */
 enum class Wallpaper(val title: String, val colors: List<Color>) {
     MIDNIGHT("Midnight", listOf(Color(0xFF1B1E26), Color(0xFF0C0D11), Color(0xFF07080B))),
     AURORA("Aurora", listOf(Color(0xFF0F4543), Color(0xFF12233F), Color(0xFF090B14))),
@@ -62,15 +128,128 @@ enum class Wallpaper(val title: String, val colors: List<Color>) {
     OCEAN("Ocean", listOf(Color(0xFF0E427A), Color(0xFF0A1F3D), Color(0xFF050B18))),
     FOREST("Forest", listOf(Color(0xFF1F4A36), Color(0xFF10241C), Color(0xFF060B09))),
     EMBER("Ember", listOf(Color(0xFF6A3018), Color(0xFF2A1410), Color(0xFF0B0707))),
-    PHOTO("Your Photo", listOf(Color(0xFF1B1E26), Color(0xFF0C0D11), Color(0xFF07080B))),
+    PHOTO("Your Photo", MIDNIGHT_COLORS),
+    VIDEO("Your Video", MIDNIGHT_COLORS),
+    DAILY("Picture of the Day", MIDNIGHT_COLORS),
+    SUBREDDIT("From a Subreddit", MIDNIGHT_COLORS);
+
+    val isPreset: Boolean get() = ordinal <= EMBER.ordinal
+
+    /** Shows a downloaded picture that changes on a schedule. */
+    val isOnline: Boolean get() = this == DAILY || this == SUBREDDIT
+
+    /** Draws a still picture over the gradient. */
+    val hasImage: Boolean get() = this == PHOTO || isOnline
 }
 
-/** Persisted look of the Home Screen. [photoStamp] changes whenever a new photo is saved. */
+private val MIDNIGHT_COLORS = listOf(Color(0xFF1B1E26), Color(0xFF0C0D11), Color(0xFF07080B))
+
+/** Persisted look of the Home Screen (per viewer). [photoStamp] changes whenever a new photo is saved. */
 data class AppearancePrefs(
     val appsLayout: AppsLayout = AppsLayout.GRID,
     val wallpaper: Wallpaper = Wallpaper.MIDNIGHT,
     val photoStamp: Long = 0L,
+    val tileStyle: TileStyle = TileStyle.GLASS,
+    val iconShape: IconShape = IconShape.ROUNDED,
+    val focusZoom: FocusZoom = FocusZoom.STANDARD,
+    val boxSize: BoxSize = BoxSize.MEDIUM,
+    val themeMode: ThemeMode = ThemeMode.NIGHT,
+    /** Tint focus, panels and highlights with a colour taken from the wallpaper. */
+    val matchWallpaper: Boolean = true,
+    /** Package of the icon pack to draw icons from, or null for the apps' own icons. */
+    val iconPack: String? = null,
+    /** Video wallpaper: a content:// document or http(s) URL. */
+    val videoUri: String? = null,
+    val subreddit: String = "EarthPorn",
+    /** How often an online wallpaper changes, in minutes. */
+    val rotateMinutes: Int = 60,
+    /** 0 (sharp) to 3 (very soft). */
+    val blur: Int = 0,
+    /** How much the wallpaper is darkened (or lightened in Daylight), 0-80 %. */
+    val dim: Int = 45,
 )
+
+/** The rows Home can show, in the order the user picked. */
+enum class HomeRow(val title: String, val description: String) {
+    FAVORITES("Favorites", "Your pinned apps in the glass tray"),
+    UP_NEXT("Up Next", "Shows and films you're part-way through, from apps that share them"),
+    APPS("Apps", "Everything else you've installed"),
+    INPUTS("Inputs", "HDMI and other TV inputs"),
+    PICKS("Picks", "Suggestions your apps publish to the TV"),
+}
+
+data class RowsPrefs(
+    val order: List<HomeRow> = HomeRow.entries,
+    val hidden: Set<HomeRow> = emptySet(),
+) {
+    val visible: List<HomeRow> get() = order.filter { it !in hidden }
+}
+
+/** Someone who uses this TV. Each viewer has their own Home layout and look. */
+data class Profile(val id: Int, val name: String, val color: Int, val kids: Boolean = false)
+
+data class ProfilesState(val profiles: List<Profile> = listOf(DEFAULT_PROFILE), val activeId: Int = 0) {
+    val active: Profile get() = profiles.firstOrNull { it.id == activeId } ?: profiles.first()
+}
+
+val DEFAULT_PROFILE = Profile(id = 0, name = "Me", color = 0)
+const val MAX_PROFILES = 4
+
+/** Parental controls: the parent PIN, locked apps, and limits for kids viewers. */
+data class FamilyPrefs(
+    val parentPin: String? = null,
+    val lockedApps: Set<String> = emptySet(),
+    /** Ask for the PIN before opening Settings. */
+    val lockSettings: Boolean = false,
+    /** Minutes of app time a kids viewer gets per day; 0 means no limit. */
+    val dailyLimitMinutes: Int = 0,
+    /** Bedtime window as minutes after midnight; -1 when off. May wrap past midnight. */
+    val bedtimeStart: Int = -1,
+    val bedtimeEnd: Int = -1,
+    /** App time used today ([usageDay] is yyyy-MM-dd). */
+    val usageDay: String = "",
+    val usageMs: Long = 0L,
+)
+
+/** A reminder shown on Home and as a notification at [at] (epoch ms). */
+data class Reminder(val id: Long, val text: String, val at: Long)
+
+/** Small live panels ("glances") shown along the top of Home. */
+data class GlancePrefs(
+    val nowPlaying: Boolean = false,
+    val connection: Boolean = false,
+    val scores: Boolean = false,
+    /** Key into the scores sources, e.g. "nba". */
+    val league: String = "nba",
+    /** Team abbreviation to follow, e.g. "LAL"; blank shows all games. */
+    val team: String = "",
+    val headlines: Boolean = false,
+    val feedUrl: String = "",
+    val reminders: List<Reminder> = emptyList(),
+)
+
+/** Ambient: the screensaver and Home's idle fade. */
+data class AmbientPrefs(
+    /** Fade Home's rows away after this many idle seconds to show the wallpaper; 0 is off. */
+    val idleFadeSeconds: Int = 0,
+    val showClock: Boolean = true,
+    val showWeather: Boolean = true,
+)
+
+enum class RemoteAction(val title: String) {
+    OPEN_APP("Open an app"),
+    HOME("Go to Home"),
+    LIVE_TV("Live TV"),
+    QUICK_SHELF("Quick Shelf"),
+    AMBIENT("Ambient screen"),
+    SETTINGS("VelaShelf Settings"),
+}
+
+/** A remote button mapped to an action. [target] is the package for [RemoteAction.OPEN_APP]. */
+data class RemoteShortcut(val keyCode: Int, val action: RemoteAction, val target: String? = null)
+
+/** An app to open automatically when the TV boots (and optionally when it wakes). */
+data class StartupPrefs(val app: String? = null, val onWake: Boolean = false)
 
 data class CustomStream(val name: String, val url: String)
 
@@ -90,11 +269,13 @@ data class TvPrefs(
     val stereoAudio: Boolean = false,
 )
 
-/** What the home screen renders. */
+/** What the home screen renders. [dock] and [grid] may contain folder tiles. */
 data class HomeState(
     val loaded: Boolean = false,
     val dock: List<LauncherApp> = emptyList(),
     val grid: List<LauncherApp> = emptyList(),
+    /** Every launchable app (Live TV included, folders excluded). */
     val all: List<LauncherApp> = emptyList(),
     val hidden: Set<String> = emptySet(),
+    val folders: List<Folder> = emptyList(),
 )

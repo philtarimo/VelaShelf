@@ -1,55 +1,116 @@
 package com.example.velashelf
 
+import androidx.core.content.edit
 import android.app.Application
+import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Build
 import android.provider.Settings
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.velashelf.data.AmbientPrefs
 import com.example.velashelf.data.AppArtwork
 import com.example.velashelf.data.AppRepository
 import com.example.velashelf.data.AppearancePrefs
-import com.example.velashelf.data.AppsLayout
-import com.example.velashelf.data.StockLauncher
-import com.example.velashelf.data.StockLauncherState
-import com.example.velashelf.data.Wallpaper
-import com.example.velashelf.data.WallpaperStore
-import android.net.Uri
-import androidx.compose.ui.graphics.ImageBitmap
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import com.example.velashelf.data.CustomStream
+import com.example.velashelf.data.DEFAULT_PROFILE
+import com.example.velashelf.data.DeviceShell
+import com.example.velashelf.data.FOLDER_PREFIX
+import com.example.velashelf.data.FamilyPrefs
+import com.example.velashelf.data.FamilyRules
+import com.example.velashelf.data.Folder
+import com.example.velashelf.data.Forecast
+import com.example.velashelf.data.GlancePrefs
 import com.example.velashelf.data.HomeState
+import com.example.velashelf.data.IconPackInfo
+import com.example.velashelf.data.LaunchBlock
 import com.example.velashelf.data.LauncherApp
 import com.example.velashelf.data.LayoutPrefs
+import com.example.velashelf.data.MAX_PROFILES
+import com.example.velashelf.data.MediaItem
+import com.example.velashelf.data.OnlineWallpapers
+import com.example.velashelf.data.Profile
+import com.example.velashelf.data.ProfilesState
+import com.example.velashelf.data.Reminder
+import com.example.velashelf.data.RemoteShortcut
+import com.example.velashelf.data.RowsPrefs
 import com.example.velashelf.data.SettingsStore
+import com.example.velashelf.data.ShellUnavailable
+import com.example.velashelf.data.StartupPrefs
+import com.example.velashelf.data.StockLauncher
+import com.example.velashelf.data.StockLauncherState
+import com.example.velashelf.data.TvContentRepository
+import com.example.velashelf.data.TvContentState
+import com.example.velashelf.data.TvInput
 import com.example.velashelf.data.TvPrefs
-import com.example.velashelf.livetv.Channel
-import com.example.velashelf.livetv.LiveTvRepository
-import com.example.velashelf.livetv.LiveTvState
+import com.example.velashelf.data.WallpaperStore
 import com.example.velashelf.data.WeatherNow
 import com.example.velashelf.data.WeatherPlace
 import com.example.velashelf.data.WeatherPrefs
 import com.example.velashelf.data.WeatherSource
+import com.example.velashelf.glance.ConnectionInfo
+import com.example.velashelf.glance.ConnectionSource
+import com.example.velashelf.glance.Game
+import com.example.velashelf.glance.HeadlinesSource
+import com.example.velashelf.glance.NowPlayingSource
+import com.example.velashelf.glance.ReminderScheduler
+import com.example.velashelf.glance.ScoresSource
+import com.example.velashelf.livetv.Channel
+import com.example.velashelf.livetv.LiveTvRepository
+import com.example.velashelf.livetv.LiveTvState
+import com.example.velashelf.remote.RemoteKeyService
+import com.example.velashelf.ui.theme.AccentPicker
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.random.Random
 
 class LauncherViewModel(application: Application) : AndroidViewModel(application) {
 
+    private val context: Context get() = getApplication()
     private val store = SettingsStore(application)
     private val appRepo = AppRepository(application)
     private val liveTv = LiveTvRepository(store, viewModelScope)
     private val wallpapers = WallpaperStore(application)
-    private val stockLauncherControl = StockLauncher(application, store)
+    val shell = DeviceShell(application)
+    private val stockLauncherControl = StockLauncher(application, store, shell)
+    private val tvContentRepo = TvContentRepository(application, shell)
+    val nowPlayingSource = NowPlayingSource(application)
+    private val onlinePrefs = application.getSharedPreferences("wallpaper_online", Context.MODE_PRIVATE)
 
-    private val _stockLauncher = MutableStateFlow(StockLauncherState())
-    val stockLauncher: StateFlow<StockLauncherState> = _stockLauncher
+    /** True while Home (the activity) is in front; background polling pauses otherwise. */
+    private val homeVisible = MutableStateFlow(false)
+
+    // ---- Saved settings ----
+
+    val appearance: StateFlow<AppearancePrefs> = store.appearance.stateIn(viewModelScope, SharingStarted.Eagerly, AppearancePrefs())
+    val rows: StateFlow<RowsPrefs> = store.rows.stateIn(viewModelScope, SharingStarted.Eagerly, RowsPrefs())
+    val profiles: StateFlow<ProfilesState> = store.profiles.stateIn(viewModelScope, SharingStarted.Eagerly, ProfilesState())
+    val family: StateFlow<FamilyPrefs> = store.family.stateIn(viewModelScope, SharingStarted.Eagerly, FamilyPrefs())
+    val glances: StateFlow<GlancePrefs> = store.glances.stateIn(viewModelScope, SharingStarted.Eagerly, GlancePrefs())
+    val ambient: StateFlow<AmbientPrefs> = store.ambient.stateIn(viewModelScope, SharingStarted.Eagerly, AmbientPrefs())
+    val remoteShortcuts: StateFlow<List<RemoteShortcut>> = store.remoteShortcuts.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val startup: StateFlow<StartupPrefs> = store.startup.stateIn(viewModelScope, SharingStarted.Eagerly, StartupPrefs())
+    val tvPrefs: StateFlow<TvPrefs> = store.tv.stateIn(viewModelScope, SharingStarted.Eagerly, TvPrefs())
+    val weatherPrefs: StateFlow<WeatherPrefs> = store.weather.stateIn(viewModelScope, SharingStarted.Eagerly, WeatherPrefs())
+    private val layout: StateFlow<LayoutPrefs> = store.layout.stateIn(viewModelScope, SharingStarted.Eagerly, LayoutPrefs())
+
+    // ---- Apps ----
 
     private val installed = MutableStateFlow<List<LauncherApp>?>(null)
 
@@ -57,33 +118,224 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         if (apps == null) HomeState() else buildHomeState(apps, layout)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, HomeState())
 
-    val tvPrefs: StateFlow<TvPrefs> = store.tv.stateIn(viewModelScope, SharingStarted.Eagerly, TvPrefs())
+    /** Bumped whenever artwork must be reloaded (icon pack or custom art changed). */
+    private val _artEpoch = MutableStateFlow(0)
+    val artEpoch: StateFlow<Int> = _artEpoch
 
-    val liveTvState: StateFlow<LiveTvState> = liveTv.state
+    suspend fun artwork(app: LauncherApp): AppArtwork = appRepo.artwork(app, appearance.value.iconPack)
 
-    val appearance: StateFlow<AppearancePrefs> =
-        store.appearance.stateIn(viewModelScope, SharingStarted.Eagerly, AppearancePrefs())
+    fun iconPacks(): List<IconPackInfo> = appRepo.iconPacks.installed()
 
-    /** The user's wallpaper photo, loaded only while the photo wallpaper is selected. */
-    val wallpaperPhoto: StateFlow<ImageBitmap?> = store.appearance
-        .map { (it.wallpaper == Wallpaper.PHOTO) to it.photoStamp }
-        .distinctUntilChanged()
-        .map { (isPhoto, _) -> if (isPhoto) wallpapers.load() else null }
+    fun iconPackLabel(pack: String): String? = appRepo.iconPacks.label(pack)
+
+    // ---- Stock launcher ----
+
+    private val _stockLauncher = MutableStateFlow(StockLauncherState())
+    val stockLauncher: StateFlow<StockLauncherState> = _stockLauncher
+
+    // ---- Wallpaper ----
+
+    private val onlineStamp = MutableStateFlow(0L)
+    private val forceOnline = MutableStateFlow(0)
+    private val _wallpaperCaption = MutableStateFlow<String?>(null)
+    val wallpaperCaption: StateFlow<String?> = _wallpaperCaption
+
+    private val wallpaperBitmap: StateFlow<Bitmap?> = combine(appearance, onlineStamp) { look, online ->
+        WallpaperKey(look.wallpaper, look.photoStamp, look.blur, if (look.wallpaper.isOnline) online else 0L)
+    }.distinctUntilChanged()
+        .map { key -> if (key.wallpaper.hasImage) wallpapers.load(key.wallpaper, key.blur) else null }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    val weatherPrefs: StateFlow<WeatherPrefs> =
-        store.weather.stateIn(viewModelScope, SharingStarted.Eagerly, WeatherPrefs())
+    val wallpaperPhoto: StateFlow<ImageBitmap?> = wallpaperBitmap.map { it?.asImageBitmap() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** The UI accent, taken from the wallpaper; null when matching is off or it has no colour. */
+    val accent: StateFlow<Color?> = combine(appearance, wallpaperBitmap) { look, bitmap ->
+        val light = look.themeMode == com.example.velashelf.data.ThemeMode.DAYLIGHT
+        when {
+            !look.matchWallpaper -> null
+            bitmap != null -> withContext(Dispatchers.Default) { AccentPicker.fromBitmap(bitmap, light) }
+            else -> AccentPicker.fromColors(look.wallpaper.colors, light)
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    private data class WallpaperKey(val wallpaper: com.example.velashelf.data.Wallpaper, val stamp: Long, val blur: Int, val online: Long)
+
+    // ---- Weather ----
 
     private val _weather = MutableStateFlow<WeatherNow?>(null)
     val weather: StateFlow<WeatherNow?> = _weather
 
     suspend fun searchPlaces(query: String): List<WeatherPlace>? = WeatherSource.search(query)
 
+    suspend fun forecast(): Forecast? = WeatherSource.forecast(weatherPrefs.value)
+
     fun setWeatherPlace(place: WeatherPlace) = viewModelScope.launch { store.setWeatherPlace(place) }
 
     fun clearWeatherPlace() = viewModelScope.launch { store.clearWeatherPlace() }
 
     fun setFahrenheit(fahrenheit: Boolean) = viewModelScope.launch { store.setFahrenheit(fahrenheit) }
+
+    // ---- Up Next, Picks, Inputs ----
+
+    private val _tvContent = MutableStateFlow(TvContentState())
+    val tvContent: StateFlow<TvContentState> = _tvContent
+    private var tvContentLoadedAt = 0L
+
+    fun refreshTvContent(force: Boolean = false) = viewModelScope.launch {
+        val now = System.currentTimeMillis()
+        if (!force && now - tvContentLoadedAt < 20_000) return@launch
+        tvContentLoadedAt = now
+        _tvContent.value = tvContentRepo.load()
+    }
+
+    /** Opens a show from Up Next / Picks. Returns why it was refused, if it was. */
+    fun openMedia(item: MediaItem): LaunchBlock {
+        val owner = homeState.value.all.firstOrNull { it.packageName == item.packageName }
+        if (owner != null) {
+            val block = checkLaunch(owner)
+            if (block != LaunchBlock.NONE) return block
+        } else if (profiles.value.active.kids) {
+            return LaunchBlock.NEEDS_PIN
+        }
+        val intent = tvContentRepo.intentFor(item) ?: return LaunchBlock.NONE
+        if (appRepo.startSafely(intent)) noteLaunch()
+        return LaunchBlock.NONE
+    }
+
+    /** Opens a show after the parent PIN was entered for it. */
+    fun openMediaNow(item: MediaItem) {
+        val intent = tvContentRepo.intentFor(item) ?: return
+        if (appRepo.startSafely(intent)) noteLaunch()
+    }
+
+    fun openInput(input: TvInput) = appRepo.startSafely(tvContentRepo.intentFor(input))
+
+    // ---- Glances ----
+
+    private val _connection = MutableStateFlow<ConnectionInfo?>(null)
+    val connection: StateFlow<ConnectionInfo?> = _connection
+    private val _games = MutableStateFlow<List<Game>>(emptyList())
+    val games: StateFlow<List<Game>> = _games
+    private val _headlines = MutableStateFlow<List<String>>(emptyList())
+    val headlines: StateFlow<List<String>> = _headlines
+    private val _dueReminder = MutableStateFlow<Reminder?>(null)
+    val dueReminder: StateFlow<Reminder?> = _dueReminder
+
+    fun updateGlances(transform: (GlancePrefs) -> GlancePrefs) = viewModelScope.launch { store.updateGlances(transform) }
+
+    fun addReminder(text: String, at: Long) = updateGlances { g ->
+        g.copy(reminders = g.reminders + Reminder(Random.nextLong(1, Int.MAX_VALUE.toLong()), text.trim().ifBlank { "Reminder" }, at))
+    }
+
+    fun removeReminder(id: Long) = updateGlances { g -> g.copy(reminders = g.reminders.filter { it.id != id }) }
+
+    /** Grants VelaShelf access to the media sessions (for Now Playing) through the device shell. */
+    suspend fun grantMediaAccess(): String? = try {
+        val result = shell.run(nowPlayingSource.grantCommand)
+        if (result.ok) {
+            nowPlayingSource.stop()
+            nowPlayingSource.start()
+            null
+        } else {
+            result.output.trim().ifBlank { "The TV refused the change." }
+        }
+    } catch (e: ShellUnavailable) {
+        e.message
+    }
+
+    // ---- Family ----
+
+    /** Apps unlocked with the PIN since the viewer last changed. */
+    private val unlocked = mutableSetOf<String>()
+    private var kidsLaunchAt: Long? = null
+
+    fun checkLaunch(app: LauncherApp): LaunchBlock =
+        FamilyRules.check(app, family.value, profiles.value.active.kids, unlocked)
+
+    fun verifyPin(pin: String): Boolean = family.value.parentPin == pin
+
+    fun updateFamily(transform: (FamilyPrefs) -> FamilyPrefs) = viewModelScope.launch { store.updateFamily(transform) }
+
+    fun toggleAppLock(id: String) = updateFamily { f ->
+        f.copy(lockedApps = if (id in f.lockedApps) f.lockedApps - id else f.lockedApps + id)
+    }
+
+    private fun noteLaunch() {
+        if (profiles.value.active.kids) kidsLaunchAt = System.currentTimeMillis()
+    }
+
+    /** Counts the time a kids viewer just spent in another app towards today's limit. */
+    private fun recordKidsUsage() {
+        val started = kidsLaunchAt ?: return
+        kidsLaunchAt = null
+        val spent = (System.currentTimeMillis() - started).coerceIn(0, 12 * 3_600_000L)
+        updateFamily { f ->
+            val today = FamilyRules.today()
+            val base = if (f.usageDay == today) f.usageMs else 0L
+            f.copy(usageDay = today, usageMs = base + spent)
+        }
+    }
+
+    // ---- Viewers ----
+
+    fun switchProfile(id: Int) = viewModelScope.launch {
+        unlocked.clear()
+        store.setActiveProfile(id)
+        store.initializeLayoutIfNeeded()
+    }
+
+    fun addProfile(name: String, kids: Boolean) = viewModelScope.launch {
+        val current = profiles.value.profiles
+        if (current.size >= MAX_PROFILES) return@launch
+        val id = (current.maxOfOrNull { it.id } ?: 0) + 1
+        store.setProfiles(current + Profile(id, name.trim().ifBlank { "Viewer $id" }, id % PROFILE_COLORS, kids))
+    }
+
+    fun updateProfile(profile: Profile) = viewModelScope.launch {
+        store.setProfiles(profiles.value.profiles.map { if (it.id == profile.id) profile else it })
+    }
+
+    fun deleteProfile(id: Int) = viewModelScope.launch {
+        if (id != DEFAULT_PROFILE.id) store.deleteProfile(id)
+    }
+
+    // ---- Launching ----
+
+    /** Opens [app] unless a family rule blocks it; returns the rule that did. */
+    fun launch(app: LauncherApp): LaunchBlock {
+        val block = checkLaunch(app)
+        if (block == LaunchBlock.NONE) launchNow(app)
+        return block
+    }
+
+    /** Opens [app] after the parent PIN was entered for it. */
+    fun launchUnlocked(app: LauncherApp) {
+        unlocked += app.id
+        launchNow(app)
+    }
+
+    private fun launchNow(app: LauncherApp) {
+        if (appRepo.launch(app)) noteLaunch()
+    }
+
+    fun openAppInfo(app: LauncherApp) = appRepo.openAppInfo(app)
+
+    fun uninstall(app: LauncherApp) = appRepo.uninstall(app)
+
+    fun openSystemSettings() = appRepo.startSafely(Intent(Settings.ACTION_SETTINGS))
+
+    fun openHomeSettings() {
+        if (!appRepo.startSafely(Intent(Settings.ACTION_HOME_SETTINGS))) openSystemSettings()
+    }
+
+    fun openScreensaverSettings(): Boolean = appRepo.startSafely(Intent(Settings.ACTION_DREAM_SETTINGS))
+
+    fun openAccessibilitySettings(): Boolean = appRepo.startSafely(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+
+    fun startSafely(intent: Intent) = appRepo.startSafely(intent)
+
+    // ---- Lifecycle ----
 
     init {
         viewModelScope.launch {
@@ -102,7 +354,60 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 }
             }
         }
+        // A new icon pack means new icons everywhere.
+        viewModelScope.launch {
+            appearance.map { it.iconPack }.distinctUntilChanged().collect { _artEpoch.value++ }
+        }
+        viewModelScope.launch { runOnlineWallpaper() }
+        viewModelScope.launch { runGlances() }
+        viewModelScope.launch {
+            var previous = emptyList<Reminder>()
+            glances.map { it.reminders }.distinctUntilChanged().collect { list ->
+                ReminderScheduler.sync(context, list, previous)
+                previous = list
+            }
+        }
+        // Up Next and Picks change as people watch; refresh every few minutes while Home is up.
+        viewModelScope.launch {
+            while (true) {
+                homeVisible.first { it }
+                refreshTvContent(force = true)
+                delay(5 * 60_000L)
+            }
+        }
         liveTv.refresh(rescan = true)
+    }
+
+    fun onHomeResumed() {
+        homeVisible.value = true
+        recordKidsUsage()
+        reloadApps()
+        refreshStockLauncher()
+        refreshTvContent()
+    }
+
+    fun onHomePaused() {
+        homeVisible.value = false
+    }
+
+    /** Opens the start-up app once per boot. */
+    fun handleBoot() = viewModelScope.launch {
+        if (Build.VERSION.SDK_INT < 24) return@launch
+        val app = startup.first().app ?: return@launch
+        val boot = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
+        if (boot < 0 || !store.markBootHandled(boot)) return@launch
+        openStartupApp(app)
+    }
+
+    /** Opens the start-up app when the TV wakes from standby, if asked to. */
+    fun handleWake() = viewModelScope.launch {
+        val prefs = startup.first()
+        if (prefs.onWake && prefs.app != null) openStartupApp(prefs.app)
+    }
+
+    private suspend fun openStartupApp(id: String) {
+        val app = homeState.first { it.loaded }.all.firstOrNull { it.id == id } ?: return
+        if (app.isInstalledApp) launch(app)
     }
 
     /** @param invalidateArtwork true when packages changed (an update may ship new icons/banners). */
@@ -111,18 +416,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             if (invalidateArtwork) appRepo.invalidateArtwork()
             installed.value = appRepo.loadInstalledApps()
         }
-    }
-
-    suspend fun artwork(app: LauncherApp): AppArtwork = appRepo.artwork(app)
-
-    fun launch(app: LauncherApp) = appRepo.launch(app)
-
-    fun openAppInfo(app: LauncherApp) = appRepo.openAppInfo(app)
-
-    fun openSystemSettings() = appRepo.startSafely(Intent(Settings.ACTION_SETTINGS))
-
-    fun openHomeSettings() {
-        if (!appRepo.startSafely(Intent(Settings.ACTION_HOME_SETTINGS))) openSystemSettings()
     }
 
     // ---- Layout editing ----
@@ -152,6 +445,78 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun setHidden(id: String, hidden: Boolean) = viewModelScope.launch { store.setHidden(id, hidden) }
+
+    fun resetLayout() = viewModelScope.launch { store.resetLayout() }
+
+    // ---- Folders ----
+
+    /** Makes a new folder holding [appId], in the app's place. Returns the new folder's tile id. */
+    fun createFolder(appId: String): String {
+        val folder = Folder(id = Random.nextInt(100_000, 999_999).toString(), name = nextFolderName(), apps = listOf(appId))
+        val tileId = FOLDER_PREFIX + folder.id
+        viewModelScope.launch {
+            val layout = store.layout.first()
+            store.setFolders(layout.folders.map { it.copy(apps = it.apps - appId) }.filter { it.apps.isNotEmpty() } + folder)
+            // The folder takes the app's slot in Favorites and in the app order.
+            if (appId in layout.pinned) store.setPinned(layout.pinned.map { if (it == appId) tileId else it })
+            val order = homeState.value.grid.map { it.id }
+            if (appId in order) store.setOrder(order.map { if (it == appId) tileId else it })
+        }
+        return tileId
+    }
+
+    private fun nextFolderName(): String {
+        val used = layout.value.folders.map { it.name }.toSet()
+        return (1..99).map { "Folder $it" }.first { it !in used }
+    }
+
+    fun addToFolder(appId: String, folderId: String) = viewModelScope.launch {
+        val layout = store.layout.first()
+        val folders = layout.folders.map { f ->
+            if (f.id == folderId) f.copy(apps = (f.apps - appId) + appId) else f.copy(apps = f.apps - appId)
+        }.filter { it.apps.isNotEmpty() }
+        store.setFolders(folders)
+        if (appId in layout.pinned) store.setPinned(layout.pinned - appId)
+    }
+
+    fun removeFromFolder(appId: String) = viewModelScope.launch {
+        val layout = store.layout.first()
+        val emptied = layout.folders.filter { it.apps == listOf(appId) }.map { FOLDER_PREFIX + it.id }
+        store.setFolders(layout.folders.map { it.copy(apps = it.apps - appId) }.filter { it.apps.isNotEmpty() })
+        if (emptied.isNotEmpty()) {
+            store.setPinned(layout.pinned - emptied.toSet())
+            store.setOrder(layout.order - emptied.toSet())
+        }
+    }
+
+    fun renameFolder(folderId: String, name: String) = viewModelScope.launch {
+        val clean = name.trim().ifBlank { return@launch }
+        store.setFolders(store.layout.first().folders.map { if (it.id == folderId) it.copy(name = clean) else it })
+    }
+
+    /** Ungroups a folder: its apps go back onto Home. */
+    fun deleteFolder(folderId: String) = viewModelScope.launch {
+        val layout = store.layout.first()
+        val tileId = FOLDER_PREFIX + folderId
+        store.setFolders(layout.folders.filter { it.id != folderId })
+        store.setPinned(layout.pinned - tileId)
+        store.setOrder(layout.order - tileId)
+    }
+
+    // ---- Artwork ----
+
+    fun setCustomArt(appId: String, uri: Uri) = viewModelScope.launch {
+        if (appRepo.setCustomArt(appId, uri)) _artEpoch.value++
+    }
+
+    fun clearCustomArt(appId: String) {
+        appRepo.clearCustomArt(appId)
+        _artEpoch.value++
+    }
+
+    fun hasCustomArt(appId: String) = appRepo.hasCustomArt(appId)
+
     // ---- Stock home screen ----
 
     fun refreshStockLauncher() = viewModelScope.launch {
@@ -167,29 +532,182 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _stockLauncher.value = stockLauncherControl.setEnabled(pkg, enable)
     }
 
-    // ---- Appearance ----
+    // ---- Device shell ----
 
-    fun setAppsLayout(layout: AppsLayout) = viewModelScope.launch { store.setAppsLayout(layout) }
-
-    fun setWallpaper(wallpaper: Wallpaper) = viewModelScope.launch { store.setWallpaper(wallpaper) }
-
-    fun setWallpaperPhoto(uri: Uri) = viewModelScope.launch {
-        if (wallpapers.import(uri)) store.setPhotoWallpaper(System.currentTimeMillis())
+    /** Connects to the device shell (the TV may ask to allow it). Returns an error message or null. */
+    suspend fun connectShell(): String? = try {
+        val ok = shell.run("echo ok").ok
+        if (ok) refreshTvContent(force = true)
+        if (ok) null else "The TV refused the connection."
+    } catch (e: ShellUnavailable) {
+        e.message
     }
 
-    fun setHidden(id: String, hidden: Boolean) = viewModelScope.launch { store.setHidden(id, hidden) }
+    /** Turns VelaShelf's remote-button service on through the device shell. */
+    suspend fun enableRemoteService(): String? = try {
+        val component = "${context.packageName}/${RemoteKeyService::class.java.name}"
+        val current = shell.run("settings get secure enabled_accessibility_services").output.trim()
+            .takeUnless { it == "null" || it.isBlank() }
+        if (current?.split(':')?.contains(component) != true) {
+            val value = listOfNotNull(current, component).joinToString(":")
+            shell.run("settings put secure enabled_accessibility_services $value")
+            shell.run("settings put secure accessibility_enabled 1")
+        }
+        if (RemoteKeyService.isEnabled(context)) null else "The TV didn't turn the service on. Try Accessibility settings instead."
+    } catch (e: ShellUnavailable) {
+        e.message
+    }
 
-    fun resetLayout() = viewModelScope.launch { store.resetLayout() }
+    // ---- Look & rows ----
+
+    fun updateLook(transform: (AppearancePrefs) -> AppearancePrefs) = viewModelScope.launch { store.updateAppearance(transform) }
+
+    fun setWallpaperPhoto(uri: Uri) = viewModelScope.launch {
+        if (wallpapers.import(uri)) {
+            store.updateAppearance { it.copy(wallpaper = com.example.velashelf.data.Wallpaper.PHOTO, photoStamp = System.currentTimeMillis()) }
+        }
+    }
+
+    fun setWallpaperVideo(uri: Uri) = viewModelScope.launch {
+        // Keep read access to the document across restarts.
+        runCatching {
+            context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        store.updateAppearance { it.copy(wallpaper = com.example.velashelf.data.Wallpaper.VIDEO, videoUri = uri.toString()) }
+    }
+
+    /** Fetches a new online picture right away. */
+    fun nextOnlineWallpaper() {
+        onlinePrefs.edit { putLong(KEY_ONLINE_AT, 0L) }
+        forceOnline.value++
+    }
+
+    private suspend fun runOnlineWallpaper() {
+        combine(appearance, forceOnline) { look, force -> Triple(look.wallpaper, look.subreddit, look.rotateMinutes) to force }
+            .distinctUntilChanged()
+            .collectLatest { (key, _) ->
+                val (wallpaper, subreddit, minutes) = key
+                if (!wallpaper.isOnline) {
+                    _wallpaperCaption.value = null
+                    return@collectLatest
+                }
+                val source = "${wallpaper.name}|$subreddit"
+                _wallpaperCaption.value = onlinePrefs.getString(KEY_ONLINE_CAPTION, null)
+                    .takeIf { onlinePrefs.getString(KEY_ONLINE_SOURCE, null) == source }
+                while (true) {
+                    // Keep the current picture until its time is up, even across restarts.
+                    val savedAt = onlinePrefs.getLong(KEY_ONLINE_AT, 0L)
+                    val due = savedAt + minutes * 60_000L
+                    val sameSource = onlinePrefs.getString(KEY_ONLINE_SOURCE, null) == source
+                    if (sameSource && due > System.currentTimeMillis()) delay(due - System.currentTimeMillis())
+                    homeVisible.first { it }
+                    var picture = OnlineWallpapers.next(wallpaper, subreddit)
+                    if (picture == null) picture = OnlineWallpapers.next(wallpaper, subreddit) // e.g. today's was portrait
+                    if (picture != null && wallpapers.download(picture.url)) {
+                        onlinePrefs.edit {
+                            putLong(KEY_ONLINE_AT, System.currentTimeMillis())
+                            putString(KEY_ONLINE_SOURCE, source)
+                            putString(KEY_ONLINE_CAPTION, picture.caption)
+                        }
+                        _wallpaperCaption.value = picture.caption
+                        onlineStamp.value = System.currentTimeMillis()
+                    } else {
+                        delay(5 * 60_000L)
+                    }
+                }
+            }
+    }
+
+    private suspend fun runGlances() {
+        // Now Playing follows its switch; the others poll while Home is visible.
+        viewModelScope.launch {
+            combine(glances, homeVisible) { g, visible -> g.nowPlaying && visible }.distinctUntilChanged().collect { on ->
+                if (on) nowPlayingSource.start() else nowPlayingSource.stop()
+            }
+        }
+        viewModelScope.launch {
+            glances.map { it.connection }.distinctUntilChanged().collectLatest { on ->
+                _connection.value = null
+                if (!on) return@collectLatest
+                while (true) {
+                    homeVisible.first { it }
+                    _connection.value = ConnectionSource.read(context)
+                    delay(10_000)
+                }
+            }
+        }
+        viewModelScope.launch {
+            glances.map { Triple(it.scores, it.league, it.team) }.distinctUntilChanged().collectLatest { (on, league, team) ->
+                _games.value = emptyList()
+                if (!on) return@collectLatest
+                while (true) {
+                    homeVisible.first { it }
+                    val games = ScoresSource.games(league, team)
+                    if (games != null) _games.value = games
+                    delay(if (games?.any { it.live } == true) 60_000L else 10 * 60_000L)
+                }
+            }
+        }
+        viewModelScope.launch {
+            glances.map { it.headlines to it.feedUrl }.distinctUntilChanged().collectLatest { (on, url) ->
+                _headlines.value = emptyList()
+                if (!on || url.isBlank()) return@collectLatest
+                while (true) {
+                    homeVisible.first { it }
+                    val titles = HeadlinesSource.titles(url)
+                    if (titles != null) _headlines.value = titles
+                    delay(if (titles != null) 15 * 60_000L else 3 * 60_000L)
+                }
+            }
+        }
+        viewModelScope.launch {
+            while (true) {
+                val now = System.currentTimeMillis()
+                _dueReminder.value = glances.value.reminders.firstOrNull { it.at <= now && it.at > now - 2 * 3_600_000L }
+                // Forget reminders that are long past.
+                val stale = glances.value.reminders.filter { it.at < now - 24 * 3_600_000L }
+                if (stale.isNotEmpty()) updateGlances { g -> g.copy(reminders = g.reminders - stale.toSet()) }
+                delay(15_000)
+            }
+        }
+    }
+
+    fun setRows(rows: RowsPrefs) = viewModelScope.launch { store.setRows(rows) }
+
+    fun setAmbient(prefs: AmbientPrefs) = viewModelScope.launch { store.setAmbient(prefs) }
+
+    fun setRemoteShortcuts(list: List<RemoteShortcut>) = viewModelScope.launch { store.setRemoteShortcuts(list) }
+
+    fun setStartup(prefs: StartupPrefs) = viewModelScope.launch { store.setStartup(prefs) }
+
+    // ---- Save & Restore ----
+
+    suspend fun exportSettings(uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val json = store.exportJson()
+            context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(json.toByteArray()) } ?: error("Can't write")
+            true
+        }.getOrDefault(false)
+    }
+
+    /** Returns an error message, or null when the settings were restored. */
+    suspend fun importSettings(uri: Uri): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val json = context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: error("Can't read the file")
+            store.importJson(json)
+            null
+        }.getOrElse { it.message ?: "That file couldn't be restored." }
+    }
 
     // ---- Live TV ----
+
+    val liveTvState: StateFlow<LiveTvState> = liveTv.state
 
     fun refreshChannels(rescan: Boolean = true) = liveTv.refresh(rescan)
 
     fun setStereoAudio(stereo: Boolean) = viewModelScope.launch { store.setStereoAudio(stereo) }
 
-    fun toggleFavoriteChannel(channel: Channel) = viewModelScope.launch {
-        store.toggleFavoriteChannel(channel.url)
-    }
+    fun toggleFavoriteChannel(channel: Channel) = viewModelScope.launch { store.toggleFavoriteChannel(channel.url) }
 
     fun markLiveTvOpened() = viewModelScope.launch {
         if (!tvPrefs.value.liveTvOpened) store.setLiveTvOpened()
@@ -229,16 +747,27 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         liveTv.refresh(rescan = false)
     }
 
+    override fun onCleared() {
+        nowPlayingSource.stop()
+    }
+
     private fun buildHomeState(apps: List<LauncherApp>, layout: LayoutPrefs): HomeState {
         val all = listOf(LauncherApp.LiveTv) + apps
         val byId = all.associateBy { it.id }
-        val dock = layout.pinned.mapNotNull { byId[it] }.filter { it.id !in layout.hidden }
+        val inFolders = layout.folders.flatMap { it.apps }.toSet()
+        val folderTiles = layout.folders.mapNotNull { folder ->
+            val members = folder.apps.mapNotNull { byId[it] }.filter { it.id !in layout.hidden }
+            if (members.isEmpty()) null else LauncherApp.folder(folder, members)
+        }
+        val tiles = all.filter { it.id !in inFolders } + folderTiles
+        val tileById = tiles.associateBy { it.id }
+        val dock = layout.pinned.distinct().mapNotNull { tileById[it] }.filter { it.id !in layout.hidden }
         val dockIds = dock.map { it.id }.toSet()
         val orderIndex = layout.order.withIndex().associate { (i, id) -> id to i }
-        val grid = all
+        val grid = tiles
             .filter { it.id !in layout.hidden && it.id !in dockIds }
             .sortedWith(compareBy<LauncherApp>({ orderIndex[it.id] ?: Int.MAX_VALUE }, { it.label.lowercase() }))
-        return HomeState(loaded = true, dock = dock, grid = grid, all = all, hidden = layout.hidden)
+        return HomeState(loaded = true, dock = dock, grid = grid, all = all, hidden = layout.hidden, folders = layout.folders)
     }
 
     private fun List<String>.swapped(a: String, b: String): List<String>? {
@@ -249,5 +778,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             this[i] = b
             this[j] = a
         }
+    }
+
+    companion object {
+        const val PROFILE_COLORS = 6
+        private const val KEY_ONLINE_AT = "at"
+        private const val KEY_ONLINE_SOURCE = "source"
+        private const val KEY_ONLINE_CAPTION = "caption"
     }
 }

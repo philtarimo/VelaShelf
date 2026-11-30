@@ -2,14 +2,13 @@ package com.example.velashelf.ui.home
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import com.example.velashelf.ui.theme.FocusGlow
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -20,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,21 +29,29 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
@@ -51,13 +59,62 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.example.velashelf.data.AppArtwork
 import com.example.velashelf.data.LauncherApp
+import com.example.velashelf.data.LiveTvTint
+import com.example.velashelf.data.TileStyle
+import com.example.velashelf.ui.components.LocalArtEpoch
+import com.example.velashelf.ui.components.LocalLook
 import com.example.velashelf.ui.components.TileShape
 import com.example.velashelf.ui.components.TvFocus
+import com.example.velashelf.ui.components.toShape
+import com.example.velashelf.ui.theme.Accent
+import com.example.velashelf.ui.theme.FocusGlow
+import com.example.velashelf.ui.theme.FocusSurface
 import com.example.velashelf.ui.theme.GlassFill
 import com.example.velashelf.ui.theme.GlassFillFocused
 import com.example.velashelf.ui.theme.LiveTvTileBrush
 import com.example.velashelf.ui.theme.TextPrimary
 import com.example.velashelf.ui.theme.TextSecondary
+
+/** Hairline rim that is brightest along the top, like light catching the edge of a glass pane. */
+private val LightEdge = Brush.verticalGradient(
+    0f to Color.White.copy(alpha = 0.34f),
+    0.5f to Color.White.copy(alpha = 0.10f),
+    1f to Color.White.copy(alpha = 0.05f),
+)
+
+/** Glass colour used until an app's own tint has loaded (or when it has none). */
+private val NeutralGlass = Color(0xFF8A9BB8)
+
+@Composable
+internal fun tileBorder() = ClickableSurfaceDefaults.border(
+    border = Border(BorderStroke(1.dp, LightEdge), shape = TileShape),
+    focusedBorder = Border(BorderStroke(2.dp, FocusSurface.copy(alpha = 0.9f)), shape = TileShape),
+)
+
+/**
+ * 0..1, breathing slowly while [focused] so the focused box's glow pulses; 0 otherwise. The
+ * animation only exists for the one focused tile, so idle tiles cost nothing.
+ */
+@Composable
+internal fun focusPulse(focused: Boolean): Float {
+    if (!focused) return 0f
+    val transition = rememberInfiniteTransition(label = "focusPulse")
+    val pulse by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "focusPulse",
+    )
+    return pulse
+}
+
+/** Loads [app]'s artwork, reloading when the app updates or the icon pack / custom art changes. */
+@Composable
+internal fun rememberArtwork(app: LauncherApp, loadArtwork: suspend (LauncherApp) -> AppArtwork): AppArtwork? {
+    val epoch = LocalArtEpoch.current
+    val artwork by produceState<AppArtwork?>(null, app.id, app.version, epoch) { value = loadArtwork(app) }
+    return artwork
+}
 
 @Composable
 fun AppTile(
@@ -68,12 +125,16 @@ fun AppTile(
     onFocused: () -> Unit,
     focusRequester: FocusRequester,
     modifier: Modifier = Modifier,
+    locked: Boolean = false,
 ) {
+    val look = LocalLook.current
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val labelAlpha by animateFloatAsState(if (focused) 1f else 0f, label = "labelAlpha")
-    val artwork by produceState<AppArtwork?>(null, app.id, app.version) { value = loadArtwork(app) }
-    val tint = artwork?.tint
+    val artwork = rememberArtwork(app, loadArtwork)
+    val tint = artwork?.tint ?: if (app.isFolder) Accent else null
+    val glowColor = tint?.copy(alpha = 0.6f) ?: FocusGlow
+    val pulse = focusPulse(focused)
 
     // A band of light sweeps across the card once each time it gains focus.
     val sheen = remember { Animatable(SHEEN_DONE) }
@@ -97,10 +158,10 @@ fun AppTile(
                 .focusRequester(focusRequester)
                 .onFocusChanged { if (it.isFocused) onFocused() },
             shape = ClickableSurfaceDefaults.shape(TileShape),
-            scale = TvFocus.scale(1.1f),
-            border = TvFocus.border(),
-            // The focused card glows in its own colour rather than plain white.
-            glow = TvFocus.glow(26.dp, tint?.copy(alpha = 0.55f) ?: FocusGlow),
+            scale = TvFocus.scale(look.focusZoom.scale),
+            border = tileBorder(),
+            // The focused card glows in its own colour rather than plain white, pulsing gently.
+            glow = TvFocus.glow(26.dp, glowColor.copy(alpha = glowColor.alpha * (0.55f + 0.45f * pulse))),
             colors = ClickableSurfaceDefaults.colors(
                 containerColor = GlassFill,
                 focusedContainerColor = GlassFillFocused,
@@ -129,8 +190,22 @@ fun AppTile(
                 },
             ) {
                 when {
+                    app.isFolder -> GlassTileContent(tint, focused) { FolderContent(app, loadArtwork) }
+                    // A picture the user chose always shows edge to edge.
+                    artwork?.custom == true -> AppTileContent(app, artwork)
+                    look.tileStyle == TileStyle.GLASS -> GlassTileContent(tint ?: if (app.isLiveTv) LiveTvTint else null, focused) {
+                        if (app.isLiveTv) LiveTvLabel(TextPrimary) else GlassAppContent(app, artwork)
+                    }
                     app.isLiveTv -> LiveTvTileContent()
                     else -> AppTileContent(app, artwork)
+                }
+                if (locked) {
+                    Icon(
+                        Icons.Filled.Lock,
+                        contentDescription = "Locked",
+                        tint = Color.White.copy(alpha = 0.85f),
+                        modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(16.dp),
+                    )
                 }
             }
         }
@@ -175,18 +250,109 @@ private fun AppTileContent(app: LauncherApp, artwork: AppArtwork?) {
     }
 }
 
+/**
+ * Frosted-glass box: a translucent wash of the app's colour, a diagonal reflection across the
+ * upper-left, and [content] (usually the app icon) centred on top.
+ */
+@Composable
+private fun GlassTileContent(tint: Color?, focused: Boolean, content: @Composable () -> Unit) {
+    val base = tint ?: NeutralGlass
+    val strength = if (focused) 1f else 0.72f
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(
+                Brush.linearGradient(
+                    0f to base.copy(alpha = 0.46f * strength),
+                    1f to base.copy(alpha = 0.14f * strength),
+                    start = Offset.Zero,
+                    end = Offset.Infinite,
+                )
+            )
+            .drawWithContent {
+                drawContent()
+                // Reflection: a soft band that ends in a crisp diagonal, as on a pane of glass.
+                drawRect(
+                    Brush.linearGradient(
+                        0f to Color.White.copy(alpha = 0.20f),
+                        0.42f to Color.White.copy(alpha = 0.05f),
+                        0.43f to Color.Transparent,
+                        start = Offset.Zero,
+                        end = Offset(size.width * 0.7f, size.height),
+                    )
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun GlassAppContent(app: LauncherApp, artwork: AppArtwork?) {
+    val icon = artwork?.icon
+    when {
+        icon != null -> Image(
+            bitmap = icon,
+            contentDescription = app.label,
+            // Clipped so old square "plate" icons don't read as hard-edged white boxes.
+            modifier = Modifier.fillMaxHeight(0.52f).aspectRatio(1f).clip(LocalLook.current.iconShape.toShape()),
+        )
+        artwork != null -> Text(
+            app.label,
+            style = MaterialTheme.typography.titleMedium,
+            color = TextPrimary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(10.dp),
+        )
+    }
+}
+
+/** A folder: up to four of its apps' icons in a 2×2 grid. */
+@Composable
+private fun FolderContent(folder: LauncherApp, loadArtwork: suspend (LauncherApp) -> AppArtwork) {
+    val shape = LocalLook.current.iconShape.toShape()
+    Column(
+        Modifier.fillMaxHeight(0.74f).aspectRatio(1f),
+        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+    ) {
+        folder.folderApps.take(4).chunked(2).forEach { pair ->
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
+                pair.forEach { app ->
+                    key(app.id) {
+                        val art = rememberArtwork(app, loadArtwork)
+                        Box(Modifier.fillMaxHeight().aspectRatio(1f).clip(shape)) {
+                            when {
+                                app.isLiveTv -> Box(Modifier.fillMaxSize().background(LiveTvTileBrush))
+                                art?.icon != null -> Image(art.icon, app.label, Modifier.fillMaxSize())
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun LiveTvTileContent() {
     Box(Modifier.fillMaxSize().background(LiveTvTileBrush), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(10.dp).clip(CircleShape).background(TextPrimary))
-                Spacer(Modifier.width(8.dp))
-                Text("LIVE", style = MaterialTheme.typography.labelMedium, color = TextPrimary)
-            }
-            Spacer(Modifier.height(4.dp))
-            Text("Live TV", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+        LiveTvLabel(Color.White)
+    }
+}
+
+@Composable
+private fun LiveTvLabel(color: Color) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(10.dp).clip(CircleShape).background(color))
+            Spacer(Modifier.width(8.dp))
+            Text("LIVE", style = MaterialTheme.typography.labelMedium, color = color)
         }
+        Spacer(Modifier.height(4.dp))
+        Text("Live TV", style = MaterialTheme.typography.titleLarge, color = color)
     }
 }
 
@@ -195,17 +361,18 @@ fun ManageAppsTile(onClick: () -> Unit, modifier: Modifier = Modifier, compact: 
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val labelAlpha by animateFloatAsState(if (focused) 1f else 0f, label = "manageLabel")
+    val pulse = focusPulse(focused)
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Surface(
             onClick = onClick,
             interactionSource = interaction,
             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
             shape = ClickableSurfaceDefaults.shape(TileShape),
-            scale = TvFocus.scale(),
-            border = TvFocus.border(),
-            glow = TvFocus.glow(),
+            scale = TvFocus.scale(LocalLook.current.focusZoom.scale.coerceAtMost(1.08f)),
+            border = tileBorder(),
+            glow = TvFocus.glow(color = FocusGlow.copy(alpha = FocusGlow.alpha * (0.55f + 0.45f * pulse))),
             colors = ClickableSurfaceDefaults.colors(
-                containerColor = GlassFill.copy(alpha = 0.06f),
+                containerColor = GlassFill.copy(alpha = GlassFill.alpha * 0.6f),
                 focusedContainerColor = GlassFillFocused,
                 contentColor = TextSecondary,
                 focusedContentColor = TextPrimary,

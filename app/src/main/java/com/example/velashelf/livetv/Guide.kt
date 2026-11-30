@@ -132,7 +132,7 @@ object GuideSources {
                         val id = channelId
                         val name = parser.nextText().trim().lowercase()
                         if (id != null && name.isNotEmpty()) {
-                            idByName.putIfAbsent(name, id)
+                            if (name !in idByName) idByName[name] = id
                             if (name in names) wanted += id
                         }
                     }

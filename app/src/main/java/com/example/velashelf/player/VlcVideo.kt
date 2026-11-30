@@ -1,5 +1,6 @@
 package com.example.velashelf.player
 
+import androidx.core.net.toUri
 import android.content.Context
 import android.net.Uri
 import android.util.Log
@@ -133,7 +134,7 @@ class VlcController(context: Context, audioMode: AudioMode) {
                 ensureAudio()
                 return@execute
             }
-            val media = Media(libVlc, Uri.parse(url)).apply {
+            val media = Media(libVlc, url.toUri()).apply {
                 setHWDecoderEnabled(true, false)
                 if (muted) addOption(":no-audio")
             }

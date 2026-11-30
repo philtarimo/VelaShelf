@@ -1,5 +1,7 @@
 package com.example.velashelf.data
 
+import androidx.core.graphics.get
+import androidx.core.graphics.scale
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
@@ -7,6 +9,8 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import java.io.File
 import android.net.Uri
 import androidx.compose.ui.graphics.Color
 import android.os.Build
@@ -47,22 +51,33 @@ class AppRepository(private val context: Context) {
         byPackage.values.sortedBy { it.label.lowercase() }
     }
 
-    fun invalidateArtwork() = artworkCache.clear()
+    val iconPacks = IconPacks(context)
 
-    suspend fun artwork(app: LauncherApp): AppArtwork {
+    fun invalidateArtwork() {
+        artworkCache.clear()
+        iconPacks.clear()
+    }
+
+    /** @param iconPack package of the icon pack to theme the icon with, if any. */
+    suspend fun artwork(app: LauncherApp, iconPack: String? = null): AppArtwork {
         if (app.isLiveTv) return AppArtwork(null, null, LiveTvTint)
-        val cacheKey = "${app.id}@${app.version}"
+        if (app.isFolder) return AppArtwork(null, null)
+        val custom = customArtFile(app.id).takeIf { it.exists() }
+        val cacheKey = "${app.id}@${app.version}|$iconPack|${custom?.lastModified()}"
         artworkCache[cacheKey]?.let { return it }
         return withContext(Dispatchers.IO) {
             val art = runCatching {
                 val info = activityInfo(app)
                 val banner = info?.loadBanner(pm) ?: pm.getApplicationBanner(app.packageName)
-                val icon = info?.loadIcon(pm) ?: pm.getApplicationIcon(app.packageName)
-                val card = CardArt.compose(banner, icon, app.id.hashCode())
+                val packIcon = iconPack?.let { iconPacks.iconFor(it, app.packageName, app.className) }
+                val icon = packIcon ?: info?.loadIcon(pm) ?: pm.getApplicationIcon(app.packageName)
+                val chosen = custom?.let { BitmapFactory.decodeFile(it.path) }
+                val card = if (chosen != null) CardArt.cover(chosen) else CardArt.compose(banner, icon, app.id.hashCode())
                 AppArtwork(
                     icon = icon?.let { it.toBitmap(192, 192).asImageBitmap() },
                     card = card?.asImageBitmap(),
                     tint = card?.let { tintOf(it) },
+                    custom = chosen != null,
                 )
             }.getOrElse {
                 Log.w(TAG, "artwork failed for ${app.id}", it)
@@ -72,6 +87,44 @@ class AppRepository(private val context: Context) {
             art
         }
     }
+
+    private fun customArtFile(appId: String) = File(File(context.filesDir, "art"), "${appId.replace('/', '_')}.png")
+
+    /** Saves the picture at [uri] as [appId]'s card art (cover-cropped to 16:9). */
+    suspend fun setCustomArt(appId: String, uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            if (bounds.outWidth <= 0) return@runCatching false
+            var sample = 1
+            while (bounds.outWidth / (sample * 2) >= CardArt.WIDTH * 2) sample *= 2
+            val decoded = context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+            } ?: return@runCatching false
+            val card = CardArt.cover(decoded, CardArt.WIDTH * 2, CardArt.HEIGHT * 2)
+            decoded.recycle()
+            val file = customArtFile(appId)
+            file.parentFile?.mkdirs()
+            file.outputStream().use { card.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            card.recycle()
+            artworkCache.keys.removeAll { it.startsWith("$appId@") }
+            true
+        }.getOrElse {
+            Log.w(TAG, "custom art failed for $appId", it)
+            false
+        }
+    }
+
+    fun clearCustomArt(appId: String) {
+        customArtFile(appId).delete()
+        artworkCache.keys.removeAll { it.startsWith("$appId@") }
+    }
+
+    fun hasCustomArt(appId: String) = customArtFile(appId).exists()
+
+    /** Opens the system uninstall prompt for [app]. */
+    fun uninstall(app: LauncherApp): Boolean =
+        startSafely(Intent(Intent.ACTION_DELETE, Uri.fromParts("package", app.packageName, null)))
 
     fun launch(app: LauncherApp): Boolean {
         val category = if (app.isLeanback) Intent.CATEGORY_LEANBACK_LAUNCHER else Intent.CATEGORY_LAUNCHER
@@ -120,11 +173,11 @@ class AppRepository(private val context: Context) {
      * dark screen. Near-white or grey cards get a neutral cool tint instead of a muddy one.
      */
     private fun tintOf(card: Bitmap): Color {
-        val small = Bitmap.createScaledBitmap(card, 8, 4, true)
+        val small = card.scale(8, 4)
         val hsv = FloatArray(3)
         var best: FloatArray? = null
         for (y in 0 until small.height) for (x in 0 until small.width) {
-            android.graphics.Color.colorToHSV(small.getPixel(x, y), hsv)
+            android.graphics.Color.colorToHSV(small[x, y], hsv)
             val score = hsv[1] * (0.35f + hsv[2])
             val current = best
             if (current == null || score > current[1] * (0.35f + current[2])) best = hsv.copyOf()
