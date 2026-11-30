@@ -32,9 +32,17 @@ object RemoteImages {
         override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
     }
 
+    /**
+     * Pictures that couldn't be loaded, and when. They aren't retried for [RETRY_AFTER_MS], so
+     * a card scrolling in and out of view doesn't open a new device-shell connection every time.
+     */
+    private val failed = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private const val RETRY_AFTER_MS = 10 * 60_000L
+
     suspend fun load(context: Context, uri: String, maxWidth: Int = 640): ImageBitmap? {
         cache.get(uri)?.let { return it }
-        return withContext(Dispatchers.IO) {
+        failed[uri]?.let { at -> if (System.currentTimeMillis() - at < RETRY_AFTER_MS) return null }
+        val image = withContext(Dispatchers.IO) {
             val bytes = runCatching { bytesOf(context, uri) }
                 .onFailure { Log.d(TAG, "load failed for $uri: ${it.message}") }
                 .getOrNull() ?: return@withContext null
@@ -46,6 +54,8 @@ object RemoteImages {
                 ?: return@withContext null
             bitmap.asImageBitmap().also { cache.put(uri, it) }
         }
+        if (image == null) failed[uri] = System.currentTimeMillis() else failed.remove(uri)
+        return image
     }
 
     private suspend fun bytesOf(context: Context, uri: String): ByteArray? {

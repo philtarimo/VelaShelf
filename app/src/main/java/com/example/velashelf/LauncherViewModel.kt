@@ -7,6 +7,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -220,7 +221,21 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         if (appRepo.startSafely(intent)) noteLaunch()
     }
 
-    fun openInput(input: TvInput) = appRepo.startSafely(tvContentRepo.intentFor(input))
+    /** Switches to an HDMI / TV input; a kids viewer is held to bedtime and the daily limit. */
+    fun openInput(input: TvInput): LaunchBlock {
+        val family = family.value
+        if (profiles.value.active.kids) {
+            if (FamilyRules.inBedtime(family)) return LaunchBlock.BEDTIME
+            if (FamilyRules.minutesLeft(family) == 0) return LaunchBlock.TIME_UP
+        }
+        openInputNow(input)
+        return LaunchBlock.NONE
+    }
+
+    /** Switches input after a parent override. */
+    fun openInputNow(input: TvInput) {
+        if (appRepo.startSafely(tvContentRepo.intentFor(input))) noteLaunch()
+    }
 
     // ---- Glances ----
 
@@ -260,14 +275,27 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     /** Apps unlocked with the PIN since the viewer last changed. */
     private val unlocked = mutableSetOf<String>()
 
+    /** Start of a stretch of app time: wall clock, plus time since boot to notice reboots. */
+    private class SessionStart(val wall: Long, val sinceBoot: Long)
+
     /**
      * When a kids viewer's current stretch of app time began. Kept on disk, so it survives the
      * TV killing the launcher while the app is in front.
      */
     private val session = application.getSharedPreferences("family_session", Context.MODE_PRIVATE)
-    private var kidsLaunchAt: Long?
-        get() = session.getLong(KEY_SESSION_START, 0L).takeIf { it > 0L }
-        set(value) = session.edit { putLong(KEY_SESSION_START, value ?: 0L) }
+    private var kidsSession: SessionStart?
+        get() {
+            val wall = session.getLong(KEY_SESSION_START, 0L)
+            return if (wall > 0L) SessionStart(wall, session.getLong(KEY_SESSION_BOOT, -1L)) else null
+        }
+        set(value) = session.edit {
+            putLong(KEY_SESSION_START, value?.wall ?: 0L)
+            putLong(KEY_SESSION_BOOT, value?.sinceBoot ?: -1L)
+        }
+
+    private fun startKidsSession() {
+        kidsSession = SessionStart(System.currentTimeMillis(), SystemClock.elapsedRealtime())
+    }
 
     fun checkLaunch(app: LauncherApp): LaunchBlock =
         FamilyRules.check(app, family.value, profiles.value.active.kids, homeState.value.hidden, unlocked)
@@ -295,23 +323,37 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun noteLaunch() {
-        if (profiles.value.active.kids) kidsLaunchAt = System.currentTimeMillis()
+        if (profiles.value.active.kids) startKidsSession()
     }
 
     /** Counts the time a kids viewer just spent in another app towards today's limit. */
     private fun recordKidsUsage() {
-        val started = kidsLaunchAt ?: return
-        kidsLaunchAt = null
-        addKidsTime(System.currentTimeMillis() - started)
+        val started = kidsSession ?: return
+        kidsSession = null
+        // The TV rebooted since it began: when it really ended is unknown, so it isn't counted.
+        if (started.sinceBoot < 0 || SystemClock.elapsedRealtime() < started.sinceBoot) return
+        addKidsTime(started.wall, System.currentTimeMillis())
     }
 
     /** Adds watching time inside VelaShelf itself (Live TV) to a kids viewer's day. */
-    fun recordWatchTime(ms: Long) {
-        if (profiles.value.active.kids) addKidsTime(ms)
+    fun recordWatchTime(from: Long, to: Long) {
+        if (profiles.value.active.kids) addKidsTime(from, to)
     }
 
-    private fun addKidsTime(ms: Long) {
-        val spent = ms.coerceIn(0, 12 * 3_600_000L)
+    /**
+     * Adds the stretch [from]..[to] to today's usage. Only the part since midnight counts, and one
+     * stretch counts for at most [MAX_SESSION_MS]: if VelaShelf was killed and never saw the
+     * screen go off, a whole night in standby can't be charged to the next morning.
+     */
+    private fun addKidsTime(from: Long, to: Long) {
+        val midnight = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val spent = (to - maxOf(from, midnight)).coerceIn(0, MAX_SESSION_MS)
+        if (spent == 0L) return
         updateFamily { f ->
             val today = FamilyRules.today()
             val base = if (f.usageDay == today) f.usageMs else 0L
@@ -328,14 +370,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun addProfile(name: String, kids: Boolean) = viewModelScope.launch {
-        val current = profiles.value.profiles
-        if (current.size >= MAX_PROFILES) return@launch
-        val id = (current.maxOfOrNull { it.id } ?: 0) + 1
-        store.setProfiles(current + Profile(id, name.trim().ifBlank { "Viewer $id" }, id % PROFILE_COLORS, kids))
+        store.updateProfiles { current ->
+            if (current.size >= MAX_PROFILES) return@updateProfiles current
+            val id = (current.maxOfOrNull { it.id } ?: 0) + 1
+            current + Profile(id, name.trim().ifBlank { "Viewer $id" }, id % PROFILE_COLORS, kids)
+        }
     }
 
-    fun updateProfile(profile: Profile) = viewModelScope.launch {
-        store.setProfiles(profiles.value.profiles.map { if (it.id == profile.id) profile else it })
+    /** Applies [change] to the saved viewer with [id] (no-op if it was deleted meanwhile). */
+    fun updateProfile(id: Int, change: (Profile) -> Profile) = viewModelScope.launch {
+        store.updateProfiles { current -> current.map { if (it.id == id) change(it) else it } }
     }
 
     fun deleteProfile(id: Int) = viewModelScope.launch {
@@ -451,8 +495,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     /** Opens the start-up app when the TV wakes from standby, if asked to. */
     fun handleWake() = viewModelScope.launch {
         // An app was still in front when the screen went off: its time counts again from now.
-        if (!homeVisible.value && profiles.value.active.kids && kidsLaunchAt == null) {
-            kidsLaunchAt = System.currentTimeMillis()
+        if (!homeVisible.value && profiles.value.active.kids && kidsSession == null) {
+            startKidsSession()
         }
         val prefs = startup.first()
         if (prefs.onWake && prefs.app != null) openStartupApp(prefs.app)
@@ -630,7 +674,22 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             uri.toString()
         }.getOrNull() ?: wallpapers.importVideo(uri) ?: return false
         store.updateAppearance { it.copy(wallpaper = com.example.velashelf.data.Wallpaper.VIDEO, videoUri = kept) }
+        releaseUnusedVideoGrants()
         return true
+    }
+
+    /**
+     * Android caps how many documents an app may keep access to, so give back the grants for
+     * videos that no viewer uses any more.
+     */
+    private suspend fun releaseUnusedVideoGrants() = withContext(Dispatchers.IO) {
+        val inUse = store.allVideoUris()
+        val resolver = context.contentResolver
+        for (grant in resolver.persistedUriPermissions) {
+            if (grant.uri.toString() !in inUse) {
+                runCatching { resolver.releasePersistableUriPermission(grant.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            }
+        }
     }
 
     /** Fetches a new online picture right away. */
@@ -843,5 +902,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         private const val KEY_ONLINE_SOURCE = "source"
         private const val KEY_ONLINE_CAPTION = "caption"
         private const val KEY_SESSION_START = "kids_session_start"
+        private const val KEY_SESSION_BOOT = "kids_session_boot"
+
+        /** The most one stretch of kids app time can count (see addKidsTime). */
+        private const val MAX_SESSION_MS = 3 * 3_600_000L
     }
 }

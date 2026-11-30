@@ -175,12 +175,12 @@ fun ViewersScreen(vm: LauncherViewModel) {
                 })
                 add(MenuAction(if (profile.kids) "Make a Standard Viewer" else "Make a Kids Viewer", Icons.Filled.Face, enabled = profile.id != 0) {
                     menuFor = null
-                    vm.updateProfile(profile.copy(kids = !profile.kids))
+                    vm.updateProfile(profile.id) { it.copy(kids = !it.kids) }
                     if (!profile.kids && family.parentPin == null) notice = "Set a parent PIN too, so a kids viewer can't simply switch back."
                 })
                 add(MenuAction("Change Colour", Icons.Filled.Settings) {
                     menuFor = null
-                    vm.updateProfile(profile.copy(color = (profile.color + 1) % LauncherViewModel.PROFILE_COLORS))
+                    vm.updateProfile(profile.id) { it.copy(color = (it.color + 1) % LauncherViewModel.PROFILE_COLORS) }
                 })
                 if (profile.id != 0) {
                     add(MenuAction("Delete Viewer", Icons.Filled.Delete, destructive = true) {
@@ -196,7 +196,7 @@ fun ViewersScreen(vm: LauncherViewModel) {
     renaming?.let { profile ->
         TextEntryDialog("Rename Viewer", profile.name, onDismiss = { renaming = null }, onSave = { name ->
             renaming = null
-            if (name.isNotBlank()) vm.updateProfile(profile.copy(name = name.trim()))
+            if (name.isNotBlank()) vm.updateProfile(profile.id) { it.copy(name = name.trim()) }
         })
     }
 

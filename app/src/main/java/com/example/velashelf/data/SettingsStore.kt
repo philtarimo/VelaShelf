@@ -260,16 +260,26 @@ class SettingsStore(context: Context) {
     // ---- Viewers ----
 
     val profiles: Flow<ProfilesState> = data.map { p ->
+        val profiles = profilesOf(p)
+        ProfilesState(profiles, p.pid().takeIf { id -> profiles.any { it.id == id } } ?: 0)
+    }.distinctUntilChanged()
+
+    private fun profilesOf(p: Preferences): List<Profile> {
         val list = p[Keys.PROFILES].toList().mapNotNull { line ->
             val parts = line.split('\t')
             val id = parts.getOrNull(0)?.toIntOrNull() ?: return@mapNotNull null
             Profile(id, parts.getOrNull(1).orEmpty().ifBlank { "Viewer" }, parts.getOrNull(2)?.toIntOrNull() ?: 0, parts.getOrNull(3) == "1")
         }
         val profiles = if (list.none { it.id == 0 }) listOf(DEFAULT_PROFILE) + list else list
-        ProfilesState(profiles.sortedBy { it.id }, p.pid().takeIf { id -> profiles.any { it.id == id } } ?: 0)
-    }.distinctUntilChanged()
+        return profiles.distinctBy { it.id }.sortedBy { it.id }
+    }
 
-    suspend fun setProfiles(profiles: List<Profile>) = store.edit { p ->
+    /**
+     * Changes the viewer list in one transaction: [transform] gets the list as saved right now,
+     * so two quick edits (or an edit right after a delete) can't undo each other.
+     */
+    suspend fun updateProfiles(transform: (List<Profile>) -> List<Profile>) = store.edit { p ->
+        val profiles = transform(profilesOf(p)).distinctBy { it.id }
         p[Keys.PROFILES] = profiles.map { "${it.id}\t${it.name.clean()}\t${it.color}\t${if (it.kids) 1 else 0}" }.encode()
         if (profiles.none { it.id == p.pid() }) p[Keys.ACTIVE_PROFILE] = 0
     }
@@ -413,6 +423,11 @@ class SettingsStore(context: Context) {
 
     // ---- Stock launcher ----
 
+    /** Every viewer's video wallpaper (each viewer has their own look). */
+    suspend fun allVideoUris(): Set<String> = data.first().asMap()
+        .filterKeys { it.name == Keys.VIDEO_URI || it.name.endsWith("_${Keys.VIDEO_URI}") }
+        .values.mapNotNull { it as? String }.toSet()
+
     suspend fun stockHomePackage(): String? = data.first()[Keys.STOCK_HOME]
 
     suspend fun setStockHomePackage(packageName: String) = store.edit { it[Keys.STOCK_HOME] = packageName }
@@ -500,14 +515,20 @@ class SettingsStore(context: Context) {
     // ---- Save & Restore ----
 
     /**
-     * Every saved setting as JSON: {"key": {"t": type, "v": value}}. The parent PIN is left out:
-     * a four-digit PIN can't be protected in a file that may end up on a USB stick.
+     * Settings that belong to this TV rather than to its setup, so backups never carry them and a
+     * restore keeps this TV's own: the parent PIN (a four-digit PIN can't be protected in a file
+     * that may end up on a USB stick), the boot counter that makes the start-up app open once per
+     * boot (another TV's count would make it open mid-session), and the stock launcher's package.
      */
+    private val deviceOnlyKeys: Set<String>
+        get() = setOf(Keys.PARENT_PIN.name, Keys.STARTUP_BOOT.name, Keys.STOCK_HOME.name)
+
+    /** Every saved setting except [deviceOnlyKeys] as JSON: {"key": {"t": type, "v": value}}. */
     suspend fun exportJson(): String {
         val root = JSONObject()
         val prefs = JSONObject()
         for ((key, value) in data.first().asMap()) {
-            if (key.name == Keys.PARENT_PIN.name) continue
+            if (key.name in deviceOnlyKeys) continue
             val entry = JSONObject()
             when (value) {
                 is String -> entry.put("t", "s").put("v", value)
@@ -526,19 +547,20 @@ class SettingsStore(context: Context) {
     }
 
     /**
-     * Replaces every setting with those in [json], except this TV's parent PIN, which backups
-     * never carry. Throws if it isn't a VelaShelf backup.
+     * Replaces every setting with those in [json], except [deviceOnlyKeys], which keep this TV's
+     * values. Throws if it isn't a VelaShelf backup.
      */
     suspend fun importJson(json: String) {
         val root = JSONObject(json)
         require(root.optString("app") == "VelaShelf") { "Not a VelaShelf backup" }
         val prefs = root.getJSONObject("prefs")
         store.edit { p ->
-            val pin = p[Keys.PARENT_PIN]
+            @Suppress("UNCHECKED_CAST")
+            val kept = p.asMap().filterKeys { it.name in deviceOnlyKeys } as Map<Preferences.Key<Any>, Any>
             p.clear()
-            if (pin != null) p[Keys.PARENT_PIN] = pin
+            kept.forEach { (key, value) -> p[key] = value }
             for (name in prefs.keys()) {
-                if (name == Keys.PARENT_PIN.name) continue // older backups carried it
+                if (name in deviceOnlyKeys) continue // older backups carried some of them
                 val entry = prefs.getJSONObject(name)
                 when (entry.optString("t")) {
                     "s" -> p[stringPreferencesKey(name)] = entry.getString("v")

@@ -28,6 +28,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,6 +83,7 @@ fun StatusBar(
     profile: Profile? = null,
     onProfile: () -> Unit = {},
     glances: GlanceStrip = GlanceStrip(),
+    settingsFocus: FocusRequester? = null,
 ) {
     val (time, date) = rememberClock()
 
@@ -132,7 +135,7 @@ fun StatusBar(
             }
             Surface(
                 onClick = onSettings,
-                modifier = Modifier.size(48.dp),
+                modifier = Modifier.size(48.dp).then(if (settingsFocus != null) Modifier.focusRequester(settingsFocus) else Modifier),
                 shape = ClickableSurfaceDefaults.shape(CircleShape),
                 scale = TvFocus.scale(1.12f),
                 glow = TvFocus.glow(14.dp),

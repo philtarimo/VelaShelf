@@ -45,6 +45,8 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.example.velashelf.data.AppArtwork
 import com.example.velashelf.data.AppRepository
+import com.example.velashelf.data.FOLDER_PREFIX
+import com.example.velashelf.data.LIVE_TV_ID
 import com.example.velashelf.data.LauncherApp
 import com.example.velashelf.data.SettingsStore
 import com.example.velashelf.ui.components.GlassButton
@@ -54,6 +56,7 @@ import com.example.velashelf.ui.components.requestFocusSafely
 import com.example.velashelf.ui.home.rememberClock
 import com.example.velashelf.ui.theme.GlassFill
 import com.example.velashelf.ui.theme.GlassFillFocused
+import com.example.velashelf.ui.theme.LiveTvTileBrush
 import com.example.velashelf.ui.theme.VelaShelfTheme
 import kotlinx.coroutines.flow.first
 
@@ -66,9 +69,16 @@ fun QuickShelf(onLaunch: (String) -> Unit, onHome: () -> Unit, onDismiss: () -> 
     val context = LocalContext.current
     val repo = remember { AppRepository(context) }
     val apps by produceState<List<LauncherApp>>(emptyList()) {
-        val pinned = SettingsStore(context).layout.first().pinned
-        val installed = repo.loadInstalledApps().associateBy { it.id }
-        value = pinned.mapNotNull { installed[it] }.ifEmpty { installed.values.take(8) }
+        val layout = SettingsStore(context).layout.first()
+        val installed = repo.loadInstalledApps().associateBy { it.id } + (LIVE_TV_ID to LauncherApp.LiveTv)
+        // Favorites in order; a pinned folder contributes the apps inside it.
+        val folders = layout.folders.associateBy { FOLDER_PREFIX + it.id }
+        value = layout.pinned
+            .flatMap { id -> folders[id]?.apps ?: listOf(id) }
+            .filter { it !in layout.hidden }
+            .distinct()
+            .mapNotNull { installed[it] }
+            .ifEmpty { installed.values.filter { it.isInstalledApp }.take(8) }
     }
     val first = remember { FocusRequester() }
     LaunchedEffect(apps.isNotEmpty()) { first.requestFocusSafely() }
@@ -123,7 +133,11 @@ private fun ShelfTile(app: LauncherApp, repo: AppRepository, onClick: () -> Unit
             colors = ClickableSurfaceDefaults.colors(containerColor = GlassFill, focusedContainerColor = GlassFillFocused),
         ) {
             val card = art?.card
-            if (card != null) {
+            if (app.isLiveTv) {
+                Box(Modifier.fillMaxSize().background(LiveTvTileBrush), contentAlignment = Alignment.Center) {
+                    Text("Live TV", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                }
+            } else if (card != null) {
                 Image(card, app.label, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
             } else {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

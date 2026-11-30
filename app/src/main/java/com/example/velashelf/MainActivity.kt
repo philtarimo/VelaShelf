@@ -34,6 +34,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.Lifecycle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -56,6 +58,7 @@ import com.example.velashelf.data.LaunchBlock
 import com.example.velashelf.data.LauncherApp
 import com.example.velashelf.data.MediaItem
 import com.example.velashelf.data.Profile
+import com.example.velashelf.data.SettingsStore
 import com.example.velashelf.data.ThemeMode
 import com.example.velashelf.data.Wallpaper
 import com.example.velashelf.player.AudioMode
@@ -101,7 +104,10 @@ import com.example.velashelf.ui.theme.VelaShelfTheme
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 enum class Screen {
     Home, LiveTv, Settings, ManageApps, LiveTvSettings, Appearance, Weather, Forecast,
@@ -166,6 +172,11 @@ class MainActivity : ComponentActivity() {
         viewModel.handleBoot()
         readRequest(intent)
 
+        // Apply the saved theme before the first frame, so Daylight doesn't flash dark. The
+        // settings file is tiny; the timeout only guards against a stuck disk.
+        runBlocking { withTimeoutOrNull(400) { SettingsStore(this@MainActivity).appearance.first() } }?.let { look ->
+            ThemeState.palette = if (look.themeMode == ThemeMode.DAYLIGHT) DaylightPalette else NightPalette
+        }
         setContent { Root() }
     }
 
@@ -205,6 +216,7 @@ class MainActivity : ComponentActivity() {
         var pinFor by remember { mutableStateOf<Gate?>(null) }
         var choosingProfile by remember { mutableStateOf(false) }
         var shellBusy by remember { mutableStateOf(false) }
+        var shellError by remember { mutableStateOf<String?>(null) }
         var artFor by remember { mutableStateOf<String?>(null) }
         var backupStatus by remember { mutableStateOf<String?>(null) }
         val kids = profiles.active.kids
@@ -331,12 +343,15 @@ class MainActivity : ComponentActivity() {
         val watching = screen == Screen.LiveTv
         DisposableEffect(watching) {
             if (watching) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            // Live TV time counts towards a kids viewer's daily limit like any app.
+            onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+        }
+        // Live TV time counts towards a kids viewer's daily limit like any app, but only while
+        // it's really on screen: standby or another app in front pauses the count.
+        val lifecycleState by lifecycle.currentStateFlow.collectAsState()
+        val countingLiveTv = watching && lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+        DisposableEffect(countingLiveTv) {
             val started = System.currentTimeMillis()
-            onDispose {
-                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                if (watching) vm.recordWatchTime(System.currentTimeMillis() - started)
-            }
+            onDispose { if (countingLiveTv) vm.recordWatchTime(started, System.currentTimeMillis()) }
         }
 
         // Idle fade on Home.
@@ -436,11 +451,11 @@ class MainActivity : ComponentActivity() {
                                         }
                                     },
                                     onOpenMedia = { openMedia(it) },
-                                    onOpenInput = { vm.openInput(it) },
+                                    onOpenInput = { input -> explain(vm.openInput(input), input.label) { vm.openInputNow(input) } },
                                     onConnectShell = {
                                         shellBusy = true
                                         scope.launch {
-                                            vm.connectShell()
+                                            shellError = vm.connectShell()
                                             shellBusy = false
                                         }
                                     },
@@ -630,6 +645,8 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+
+            shellError?.let { NoticeDialog("Couldn't Connect", it) { shellError = null } }
 
             if (videoProblem) {
                 NoticeDialog(

@@ -81,6 +81,7 @@ import com.example.velashelf.ui.theme.GlassFill
 import com.example.velashelf.ui.theme.GlassStroke
 import com.example.velashelf.ui.theme.TextPrimary
 import com.example.velashelf.ui.theme.TextTertiary
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val SidePadding = 56.dp
@@ -182,6 +183,7 @@ fun HomeScreen(
     val rowStates = remember { mutableMapOf<String, LazyListState>() }
     fun rowState(key: String) = rowStates.getOrPut(key) { LazyListState() }
     val requesters = remember { mutableMapOf<String, FocusRequester>() }
+    val settingsFocus = remember { FocusRequester() }
     fun requesterFor(id: String) = requesters.getOrPut(id) { FocusRequester() }
 
     val visibleRows = rows.visible
@@ -290,17 +292,27 @@ fun HomeScreen(
         val request = pendingFocus ?: return@LaunchedEffect
         if (!state.loaded) return@LaunchedEffect
         val found = locate(request.id)
-        // A tile we expect to appear (e.g. a folder just made) isn't on screen yet: wait for it.
-        if (found == null && request.expectFavorite != null && !request.landed) return@LaunchedEffect
-        if (found != null) {
-            val stale = (request.expectFavorite != null && request.expectFavorite != (found.row == FAVORITES)) ||
-                (request.expectIndex != null && request.expectIndex != found.index)
-            if (stale) return@LaunchedEffect // state hasn't caught up with the edit yet
+        val waiting =
+            // A tile we expect to appear (e.g. a folder just made) isn't on screen yet…
+            (found == null && request.expectFavorite != null && !request.landed) ||
+                // …or it is, but the edit hasn't reached the screen yet.
+                (found != null && ((request.expectFavorite != null && request.expectFavorite != (found.row == FAVORITES)) ||
+                    (request.expectIndex != null && request.expectIndex != found.index)))
+        if (waiting) {
+            // Any state change restarts this effect. If none comes (the edit did nothing),
+            // stop expecting and just put focus back on the tile, or the nearest one.
+            delay(3_000)
+            pendingFocus = FocusTarget(request.id)
+            return@LaunchedEffect
         }
         val target = request.id.takeIf { found != null }
             ?: state.dock.firstOrNull()?.takeIf { showFavorites }?.id
             ?: sections.firstOrNull()?.apps?.firstOrNull()?.id
-            ?: return@LaunchedEffect
+            ?: run {
+                // No tiles at all (every row turned off): settings is the one place left to go.
+                if (settingsFocus.requestFocusSafely()) pendingFocus = null
+                return@LaunchedEffect
+            }
         val place = found ?: locate(target) ?: return@LaunchedEffect
         when {
             place.row == FAVORITES -> {
@@ -437,6 +449,7 @@ fun HomeScreen(
                         statusBar = {
                             StatusBar(
                                 onSettings = actions.onOpenSettings,
+                                settingsFocus = settingsFocus,
                                 weather = weather,
                                 onWeather = actions.onWeather,
                                 profile = profile,
@@ -544,20 +557,27 @@ fun HomeScreen(
             else -> sections[place.sectionIndex].apps
         }
         val index = place?.index ?: -1
+        val dockIds = state.dock.map { it.id }.toSet()
+        // Pinned even when the Favorites row is turned off (pinned apps then sit among Apps).
+        val isPinned = app.id in dockIds
+        // Favorites and the rest are ordered separately, so a move can't cross between them
+        // (they meet inside Apps when the Favorites row is hidden).
+        fun canSwapWith(i: Int) = i in row.indices && (row[i].id in dockIds) == isPinned
         fun close(focus: FocusTarget? = FocusTarget(app.id)) {
             menuApp = null
             if (focus != null) pendingFocus = focus
         }
         val list = buildList {
-            add(MenuAction(if (isFavorite) "Remove from Favorites" else "Add to Favorites", Icons.Filled.Star) {
+            add(MenuAction(if (isPinned) "Remove from Favorites" else "Add to Favorites", Icons.Filled.Star) {
                 actions.onTogglePin(app.id)
-                close(FocusTarget(app.id, expectFavorite = !isFavorite))
+                // With the Favorites row hidden the tile doesn't change rows, so don't wait for it to.
+                close(FocusTarget(app.id, expectFavorite = if (showFavorites) !isPinned else null))
             })
-            add(MenuAction("Move Left", Icons.AutoMirrored.Filled.KeyboardArrowLeft, enabled = index > 0) {
+            add(MenuAction("Move Left", Icons.AutoMirrored.Filled.KeyboardArrowLeft, enabled = canSwapWith(index - 1)) {
                 actions.onMove(app.id, row[index - 1].id)
                 close(FocusTarget(app.id, expectFavorite = isFavorite, expectIndex = index - 1))
             })
-            add(MenuAction("Move Right", Icons.AutoMirrored.Filled.KeyboardArrowRight, enabled = index in 0 until row.lastIndex) {
+            add(MenuAction("Move Right", Icons.AutoMirrored.Filled.KeyboardArrowRight, enabled = canSwapWith(index + 1)) {
                 actions.onMove(app.id, row[index + 1].id)
                 close(FocusTarget(app.id, expectFavorite = isFavorite, expectIndex = index + 1))
             })
