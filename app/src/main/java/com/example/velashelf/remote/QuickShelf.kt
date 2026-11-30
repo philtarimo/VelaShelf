@@ -69,16 +69,26 @@ fun QuickShelf(onLaunch: (String) -> Unit, onHome: () -> Unit, onDismiss: () -> 
     val context = LocalContext.current
     val repo = remember { AppRepository(context) }
     val apps by produceState<List<LauncherApp>>(emptyList()) {
-        val layout = SettingsStore(context).layout.first()
+        val store = SettingsStore(context)
+        val layout = store.layout.first()
+        val kids = store.profiles.first().active.kids
         val installed = repo.loadInstalledApps().associateBy { it.id } + (LIVE_TV_ID to LauncherApp.LiveTv)
+        // A kids viewer only sees their allowed apps; anyone else sees all but what they hid.
+        val allowed = layout.allowed ?: setOf(LIVE_TV_ID)
+        fun visible(id: String) = if (kids) id in allowed else id !in layout.hidden
         // Favorites in order; a pinned folder contributes the apps inside it.
         val folders = layout.folders.associateBy { FOLDER_PREFIX + it.id }
         value = layout.pinned
             .flatMap { id -> folders[id]?.apps ?: listOf(id) }
-            .filter { it !in layout.hidden }
+            .filter(::visible)
             .distinct()
             .mapNotNull { installed[it] }
-            .ifEmpty { installed.values.filter { it.isInstalledApp }.take(8) }
+            .ifEmpty {
+                installed.values
+                    .filter { (it.isInstalledApp || (kids && it.isLiveTv)) && visible(it.id) }
+                    .sortedBy { !it.isLiveTv }
+                    .take(8)
+            }
     }
     val first = remember { FocusRequester() }
     LaunchedEffect(apps.isNotEmpty()) { first.requestFocusSafely() }

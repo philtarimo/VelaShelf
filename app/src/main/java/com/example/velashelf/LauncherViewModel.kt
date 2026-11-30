@@ -827,6 +827,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         runCatching {
             val json = context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: error("Can't read the file")
             store.importJson(json)
+            // A backup from before the allowed-apps list gives its kids viewers one now.
+            store.profiles.first().profiles.filter { it.kids }.forEach { startAllowList(it.id) }
             null
         }.getOrElse { it.message ?: "That file couldn't be restored." }
     }
