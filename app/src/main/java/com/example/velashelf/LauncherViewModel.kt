@@ -34,6 +34,7 @@ import com.example.velashelf.data.LayoutPrefs
 import com.example.velashelf.data.MAX_PROFILES
 import com.example.velashelf.data.MediaItem
 import com.example.velashelf.data.OnlineWallpapers
+import com.example.velashelf.data.PinHash
 import com.example.velashelf.data.Profile
 import com.example.velashelf.data.ProfilesState
 import com.example.velashelf.data.Reminder
@@ -179,7 +180,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     // ---- Up Next, Picks, Inputs ----
 
     private val _tvContent = MutableStateFlow(TvContentState())
-    val tvContent: StateFlow<TvContentState> = _tvContent
+
+    /** Up Next / Picks / Inputs; a kids viewer only sees shows from apps on their Home. */
+    val tvContent: StateFlow<TvContentState> = combine(_tvContent, profiles, homeState) { content, viewers, home ->
+        if (!viewers.active.kids) return@combine content
+        val allowed = home.all.filter { it.id !in home.hidden }.map { it.packageName }.toSet()
+        content.copy(
+            upNext = content.upNext.filter { it.packageName in allowed },
+            picks = content.picks.filter { it.packageName in allowed },
+        )
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, TvContentState())
     private var tvContentLoadedAt = 0L
 
     fun refreshTvContent(force: Boolean = false) = viewModelScope.launch {
@@ -196,7 +206,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             val block = checkLaunch(owner)
             if (block != LaunchBlock.NONE) return block
         } else if (profiles.value.active.kids) {
-            return LaunchBlock.NEEDS_PIN
+            // Not an app on this kids viewer's Home (or not one VelaShelf can launch).
+            return LaunchBlock.NOT_ON_HOME
         }
         val intent = tvContentRepo.intentFor(item) ?: return LaunchBlock.NONE
         if (appRepo.startSafely(intent)) noteLaunch()
@@ -248,12 +259,34 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     /** Apps unlocked with the PIN since the viewer last changed. */
     private val unlocked = mutableSetOf<String>()
-    private var kidsLaunchAt: Long? = null
+
+    /**
+     * When a kids viewer's current stretch of app time began. Kept on disk, so it survives the
+     * TV killing the launcher while the app is in front.
+     */
+    private val session = application.getSharedPreferences("family_session", Context.MODE_PRIVATE)
+    private var kidsLaunchAt: Long?
+        get() = session.getLong(KEY_SESSION_START, 0L).takeIf { it > 0L }
+        set(value) = session.edit { putLong(KEY_SESSION_START, value ?: 0L) }
 
     fun checkLaunch(app: LauncherApp): LaunchBlock =
-        FamilyRules.check(app, family.value, profiles.value.active.kids, unlocked)
+        FamilyRules.check(app, family.value, profiles.value.active.kids, homeState.value.hidden, unlocked)
 
-    fun verifyPin(pin: String): Boolean = family.value.parentPin == pin
+    /** Lets [id] open for the rest of this viewer's session (after the parent PIN). */
+    fun unlock(id: String) {
+        unlocked += id
+    }
+
+    fun verifyPin(pin: String): Boolean {
+        val stored = family.value.parentPin ?: return false
+        val ok = PinHash.matches(pin, stored)
+        // Upgrade a PIN saved in plain digits by an earlier version.
+        if (ok && !PinHash.isHashed(stored)) setParentPin(pin)
+        return ok
+    }
+
+    /** Saves [pin] (hashed), or removes the PIN when null. */
+    fun setParentPin(pin: String?) = updateFamily { it.copy(parentPin = pin?.let(PinHash::hash)) }
 
     fun updateFamily(transform: (FamilyPrefs) -> FamilyPrefs) = viewModelScope.launch { store.updateFamily(transform) }
 
@@ -269,7 +302,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private fun recordKidsUsage() {
         val started = kidsLaunchAt ?: return
         kidsLaunchAt = null
-        val spent = (System.currentTimeMillis() - started).coerceIn(0, 12 * 3_600_000L)
+        addKidsTime(System.currentTimeMillis() - started)
+    }
+
+    /** Adds watching time inside VelaShelf itself (Live TV) to a kids viewer's day. */
+    fun recordWatchTime(ms: Long) {
+        if (profiles.value.active.kids) addKidsTime(ms)
+    }
+
+    private fun addKidsTime(ms: Long) {
+        val spent = ms.coerceIn(0, 12 * 3_600_000L)
         updateFamily { f ->
             val today = FamilyRules.today()
             val base = if (f.usageDay == today) f.usageMs else 0L
@@ -390,16 +432,28 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         homeVisible.value = false
     }
 
-    /** Opens the start-up app once per boot. */
+    /**
+     * Opens the start-up app once per boot. The boot is recorded even when no app is set, so
+     * choosing one later doesn't make it open the next time the launcher restarts mid-session.
+     */
     fun handleBoot() = viewModelScope.launch {
-        val app = startup.first().app ?: return@launch
         val boot = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
         if (boot < 0 || !store.markBootHandled(boot)) return@launch
+        val app = startup.first().app ?: return@launch
         openStartupApp(app)
+    }
+
+    /** The screen went off: a kids viewer's app time stops counting. */
+    fun handleScreenOff() {
+        if (!homeVisible.value) recordKidsUsage()
     }
 
     /** Opens the start-up app when the TV wakes from standby, if asked to. */
     fun handleWake() = viewModelScope.launch {
+        // An app was still in front when the screen went off: its time counts again from now.
+        if (!homeVisible.value && profiles.value.active.kids && kidsLaunchAt == null) {
+            kidsLaunchAt = System.currentTimeMillis()
+        }
         val prefs = startup.first()
         if (prefs.onWake && prefs.app != null) openStartupApp(prefs.app)
     }
@@ -567,12 +621,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun setWallpaperVideo(uri: Uri) = viewModelScope.launch {
-        // Keep read access to the document across restarts.
-        runCatching {
+    /** Returns false when the video couldn't be kept (unreadable, or too big to copy). */
+    suspend fun setWallpaperVideo(uri: Uri): Boolean {
+        // Keep read access to the document across restarts; when the picker only gives one-off
+        // access, keep a private copy instead, or the wallpaper would vanish after a restart.
+        val kept = runCatching {
             context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        store.updateAppearance { it.copy(wallpaper = com.example.velashelf.data.Wallpaper.VIDEO, videoUri = uri.toString()) }
+            uri.toString()
+        }.getOrNull() ?: wallpapers.importVideo(uri) ?: return false
+        store.updateAppearance { it.copy(wallpaper = com.example.velashelf.data.Wallpaper.VIDEO, videoUri = kept) }
+        return true
     }
 
     /** Fetches a new online picture right away. */
@@ -784,5 +842,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         private const val KEY_ONLINE_AT = "at"
         private const val KEY_ONLINE_SOURCE = "source"
         private const val KEY_ONLINE_CAPTION = "caption"
+        private const val KEY_SESSION_START = "kids_session_start"
     }
 }

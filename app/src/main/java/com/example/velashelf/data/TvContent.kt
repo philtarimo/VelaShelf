@@ -50,7 +50,10 @@ class TvContentRepository(private val context: Context, private val shell: Devic
     suspend fun load(): TvContentState = withContext(Dispatchers.IO) {
         val inputs = inputs()
         if (!shell.approved) return@withContext TvContentState(inputs = inputs, needsShell = true)
-        TvContentState(upNext = upNext(), picks = picks(), inputs = inputs)
+        val upNext = upNext()
+        val picks = picks()
+        // The connection may have failed (and been forgotten) while loading.
+        TvContentState(upNext = upNext, picks = picks, inputs = inputs, needsShell = !shell.approved)
     }
 
     private suspend fun upNext(): List<MediaItem> {

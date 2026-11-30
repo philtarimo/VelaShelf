@@ -48,10 +48,20 @@ class DeviceShell(private val context: Context) {
         }
     }
 
-    /** Runs [command] only if already [approved]; null otherwise or on failure. Never prompts. */
+    /**
+     * Runs [command] only if already [approved]; null otherwise or on failure. If the connection
+     * fails (debugging switched off, or the TV forgot its "Always allow"), approval is dropped so
+     * background refreshes stop reconnecting and the user is offered Connect again, rather than
+     * the TV's prompt popping up by itself every few minutes.
+     */
     suspend fun runIfApproved(command: String): ShellResult? {
         if (!approved) return null
-        return runCatching { run(command, promptTimeoutMs = 8_000) }.getOrNull()
+        return try {
+            run(command, promptTimeoutMs = 8_000)
+        } catch (e: ShellUnavailable) {
+            flags.edit { putBoolean(KEY_APPROVED, false) }
+            null
+        }
     }
 
     private fun connect(promptTimeoutMs: Int): Dadb {

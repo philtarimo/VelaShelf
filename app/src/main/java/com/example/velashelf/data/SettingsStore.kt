@@ -193,8 +193,9 @@ class SettingsStore(context: Context) {
 
     // ---- Look ----
 
-    val appearance: Flow<AppearancePrefs> = data.map { p ->
-        AppearancePrefs(
+    val appearance: Flow<AppearancePrefs> = data.map { p -> appearanceOf(p) }.distinctUntilChanged()
+
+    private fun appearanceOf(p: Preferences) = AppearancePrefs(
             appsLayout = p.str(Keys.APPS_LAYOUT).toEnum(AppsLayout.GRID),
             wallpaper = p.str(Keys.WALLPAPER).toEnum(Wallpaper.MIDNIGHT),
             photoStamp = p.long(Keys.PHOTO_STAMP) ?: 0L,
@@ -211,12 +212,14 @@ class SettingsStore(context: Context) {
             blur = p.int(Keys.BLUR) ?: 0,
             dim = p.int(Keys.DIM) ?: 45,
         )
-    }.distinctUntilChanged()
 
+    /**
+     * Reads, changes and writes the look in one transaction, so two quick changes can't overwrite
+     * each other and a viewer switch in between can't land one viewer's look on another.
+     */
     suspend fun updateAppearance(transform: (AppearancePrefs) -> AppearancePrefs) {
-        val old = appearance.first()
-        val new = transform(old)
         editViewer {
+            val new = transform(appearanceOf(this))
             putStr(Keys.APPS_LAYOUT, new.appsLayout.name)
             putStr(Keys.WALLPAPER, new.wallpaper.name)
             putLong(Keys.PHOTO_STAMP, new.photoStamp)
@@ -322,8 +325,9 @@ class SettingsStore(context: Context) {
 
     // ---- Glances ----
 
-    val glances: Flow<GlancePrefs> = data.map { p ->
-        GlancePrefs(
+    val glances: Flow<GlancePrefs> = data.map { p -> glancesOf(p) }.distinctUntilChanged()
+
+    private fun glancesOf(p: Preferences) = GlancePrefs(
             nowPlaying = p[Keys.GLANCE_NOW_PLAYING] ?: false,
             connection = p[Keys.GLANCE_CONNECTION] ?: false,
             scores = p[Keys.GLANCE_SCORES] ?: false,
@@ -338,11 +342,11 @@ class SettingsStore(context: Context) {
                 Reminder(id, parts.getOrNull(2).orEmpty(), at)
             }.sortedBy { it.at },
         )
-    }.distinctUntilChanged()
 
+    /** Reads, changes and writes in one transaction so concurrent edits can't undo each other. */
     suspend fun updateGlances(transform: (GlancePrefs) -> GlancePrefs) {
-        val new = transform(glances.first())
         store.edit { p ->
+            val new = transform(glancesOf(p))
             p[Keys.GLANCE_NOW_PLAYING] = new.nowPlaying
             p[Keys.GLANCE_CONNECTION] = new.connection
             p[Keys.GLANCE_SCORES] = new.scores
@@ -495,11 +499,15 @@ class SettingsStore(context: Context) {
 
     // ---- Save & Restore ----
 
-    /** Every saved setting as JSON: {"key": {"t": type, "v": value}}. */
+    /**
+     * Every saved setting as JSON: {"key": {"t": type, "v": value}}. The parent PIN is left out:
+     * a four-digit PIN can't be protected in a file that may end up on a USB stick.
+     */
     suspend fun exportJson(): String {
         val root = JSONObject()
         val prefs = JSONObject()
         for ((key, value) in data.first().asMap()) {
+            if (key.name == Keys.PARENT_PIN.name) continue
             val entry = JSONObject()
             when (value) {
                 is String -> entry.put("t", "s").put("v", value)
@@ -517,14 +525,20 @@ class SettingsStore(context: Context) {
         return root.toString(2)
     }
 
-    /** Replaces every setting with those in [json]. Throws if it isn't a VelaShelf backup. */
+    /**
+     * Replaces every setting with those in [json], except this TV's parent PIN, which backups
+     * never carry. Throws if it isn't a VelaShelf backup.
+     */
     suspend fun importJson(json: String) {
         val root = JSONObject(json)
         require(root.optString("app") == "VelaShelf") { "Not a VelaShelf backup" }
         val prefs = root.getJSONObject("prefs")
         store.edit { p ->
+            val pin = p[Keys.PARENT_PIN]
             p.clear()
+            if (pin != null) p[Keys.PARENT_PIN] = pin
             for (name in prefs.keys()) {
+                if (name == Keys.PARENT_PIN.name) continue // older backups carried it
                 val entry = prefs.getJSONObject(name)
                 when (entry.optString("t")) {
                     "s" -> p[stringPreferencesKey(name)] = entry.getString("v")

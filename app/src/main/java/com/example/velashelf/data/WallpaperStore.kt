@@ -21,6 +21,39 @@ class WallpaperStore(private val context: Context) {
 
     private val photoFile = File(context.filesDir, "wallpaper.jpg")
     private val onlineFile = File(context.filesDir, "wallpaper_online.jpg")
+    private val videoFile = File(context.filesDir, "wallpaper_video")
+
+    /**
+     * Copies a picked video into app storage and returns a file:// URI for it, or null if it
+     * can't be read or is larger than [MAX_VIDEO_BYTES]. Used when the TV only hands out one-off
+     * access to the file, which would be gone after the next restart.
+     */
+    suspend fun importVideo(uri: Uri): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val tmp = File(context.filesDir, "wallpaper_video.tmp")
+            var copied = 0L
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                tmp.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        copied += n
+                        if (copied > MAX_VIDEO_BYTES) error("Video too large")
+                        output.write(buffer, 0, n)
+                    }
+                }
+            } ?: return@runCatching null
+            if (videoFile.exists()) videoFile.delete()
+            if (!tmp.renameTo(videoFile)) return@runCatching null
+            // A new query string makes the URI change, so the wallpaper player reloads it.
+            Uri.fromFile(videoFile).buildUpon().appendQueryParameter("v", System.currentTimeMillis().toString()).build().toString()
+        }.getOrElse {
+            Log.w(TAG, "video import failed", it)
+            File(context.filesDir, "wallpaper_video.tmp").delete()
+            null
+        }
+    }
 
     /** Copies [uri] into app storage (at most 1920px wide). Returns false if it can't be read. */
     suspend fun import(uri: Uri): Boolean = withContext(Dispatchers.IO) {
@@ -112,5 +145,6 @@ class WallpaperStore(private val context: Context) {
     private companion object {
         const val TAG = "WallpaperStore"
         const val MAX_WIDTH = 1920
+        const val MAX_VIDEO_BYTES = 400L * 1024 * 1024
     }
 }

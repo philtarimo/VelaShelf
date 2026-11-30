@@ -66,6 +66,7 @@ import com.example.velashelf.ui.components.GlassDialog
 import com.example.velashelf.ui.components.LocalArtEpoch
 import com.example.velashelf.ui.components.LocalLook
 import com.example.velashelf.ui.components.LocalWallpaper
+import com.example.velashelf.ui.components.NoticeDialog
 import com.example.velashelf.ui.components.PinDialog
 import com.example.velashelf.ui.components.VideoWallpaper
 import com.example.velashelf.ui.components.WallpaperPaint
@@ -131,7 +132,10 @@ class MainActivity : ComponentActivity() {
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == Intent.ACTION_SCREEN_ON) viewModel.handleWake()
+            when (intent.action) {
+                Intent.ACTION_SCREEN_ON -> viewModel.handleWake()
+                Intent.ACTION_SCREEN_OFF -> viewModel.handleScreenOff()
+            }
         }
     }
 
@@ -150,7 +154,15 @@ class MainActivity : ComponentActivity() {
             },
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
-        ContextCompat.registerReceiver(this, screenReceiver, IntentFilter(Intent.ACTION_SCREEN_ON), ContextCompat.RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(
+            this,
+            screenReceiver,
+            IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_SCREEN_OFF)
+            },
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
         viewModel.handleBoot()
         readRequest(intent)
 
@@ -227,6 +239,23 @@ class MainActivity : ComponentActivity() {
 
         fun openMedia(item: MediaItem) = explain(vm.openMedia(item), item.title) { vm.openMediaNow(item) }
 
+        /** Live TV follows the same rules as apps: PIN lock, kids bedtime and daily limit. */
+        fun openLiveTv(replaceStack: Boolean = false) {
+            val go = {
+                vm.markLiveTvOpened()
+                if (replaceStack) backStack.removeAll { it != Screen.Home }
+                backStack.removeAll { it == Screen.LiveTv }
+                push(Screen.LiveTv)
+            }
+            when (val block = vm.checkLaunch(LauncherApp.LiveTv)) {
+                LaunchBlock.NONE -> go()
+                else -> explain(block, "Live TV") {
+                    vm.unlock(LauncherApp.LiveTv.id)
+                    go()
+                }
+            }
+        }
+
         fun switchProfile(profile: Profile) {
             if (profile.id == profiles.activeId) return
             // Leaving a kids viewer needs the parent PIN.
@@ -239,12 +268,12 @@ class MainActivity : ComponentActivity() {
         val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
             if (uri != null) vm.setWallpaperPhoto(uri)
         }
-        val pickVideoDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) vm.setWallpaperVideo(uri)
+        var videoProblem by remember { mutableStateOf(false) }
+        fun useVideo(uri: android.net.Uri?) {
+            if (uri != null) scope.launch { videoProblem = !vm.setWallpaperVideo(uri) }
         }
-        val pickVideo = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-            if (uri != null) vm.setWallpaperVideo(uri)
-        }
+        val pickVideoDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { useVideo(it) }
+        val pickVideo = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { useVideo(it) }
         val pickArt = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
             val id = artFor
             artFor = null
@@ -284,17 +313,14 @@ class MainActivity : ComponentActivity() {
             pendingRequest = null
             when (kind) {
                 EXTRA_OPEN -> when (value) {
-                    OPEN_LIVE_TV -> {
-                        backStack.removeAll { it != Screen.Home }
-                        push(Screen.LiveTv)
-                    }
+                    OPEN_LIVE_TV -> openLiveTv(replaceStack = true)
                     OPEN_SETTINGS -> {
                         backStack.removeAll { it != Screen.Home }
                         openSettings()
                     }
                 }
                 EXTRA_LAUNCH -> home.all.firstOrNull { it.id == value }?.let { app ->
-                    if (app.isLiveTv) push(Screen.LiveTv) else launch(app)
+                    if (app.isLiveTv) openLiveTv() else launch(app)
                 }
             }
         }
@@ -305,7 +331,12 @@ class MainActivity : ComponentActivity() {
         val watching = screen == Screen.LiveTv
         DisposableEffect(watching) {
             if (watching) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+            // Live TV time counts towards a kids viewer's daily limit like any app.
+            val started = System.currentTimeMillis()
+            onDispose {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                if (watching) vm.recordWatchTime(System.currentTimeMillis() - started)
+            }
         }
 
         // Idle fade on Home.
@@ -378,10 +409,7 @@ class MainActivity : ComponentActivity() {
                                 onFocusedIdChange = { lastFocusedId = it },
                                 actions = HomeActions(
                                     onLaunch = { launch(it) },
-                                    onOpenLiveTv = {
-                                        vm.markLiveTvOpened()
-                                        push(Screen.LiveTv)
-                                    },
+                                    onOpenLiveTv = { openLiveTv() },
                                     onOpenSettings = { openSettings() },
                                     onManageApps = { openSettings(Screen.ManageApps) },
                                     onTogglePin = { vm.togglePin(it) },
@@ -473,10 +501,7 @@ class MainActivity : ComponentActivity() {
                                 onAddPlaylist = { vm.addPlaylist(it) },
                                 onRemovePlaylist = { vm.removePlaylist(it) },
                                 onStereoAudio = { vm.setStereoAudio(it) },
-                                onWatch = {
-                                    backStack.removeAll { it == Screen.LiveTv }
-                                    push(Screen.LiveTv)
-                                },
+                                onWatch = { openLiveTv() },
                             )
 
                             Screen.Weather -> WeatherScreen(
@@ -576,12 +601,14 @@ class MainActivity : ComponentActivity() {
                 val message = when (blocked.block) {
                     LaunchBlock.BEDTIME -> "It's bedtime, so apps won't open until morning."
                     LaunchBlock.TIME_UP -> "Today's screen time is used up. It resets tomorrow."
+                    LaunchBlock.NOT_ON_HOME -> "${blocked.title} isn't on ${profiles.active.name}'s Home. A parent can add it in Add / Manage Apps."
                     else -> "A parent PIN protects app locks and kids viewers. Set one in Viewers & Family."
                 }
                 GlassDialog(
                     title = when (blocked.block) {
                         LaunchBlock.BEDTIME -> "Bedtime"
                         LaunchBlock.TIME_UP -> "Time's Up"
+                        LaunchBlock.NOT_ON_HOME -> "Not Available"
                         else -> blocked.title
                     },
                     onDismiss = { gate = null },
@@ -602,6 +629,13 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+            }
+
+            if (videoProblem) {
+                NoticeDialog(
+                    "Video Not Kept",
+                    "That video couldn't be read, or it's larger than 400 MB. Try a shorter clip.",
+                ) { videoProblem = false }
             }
         }
     }

@@ -217,7 +217,7 @@ fun ViewersScreen(vm: LauncherViewModel) {
         }
         is PinStep.Confirm -> PinDialog("Enter It Again", null, { pinStep = null }) { pin ->
             if (pin == step.pin) {
-                vm.updateFamily { it.copy(parentPin = pin) }
+                vm.setParentPin(pin)
                 pinStep = null
                 notice = "PIN saved."
                 true
