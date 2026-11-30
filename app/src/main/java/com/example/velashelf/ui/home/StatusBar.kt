@@ -251,11 +251,14 @@ internal fun rememberClock(): ClockText {
     val context = LocalContext.current
     val now by produceState(System.currentTimeMillis()) {
         while (true) {
-            value = System.currentTimeMillis()
-            delay((1000 - value % 1000).milliseconds)
+            // Kept to the minute, so Home only redraws when the time shown changes (it has no
+            // seconds). Checked every few seconds so a clock correction after boot shows quickly.
+            val t = System.currentTimeMillis()
+            value = t - t % 60_000
+            delay((60_000 - t % 60_000).coerceAtMost(5_000).milliseconds)
         }
     }
-    // Re-read on every tick (cheap) so changing the system 12/24-hour setting applies right away.
+    // Re-read on every tick (cheap) so a change to the system 12/24-hour setting shows within a minute.
     val is24h = DateFormat.is24HourFormat(context)
     val timeFormat = remember(is24h) { SimpleDateFormat(if (is24h) "H:mm" else "h:mm", Locale.getDefault()) }
     val dateFormat = remember { SimpleDateFormat("EEEE, MMMM d", Locale.getDefault()) }

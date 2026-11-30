@@ -29,6 +29,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.velashelf.data.Wallpaper
+import com.example.velashelf.player.VlcEngine
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -85,7 +86,9 @@ fun VideoWallpaper(uri: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val state by lifecycle.currentStateFlow.collectAsStateWithLifecycle()
-    val active = state.isAtLeast(Lifecycle.State.RESUMED)
+    // Paused while a Live TV picture plays (e.g. the Home preview): a TV stick can't decode two
+    // videos at once without slowing everything down, and the preview covers it anyway.
+    val active = state.isAtLeast(Lifecycle.State.RESUMED) && VlcEngine.playing == 0
     val player = remember(uri) { VideoLoop(context, uri.toUri()) }
     DisposableEffect(player) { onDispose { player.release() } }
     LaunchedEffect(player, active) { player.setActive(active) }

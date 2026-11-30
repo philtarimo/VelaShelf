@@ -2,11 +2,7 @@ package com.example.velashelf.ui.home
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -92,17 +88,15 @@ internal fun tileBorder() = ClickableSurfaceDefaults.border(
 )
 
 /**
- * 0..1, breathing slowly while [focused] so the focused box's glow pulses; 0 otherwise. The
- * animation only exists for the one focused tile, so idle tiles cost nothing.
+ * 0..1: the focused box's glow swells once as focus lands, then holds still. It deliberately
+ * doesn't keep breathing: a glow that changes every frame rebuilds the tile and redraws its
+ * blurred glow 60 times a second for as long as Home is open, which TV sticks can't spare.
  */
 @Composable
 internal fun focusPulse(focused: Boolean): Float {
-    if (!focused) return 0f
-    val transition = rememberInfiniteTransition(label = "focusPulse")
-    val pulse by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+    val pulse by animateFloatAsState(
+        targetValue = if (focused) 1f else 0f,
+        animationSpec = tween(if (focused) 600 else 0, easing = FastOutSlowInEasing),
         label = "focusPulse",
     )
     return pulse
