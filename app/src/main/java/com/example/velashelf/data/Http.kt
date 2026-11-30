@@ -7,10 +7,24 @@ import java.net.URL
 object Http {
     private const val USER_AGENT = "VelaShelf/1.3 (Android TV launcher)"
 
-    fun getString(url: String, timeoutMs: Int = 8000): String =
-        getBytes(url, timeoutMs).toString(Charsets.UTF_8)
+    fun getString(url: String, timeoutMs: Int = 8000, maxBytes: Int = 25 * 1024 * 1024): String =
+        getBytes(url, timeoutMs, maxBytes).toString(Charsets.UTF_8)
 
-    fun getBytes(url: String, timeoutMs: Int = 15000, maxBytes: Int = 25 * 1024 * 1024): ByteArray {
+    fun getBytes(url: String, timeoutMs: Int = 15000, maxBytes: Int = 25 * 1024 * 1024): ByteArray =
+        stream(url, timeoutMs) { input ->
+            val out = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(16 * 1024)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                out.write(buffer, 0, n)
+                if (out.size() > maxBytes) error("Response too large")
+            }
+            out.toByteArray()
+        }
+
+    /** Opens [url] and hands its body to [read] as a stream, for files too big to hold in memory. */
+    fun <T> stream(url: String, timeoutMs: Int = 15000, read: (java.io.InputStream) -> T): T {
         var target = url
         // Follow redirects by hand so http → https hops (which HttpURLConnection refuses) work too.
         repeat(5) {
@@ -26,17 +40,7 @@ object Http {
                     return@repeat
                 }
                 if (code !in 200..299) error("HTTP $code from $target")
-                return conn.inputStream.use { input ->
-                    val out = java.io.ByteArrayOutputStream()
-                    val buffer = ByteArray(16 * 1024)
-                    while (true) {
-                        val n = input.read(buffer)
-                        if (n < 0) break
-                        out.write(buffer, 0, n)
-                        if (out.size() > maxBytes) error("Response too large")
-                    }
-                    out.toByteArray()
-                }
+                return conn.inputStream.use(read)
             } finally {
                 conn.disconnect()
             }

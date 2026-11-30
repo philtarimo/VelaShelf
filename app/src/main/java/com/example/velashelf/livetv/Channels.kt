@@ -1,10 +1,9 @@
 package com.example.velashelf.livetv
 
+import com.example.velashelf.data.Http
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
-import java.net.HttpURLConnection
-import java.net.URL
 
 enum class ChannelSource(val label: String) { OTA("Antenna"), CUSTOM("Custom Stream"), PLAYLIST("Playlist") }
 
@@ -104,17 +103,11 @@ object ChannelSources {
         return Playlist(channels, guideUrl)
     }
 
-    internal fun httpGet(url: String): String {
-        val conn = URL(url).openConnection() as HttpURLConnection
-        conn.connectTimeout = 4000
-        conn.readTimeout = 8000
-        conn.instanceFollowRedirects = true
-        try {
-            val code = conn.responseCode
-            if (code !in 200..299) error("HTTP $code from $url")
-            return conn.inputStream.bufferedReader().use { it.readText() }
-        } finally {
-            conn.disconnect()
-        }
-    }
+    /**
+     * Follows redirects (playlist links often bounce from http to https) and refuses anything
+     * over 16 MB, so an enormous playlist can't run a TV stick out of memory.
+     */
+    internal fun httpGet(url: String): String = Http.getString(url, timeoutMs = 8000, maxBytes = MAX_DOWNLOAD)
+
+    private const val MAX_DOWNLOAD = 16 * 1024 * 1024
 }

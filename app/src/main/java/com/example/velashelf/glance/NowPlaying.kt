@@ -98,7 +98,9 @@ class NowPlayingSource(private val context: Context) {
             artist = meta.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE),
             packageName = c.packageName,
             playing = c.playbackState?.state == PlaybackState.STATE_PLAYING,
-            art = art?.let { it.scale(96, 96 * it.height / it.width.coerceAtLeast(1)).asImageBitmap() },
+            // Kept within 1-288 px tall: a very wide banner would otherwise round to 0 (a crash)
+            // and a very tall one would waste memory.
+            art = art?.let { it.scale(96, (96 * it.height / it.width.coerceAtLeast(1)).coerceIn(1, 288)).asImageBitmap() },
         )
     }
 

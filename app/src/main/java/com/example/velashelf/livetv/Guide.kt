@@ -1,5 +1,6 @@
 package com.example.velashelf.livetv
 
+import com.example.velashelf.data.Http
 import android.util.Xml
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -8,8 +9,6 @@ import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
 import java.io.BufferedInputStream
 import java.io.InputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -75,16 +74,8 @@ object GuideSources {
      */
     suspend fun fetchXmltv(url: String, ids: Set<String>, names: Set<String>): XmltvGuide =
         withContext(Dispatchers.IO) {
-            val conn = URL(url).openConnection() as HttpURLConnection
-            conn.connectTimeout = 6000
-            conn.readTimeout = 20000
-            try {
-                val code = conn.responseCode
-                if (code !in 200..299) error("HTTP $code from $url")
-                conn.inputStream.use { parseXmltv(unzipIfNeeded(it), ids, names, System.currentTimeMillis()) }
-            } finally {
-                conn.disconnect()
-            }
+            // Streamed (guides can be hundreds of MB) and redirect-following, like playlists.
+            Http.stream(url, timeoutMs = 20000) { parseXmltv(unzipIfNeeded(it), ids, names, System.currentTimeMillis()) }
         }
 
     private fun unzipIfNeeded(raw: InputStream): InputStream {

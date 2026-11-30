@@ -187,10 +187,25 @@ class TvContentRepository(private val context: Context, private val shell: Devic
         else -> "Input"
     }
 
-    /** The intent that plays [item] in its app (falling back to just opening the app). */
+    /**
+     * The intent that plays [item] in its app (falling back to just opening the app). The link
+     * comes from another app, so it may only open the app that published it: never a different
+     * app (which would slip past a kids viewer's allowed apps) or VelaShelf's own screens.
+     */
     fun intentFor(item: MediaItem): Intent? {
-        item.intentUri?.let { uri ->
-            runCatching { return Intent.parseUri(uri, Intent.URI_INTENT_SCHEME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+        val owner = item.packageName
+        if (owner.isNotEmpty()) item.intentUri?.let { uri ->
+            runCatching { Intent.parseUri(uri, Intent.URI_INTENT_SCHEME) }.getOrNull()?.let { intent ->
+                val target = intent.component?.packageName
+                if (target == null || target == owner) {
+                    intent.selector = null
+                    intent.setPackage(owner)
+                    // Never pass on access to VelaShelf's own files.
+                    intent.flags = intent.flags and URI_GRANTS.inv()
+                    return intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                Log.w(TAG, "ignoring link from $owner that opens $target")
+            }
         }
         val pm = context.packageManager
         return (pm.getLeanbackLaunchIntentForPackage(item.packageName) ?: pm.getLaunchIntentForPackage(item.packageName))
@@ -203,6 +218,9 @@ class TvContentRepository(private val context: Context, private val shell: Devic
 
     private companion object {
         const val TAG = "TvContent"
+
+        const val URI_GRANTS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
 
         // TvContract.Channels.TYPE_PREVIEW (API 26); the table only has such rows on Android 8+ anyway.
         const val PREVIEW_CHANNEL = "TYPE_PREVIEW"
