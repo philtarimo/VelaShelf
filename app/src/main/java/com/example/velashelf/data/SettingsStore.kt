@@ -81,6 +81,7 @@ class SettingsStore(context: Context) {
         val WEATHER_LAT = doublePreferencesKey("weather_lat")
         val WEATHER_LON = doublePreferencesKey("weather_lon")
         val WEATHER_F = booleanPreferencesKey("weather_fahrenheit")
+        val WEATHER_OFFERED = booleanPreferencesKey("weather_offered")
 
         val PARENT_PIN = stringPreferencesKey("family_pin")
         val LOCKED_APPS = stringSetPreferencesKey("family_locked_apps")
@@ -521,8 +522,11 @@ class SettingsStore(context: Context) {
             lat = p[Keys.WEATHER_LAT] ?: 0.0,
             lon = p[Keys.WEATHER_LON] ?: 0.0,
             fahrenheit = p[Keys.WEATHER_F] ?: defaultFahrenheit(),
+            offered = p[Keys.WEATHER_OFFERED] ?: false,
         )
     }.distinctUntilChanged()
+
+    suspend fun markWeatherOffered() = store.edit { it[Keys.WEATHER_OFFERED] = true }
 
     suspend fun setWeatherPlace(place: WeatherPlace) = store.edit { p ->
         p[Keys.WEATHER_PLACE] = place.name

@@ -21,6 +21,11 @@ data class WeatherPrefs(
     val lat: Double = 0.0,
     val lon: Double = 0.0,
     val fahrenheit: Boolean = defaultFahrenheit(),
+    /**
+     * The one-time "Show the weather?" suggestion on Home was already made. Defaults to true so
+     * it can't flash up before the saved value has loaded.
+     */
+    val offered: Boolean = true,
 )
 
 /** Current conditions, already rounded in the user's unit. */

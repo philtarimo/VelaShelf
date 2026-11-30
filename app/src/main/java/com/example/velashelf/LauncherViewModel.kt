@@ -175,6 +175,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     suspend fun forecast(): Forecast? = WeatherSource.forecast(weatherPrefs.value)
 
+    /** The one-time weather suggestion was shown (whatever the answer), so it isn't shown again. */
+    fun markWeatherOffered() = viewModelScope.launch { store.markWeatherOffered() }
+
     fun setWeatherPlace(place: WeatherPlace) = viewModelScope.launch { store.setWeatherPlace(place) }
 
     fun clearWeatherPlace() = viewModelScope.launch { store.clearWeatherPlace() }
