@@ -41,9 +41,11 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.example.velashelf.Screen
+import com.example.velashelf.data.STREAMS_DISCLAIMER
 import com.example.velashelf.data.StockLauncherState
 import com.example.velashelf.ui.components.GlassCard
 import com.example.velashelf.ui.components.GlassRow
+import com.example.velashelf.ui.components.NoticeDialog
 import com.example.velashelf.ui.components.SectionHeader
 import com.example.velashelf.ui.components.requestFocusSafely
 import com.example.velashelf.ui.theme.TextPrimary
@@ -72,6 +74,7 @@ fun SettingsScreen(
     val first = remember { FocusRequester() }
     var confirmReset by remember { mutableStateOf(false) }
     var confirmDisable by remember { mutableStateOf(false) }
+    var showAbout by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { first.requestFocusSafely() }
 
     Row(
@@ -160,11 +163,25 @@ fun SettingsScreen(
                         },
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Entry("About VelaShelf", "Weather by Open-Meteo · Pictures from Wikimedia Commons and Reddit · Scores by ESPN", Icons.Filled.Info) {}
+                    Entry("About VelaShelf", "Your own streams, credits and data sources", Icons.Filled.Info) { showAbout = true }
                 }
             }
         }
     }
+
+    if (showAbout) AboutDialog { showAbout = false }
+}
+
+/** VelaShelf's position on streams, plus credits for the free services it uses. */
+@Composable
+private fun AboutDialog(onDismiss: () -> Unit) {
+    NoticeDialog(
+        "About VelaShelf",
+        STREAMS_DISCLAIMER + "\n\n" +
+            "Weather by Open-Meteo.com · Pictures from Wikimedia Commons and Reddit · Scores from ESPN. " +
+            "Outfit typeface under the SIL Open Font License.",
+        onDismiss,
+    )
 }
 
 @Composable

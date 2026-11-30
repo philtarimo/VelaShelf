@@ -36,16 +36,19 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.example.velashelf.data.CustomStream
+import com.example.velashelf.data.STREAMS_DISCLAIMER
 import com.example.velashelf.data.TvPrefs
 import com.example.velashelf.livetv.LiveTvState
 import com.example.velashelf.ui.components.GlassButton
 import com.example.velashelf.ui.components.GlassCard
+import com.example.velashelf.ui.components.GlassDialog
 import com.example.velashelf.ui.components.GlassRow
 import com.example.velashelf.ui.components.SectionHeader
 import com.example.velashelf.ui.components.TvTextField
 import com.example.velashelf.ui.components.requestFocusSafely
 import com.example.velashelf.ui.theme.TextPrimary
 import com.example.velashelf.ui.theme.TextSecondary
+import com.example.velashelf.ui.theme.TextTertiary
 
 private val IPV4 = Regex("""^((25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(25[0-5]|2[0-4]\d|1?\d?\d)$""")
 
@@ -62,11 +65,19 @@ fun LiveTvSettingsScreen(
     onRemovePlaylist: (String) -> Unit,
     onStereoAudio: (Boolean) -> Unit,
     onWatch: () -> Unit,
+    /** The user acknowledged [STREAMS_DISCLAIMER]; it isn't asked again. */
+    onAcceptNotice: () -> Unit,
 ) {
     var ip by rememberSaveable { mutableStateOf("") }
     var streamName by rememberSaveable { mutableStateOf("") }
     var streamUrl by rememberSaveable { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
+    // The add waiting for the user to acknowledge the streams notice (first time only).
+    var pendingAdd by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    fun afterNotice(add: () -> Unit) {
+        if (prefs.streamsNoticeAccepted) add() else pendingAdd = add
+    }
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { first.requestFocusSafely() }
 
@@ -213,6 +224,12 @@ fun LiveTvSettingsScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextSecondary,
                 )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    STREAMS_DISCLAIMER,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextTertiary,
+                )
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     TvTextField(
@@ -236,10 +253,14 @@ fun LiveTvSettingsScreen(
                         icon = Icons.Filled.Add,
                         enabled = urlValid,
                         onClick = {
-                            onAddStream(streamName, streamUrl)
-                            message = "Added stream ${streamName.ifBlank { streamUrl }}"
-                            streamName = ""
-                            streamUrl = ""
+                            val name = streamName
+                            val url = streamUrl
+                            afterNotice {
+                                onAddStream(name, url)
+                                message = "Added stream ${name.ifBlank { url }}"
+                                streamName = ""
+                                streamUrl = ""
+                            }
                         },
                     )
                     GlassButton(
@@ -247,10 +268,13 @@ fun LiveTvSettingsScreen(
                         icon = Icons.AutoMirrored.Filled.List,
                         enabled = urlValid && streamUrl.startsWith("http"),
                         onClick = {
-                            onAddPlaylist(streamUrl)
-                            message = "Importing playlist…"
-                            streamName = ""
-                            streamUrl = ""
+                            val url = streamUrl
+                            afterNotice {
+                                onAddPlaylist(url)
+                                message = "Importing playlist…"
+                                streamName = ""
+                                streamUrl = ""
+                            }
                         },
                     )
                 }
@@ -278,6 +302,34 @@ fun LiveTvSettingsScreen(
                 onClick = { onRemovePlaylist(url) },
                 modifier = Modifier.fillMaxWidth(),
             )
+        }
+    }
+
+    pendingAdd?.let { add ->
+        StreamsNoticeDialog(
+            onAccept = {
+                onAcceptNotice()
+                pendingAdd = null
+                add()
+            },
+            onDismiss = { pendingAdd = null },
+        )
+    }
+}
+
+/**
+ * Asked once, before the first stream or playlist is added: VelaShelf only plays what the user
+ * brings, and the user is responsible for having the right to watch it.
+ */
+@Composable
+private fun StreamsNoticeDialog(onAccept: () -> Unit, onDismiss: () -> Unit) {
+    val cancel = remember { FocusRequester() }
+    // Focus starts on Cancel so the notice can't be accepted by a stray press.
+    LaunchedEffect(Unit) { cancel.requestFocusSafely() }
+    GlassDialog("Your Own Streams", onDismiss, STREAMS_DISCLAIMER, width = 640) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            GlassButton("I Understand", onClick = onAccept)
+            GlassButton("Cancel", onClick = onDismiss, modifier = Modifier.focusRequester(cancel))
         }
     }
 }

@@ -116,8 +116,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     private val installed = MutableStateFlow<List<LauncherApp>?>(null)
 
-    val homeState: StateFlow<HomeState> = combine(installed, store.layout) { apps, layout ->
-        if (apps == null) HomeState() else buildHomeState(apps, layout)
+    val homeState: StateFlow<HomeState> = combine(installed, store.layout, store.profiles) { apps, layout, viewers ->
+        if (apps == null) HomeState() else buildHomeState(apps, layout, viewers.active.kids)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, HomeState())
 
     /** Bumped whenever artwork must be reloaded (icon pack or custom art changed). */
@@ -427,6 +427,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             store.initializeLayoutIfNeeded()
             reloadApps()
+            // Kids viewers made before the allowed-apps list existed get one now.
+            store.profiles.first().profiles.filter { it.kids }.forEach { startAllowList(it.id) }
         }
         // Reload whenever the city or unit changes, then every half hour (sooner after a failure).
         viewModelScope.launch {
@@ -542,7 +544,21 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun setHidden(id: String, hidden: Boolean) = viewModelScope.launch { store.setHidden(id, hidden) }
+    /** Shows or hides [id] on Home; for a kids viewer that means adding it to or removing it from their allowed apps. */
+    fun setHidden(id: String, hidden: Boolean) = viewModelScope.launch {
+        if (profiles.value.active.kids) store.setAllowed(id, !hidden) else store.setHidden(id, hidden)
+    }
+
+    /** Makes viewer [id] a kids viewer (starting their allowed-apps list) or a standard one. */
+    fun setKids(id: Int, kids: Boolean) = viewModelScope.launch {
+        if (kids) startAllowList(id)
+        store.updateProfiles { list -> list.map { if (it.id == id) it.copy(kids = kids) else it } }
+    }
+
+    private suspend fun startAllowList(profileId: Int) {
+        val apps = installed.first { it != null }.orEmpty()
+        store.startKidsAllowList(profileId, apps.map { it.id }.toSet())
+    }
 
     fun resetLayout() = viewModelScope.launch { store.resetLayout() }
 
@@ -823,6 +839,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun setStereoAudio(stereo: Boolean) = viewModelScope.launch { store.setStereoAudio(stereo) }
 
+    fun acceptStreamsNotice() = viewModelScope.launch { store.acceptStreamsNotice() }
+
     fun toggleFavoriteChannel(channel: Channel) = viewModelScope.launch { store.toggleFavoriteChannel(channel.url) }
 
     fun markLiveTvOpened() = viewModelScope.launch {
@@ -867,23 +885,33 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         nowPlayingSource.stop()
     }
 
-    private fun buildHomeState(apps: List<LauncherApp>, layout: LayoutPrefs): HomeState {
+    /**
+     * A kids viewer sees only their allowed apps, so everything else (including apps installed
+     * later) counts as hidden for them; other viewers see all but what they hid.
+     */
+    private fun buildHomeState(apps: List<LauncherApp>, layout: LayoutPrefs, kids: Boolean): HomeState {
         val all = listOf(LauncherApp.LiveTv) + apps
+        val hidden = if (kids) {
+            val allowed = layout.allowed ?: setOf(LauncherApp.LiveTv.id)
+            all.map { it.id }.filter { it !in allowed }.toSet()
+        } else {
+            layout.hidden
+        }
         val byId = all.associateBy { it.id }
         val inFolders = layout.folders.flatMap { it.apps }.toSet()
         val folderTiles = layout.folders.mapNotNull { folder ->
-            val members = folder.apps.mapNotNull { byId[it] }.filter { it.id !in layout.hidden }
+            val members = folder.apps.mapNotNull { byId[it] }.filter { it.id !in hidden }
             if (members.isEmpty()) null else LauncherApp.folder(folder, members)
         }
         val tiles = all.filter { it.id !in inFolders } + folderTiles
         val tileById = tiles.associateBy { it.id }
-        val dock = layout.pinned.distinct().mapNotNull { tileById[it] }.filter { it.id !in layout.hidden }
+        val dock = layout.pinned.distinct().mapNotNull { tileById[it] }.filter { it.id !in hidden }
         val dockIds = dock.map { it.id }.toSet()
         val orderIndex = layout.order.withIndex().associate { (i, id) -> id to i }
         val grid = tiles
-            .filter { it.id !in layout.hidden && it.id !in dockIds }
+            .filter { it.id !in hidden && it.id !in dockIds }
             .sortedWith(compareBy<LauncherApp>({ orderIndex[it.id] ?: Int.MAX_VALUE }, { it.label.lowercase() }))
-        return HomeState(loaded = true, dock = dock, grid = grid, all = all, hidden = layout.hidden, folders = layout.folders)
+        return HomeState(loaded = true, dock = dock, grid = grid, all = all, hidden = hidden, folders = layout.folders)
     }
 
     private fun List<String>.swapped(a: String, b: String): List<String>? {

@@ -41,6 +41,7 @@ class SettingsStore(context: Context) {
         const val PINNED = "layout_pinned"
         const val ORDER = "layout_order"
         const val HIDDEN = "layout_hidden"
+        const val ALLOWED = "layout_allowed"
         const val FOLDERS = "layout_folders"
         const val APPS_LAYOUT = "look_apps_layout"
         const val WALLPAPER = "look_wallpaper"
@@ -74,6 +75,7 @@ class SettingsStore(context: Context) {
         val TV_OPENED = booleanPreferencesKey("tv_opened")
         val FAV_CHANNELS = stringSetPreferencesKey("tv_favorite_channels")
         val STEREO_AUDIO = booleanPreferencesKey("tv_stereo_audio")
+        val STREAMS_NOTICE = booleanPreferencesKey("tv_streams_notice")
 
         val WEATHER_PLACE = stringPreferencesKey("weather_place")
         val WEATHER_LAT = doublePreferencesKey("weather_lat")
@@ -152,6 +154,7 @@ class SettingsStore(context: Context) {
             pinned = p.str(Keys.PINNED).toList(),
             order = p.str(Keys.ORDER).toList(),
             hidden = p.strSet(Keys.HIDDEN) ?: emptySet(),
+            allowed = p.strSet(Keys.ALLOWED),
             folders = p.str(Keys.FOLDERS).toList().mapNotNull { line ->
                 val parts = line.split('\t')
                 if (parts.size < 2) return@mapNotNull null
@@ -176,6 +179,24 @@ class SettingsStore(context: Context) {
         putStrSet(Keys.HIDDEN, if (hidden) current + id else current - id)
     }
 
+    /** Adds [id] to, or removes it from, the active kids viewer's allowed apps. */
+    suspend fun setAllowed(id: String, allowed: Boolean) = editViewer {
+        val current = strSet(Keys.ALLOWED) ?: setOf(LIVE_TV_ID)
+        putStrSet(Keys.ALLOWED, if (allowed) current + id else current - id)
+    }
+
+    /**
+     * Gives kids viewer [profileId] an allowed-apps list the first time they become kids. If a
+     * parent had already hidden apps for them, the apps still showing are kept; otherwise they
+     * start with Live TV only and a parent adds the rest in Add / Manage Apps.
+     */
+    suspend fun startKidsAllowList(profileId: Int, installedIds: Set<String>) = store.edit { p ->
+        val key = stringSetPreferencesKey(scoped(Keys.ALLOWED, profileId))
+        if (p[key] != null) return@edit
+        val hidden = p[stringSetPreferencesKey(scoped(Keys.HIDDEN, profileId))].orEmpty()
+        p[key] = if (hidden.isEmpty()) setOf(LIVE_TV_ID) else (installedIds + LIVE_TV_ID) - hidden
+    }
+
     suspend fun setFolders(folders: List<Folder>) = editViewer {
         putStr(
             Keys.FOLDERS,
@@ -186,6 +207,8 @@ class SettingsStore(context: Context) {
     suspend fun resetLayout() = editViewer {
         putStr(Keys.ORDER, null)
         remove(stringSetPreferencesKey(scoped(Keys.HIDDEN, pid())))
+        // A kids viewer goes back to Live TV only.
+        if (strSet(Keys.ALLOWED) != null) putStrSet(Keys.ALLOWED, setOf(LIVE_TV_ID))
         putStr(Keys.FOLDERS, null)
         putStr(Keys.PINNED, listOf(LIVE_TV_ID).encode())
         putBool(Keys.INITIALIZED, true)
@@ -449,6 +472,7 @@ class SettingsStore(context: Context) {
             liveTvOpened = p[Keys.TV_OPENED] ?: false,
             favoriteChannels = p[Keys.FAV_CHANNELS] ?: emptySet(),
             stereoAudio = p[Keys.STEREO_AUDIO] ?: false,
+            streamsNoticeAccepted = p[Keys.STREAMS_NOTICE] ?: false,
         )
     }.distinctUntilChanged()
 
@@ -486,6 +510,8 @@ class SettingsStore(context: Context) {
     }
 
     suspend fun setLiveTvOpened() = store.edit { it[Keys.TV_OPENED] = true }
+
+    suspend fun acceptStreamsNotice() = store.edit { it[Keys.STREAMS_NOTICE] = true }
 
     // ---- Weather ----
 

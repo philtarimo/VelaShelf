@@ -70,6 +70,11 @@ data class LayoutPrefs(
     val pinned: List<String> = emptyList(),
     val order: List<String> = emptyList(),
     val hidden: Set<String> = emptySet(),
+    /**
+     * For a kids viewer: the only apps on their Home. Anything not listed (including apps
+     * installed later) stays off until a parent adds it. Null until the viewer first becomes kids.
+     */
+    val allowed: Set<String>? = null,
     val folders: List<Folder> = emptyList(),
 )
 
@@ -251,6 +256,13 @@ data class RemoteShortcut(val keyCode: Int, val action: RemoteAction, val target
 /** An app to open automatically when the TV boots (and optionally when it wakes). */
 data class StartupPrefs(val app: String? = null, val onWake: Boolean = false)
 
+/**
+ * Shown wherever the user adds their own streams or playlists: VelaShelf is a player only.
+ */
+const val STREAMS_DISCLAIMER =
+    "This app does not provide, host, or endorse any media content. You must supply your own streams " +
+        "and are solely responsible for ensuring you have the legal right to access and view them."
+
 data class CustomStream(val name: String, val url: String)
 
 /** Persisted Live TV configuration. */
@@ -267,6 +279,8 @@ data class TvPrefs(
     val favoriteChannels: Set<String> = emptySet(),
     /** Mix Live TV audio down to stereo through OpenSL ES instead of AudioTrack. */
     val stereoAudio: Boolean = false,
+    /** True once the user has acknowledged [STREAMS_DISCLAIMER] (asked before the first stream or playlist). */
+    val streamsNoticeAccepted: Boolean = false,
 )
 
 /** What the home screen renders. [dock] and [grid] may contain folder tiles. */

@@ -89,7 +89,7 @@ fun ViewersScreen(vm: LauncherViewModel) {
 
     SettingsPage(
         "Viewers & Family",
-        "Each viewer gets their own Favorites, folders, rows and look. Kids viewers only see the apps you leave on their Home, within the limits below.",
+        "Each viewer gets their own Favorites, folders, rows and look. Kids viewers only see the apps you allow (new apps stay off until you add them), within the limits below.",
     ) { first ->
         SettingsSection("Viewers") {
             profiles.profiles.forEachIndexed { i, profile ->
@@ -175,8 +175,12 @@ fun ViewersScreen(vm: LauncherViewModel) {
                 })
                 add(MenuAction(if (profile.kids) "Make a Standard Viewer" else "Make a Kids Viewer", Icons.Filled.Face, enabled = profile.id != 0) {
                     menuFor = null
-                    vm.updateProfile(profile.id) { it.copy(kids = !it.kids) }
-                    if (!profile.kids && family.parentPin == null) notice = "Set a parent PIN too, so a kids viewer can't simply switch back."
+                    vm.setKids(profile.id, !profile.kids)
+                    if (!profile.kids) {
+                        notice = "${profile.name} now only sees the apps you allow, starting with Live TV (or the apps already left on their Home). " +
+                            "Apps installed later stay off until you add them: switch to ${profile.name}, then use Add / Manage Apps." +
+                            if (family.parentPin == null) " Set a parent PIN too, so they can't simply switch back." else ""
+                    }
                 })
                 add(MenuAction("Change Colour", Icons.Filled.Settings) {
                     menuFor = null

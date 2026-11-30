@@ -517,6 +517,7 @@ class MainActivity : ComponentActivity() {
                                 onRemovePlaylist = { vm.removePlaylist(it) },
                                 onStereoAudio = { vm.setStereoAudio(it) },
                                 onWatch = { openLiveTv() },
+                                onAcceptNotice = { vm.acceptStreamsNotice() },
                             )
 
                             Screen.Weather -> WeatherScreen(
