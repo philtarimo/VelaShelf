@@ -88,7 +88,7 @@ fun VideoWallpaper(uri: String, modifier: Modifier = Modifier) {
     val state by lifecycle.currentStateFlow.collectAsStateWithLifecycle()
     // Paused while a Live TV picture plays (e.g. the Home preview): a TV stick can't decode two
     // videos at once without slowing everything down, and the preview covers it anyway.
-    val active = state.isAtLeast(Lifecycle.State.RESUMED) && VlcEngine.playing == 0
+    val active = state.isAtLeast(Lifecycle.State.RESUMED) && !VlcEngine.playing
     val player = remember(uri) { VideoLoop(context, uri.toUri()) }
     DisposableEffect(player) { onDispose { player.release() } }
     LaunchedEffect(player, active) { player.setActive(active) }

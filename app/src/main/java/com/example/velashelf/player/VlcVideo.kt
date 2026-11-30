@@ -9,7 +9,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -53,15 +53,19 @@ object VlcEngine {
      */
     internal val worker: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "vlc-player") }
 
-    /** Every live player, so the full-screen one can stop the others first. */
-    internal val controllers: MutableSet<VlcController> = java.util.concurrent.CopyOnWriteArraySet()
+    /**
+     * Every live player, so the full-screen one can stop the others first. Snapshot state (added
+     * and removed on the main thread, from play() and release()) so [playing] is re-read when a player comes or goes.
+     */
+    internal val controllers = mutableStateListOf<VlcController>()
 
     /**
-     * How many players are showing (or tuning) a stream right now. The video wallpaper pauses
-     * while this is above zero so a TV stick never decodes two videos at once.
+     * True while some player is really tuning or showing a stream; one that failed, ended or was
+     * stopped doesn't count. The video wallpaper pauses meanwhile, so a TV stick never decodes
+     * two videos at once, and resumes as soon as the picture goes.
      */
-    var playing by mutableIntStateOf(0)
-        internal set
+    val playing: Boolean
+        get() = controllers.any { it.status == PlaybackStatus.Buffering || it.status == PlaybackStatus.Playing }
 }
 
 enum class PlaybackStatus { Idle, Buffering, Playing, Error }
@@ -84,15 +88,6 @@ class VlcController(context: Context, audioMode: AudioMode) {
     val player = MediaPlayer(libVlc)
     private val worker = VlcEngine.worker
 
-    /** Counted in [VlcEngine.playing] (main thread only). */
-    private var counted = false
-
-    private fun setCounted(value: Boolean) {
-        if (counted == value) return
-        counted = value
-        VlcEngine.playing += if (value) 1 else -1
-    }
-
     var status by mutableStateOf(PlaybackStatus.Idle)
         private set
 
@@ -107,7 +102,6 @@ class VlcController(context: Context, audioMode: AudioMode) {
     private var released = false
 
     init {
-        VlcEngine.controllers += this
         player.setAudioOutput(audioMode.vlcModule)
         player.setEventListener { event ->
             when (event.type) {
@@ -152,7 +146,8 @@ class VlcController(context: Context, audioMode: AudioMode) {
         currentUrl = url
         status = PlaybackStatus.Buffering
         audioInfo = null
-        setCounted(true)
+        // Registered here (not while the screen is built) so it never changes state mid-layout.
+        if (this !in VlcEngine.controllers) VlcEngine.controllers += this
         worker.execute {
             if (released || currentUrl != url) return@execute
             // The full-screen player comes first: stop any preview still holding the tuner or
@@ -179,7 +174,6 @@ class VlcController(context: Context, audioMode: AudioMode) {
         currentUrl = null
         status = PlaybackStatus.Idle
         audioInfo = null
-        setCounted(false)
         if (released) return
         // Also stops a stream that is still tuning: isPlaying is false until the first frame, and
         // leaving it would keep the tuner and the hardware decoder busy.
@@ -196,7 +190,6 @@ class VlcController(context: Context, audioMode: AudioMode) {
     fun release() {
         if (released) return
         released = true
-        setCounted(false)
         VlcEngine.controllers -= this
         player.setEventListener(null)
         runCatching { player.detachViews() }
