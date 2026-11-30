@@ -17,15 +17,19 @@ fun Modifier.bleedHorizontal(amount: Dp): Modifier = layout { measurable, constr
     layout(constraints.maxWidth, placeable.height) { placeable.place(-extra, 0) }
 }
 
-/** FocusRequester.requestFocus throws if the target isn't composed yet; retry for a few frames. */
+/**
+ * Requests focus, retrying for a few frames while the target isn't composed (or focusable) yet.
+ * Current Compose returns false in that case; older versions threw, so both are handled.
+ */
 suspend fun FocusRequester.requestFocusSafely(attempts: Int = 10): Boolean {
     repeat(attempts) {
-        try {
+        val granted = try {
             requestFocus()
-            return true
         } catch (_: IllegalStateException) {
-            withFrameNanos { }
+            false
         }
+        if (granted) return true
+        withFrameNanos { }
     }
     return false
 }

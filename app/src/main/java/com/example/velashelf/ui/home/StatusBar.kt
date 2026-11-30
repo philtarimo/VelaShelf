@@ -97,7 +97,8 @@ internal fun rememberClock(): ClockText {
             delay(1000 - value % 1000)
         }
     }
-    val is24h = remember { DateFormat.is24HourFormat(context) }
+    // Re-read on every tick (cheap) so changing the system 12/24-hour setting applies right away.
+    val is24h = DateFormat.is24HourFormat(context)
     val timeFormat = remember(is24h) { SimpleDateFormat(if (is24h) "H:mm" else "h:mm", Locale.getDefault()) }
     val dateFormat = remember { SimpleDateFormat("EEEE, MMMM d", Locale.getDefault()) }
     val periodFormat = remember { SimpleDateFormat("a", Locale.getDefault()) }

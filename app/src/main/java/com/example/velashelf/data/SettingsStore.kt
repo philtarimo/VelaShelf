@@ -135,7 +135,9 @@ class SettingsStore(context: Context) {
 
     suspend fun addManualIp(ip: String) = editList(Keys.MANUAL_IPS) { if (ip in it) it else it + ip }
 
-    suspend fun removeManualIp(ip: String) = editList(Keys.MANUAL_IPS) { it - ip }
+    // Removals drop every copy: List.minus(element) removes only the first, so a duplicate saved by
+    // an older build would survive and the row would seem impossible to delete.
+    suspend fun removeManualIp(ip: String) = editList(Keys.MANUAL_IPS) { list -> list.filter { it != ip } }
 
     suspend fun addCustomStream(stream: CustomStream) = editList(Keys.CUSTOM_STREAMS) {
         val line = "${stream.name.clean()}\t${stream.url.clean()}"
@@ -143,12 +145,13 @@ class SettingsStore(context: Context) {
     }
 
     suspend fun removeCustomStream(stream: CustomStream) = editList(Keys.CUSTOM_STREAMS) { list ->
-        list - "${stream.name.clean()}\t${stream.url.clean()}"
+        val line = "${stream.name.clean()}\t${stream.url.clean()}"
+        list.filter { it != line }
     }
 
     suspend fun addPlaylist(url: String) = editList(Keys.PLAYLISTS) { if (url in it) it else it + url.clean() }
 
-    suspend fun removePlaylist(url: String) = editList(Keys.PLAYLISTS) { it - url }
+    suspend fun removePlaylist(url: String) = editList(Keys.PLAYLISTS) { list -> list.filter { it != url } }
 
     suspend fun setLastChannel(number: String, name: String, url: String) = store.edit { p ->
         p[Keys.LAST_URL] = url

@@ -115,12 +115,16 @@ class LiveTvRepository(
         guideJob = scope.launch {
             while (true) {
                 val byUrl = HashMap<String, List<Programme>>()
+                var failed = false
 
                 val byNumber = HashMap<String, List<Programme>>()
                 for (tuner in tuners.filter { it.error == null }) {
                     runCatching { GuideSources.fetchHdHomeRunGuide(tuner.ip) }
                         .onSuccess { byNumber.putAll(it) }
-                        .onFailure { Log.w(TAG, "guide failed for ${tuner.ip}", it) }
+                        .onFailure {
+                            failed = true
+                            Log.w(TAG, "guide failed for ${tuner.ip}", it)
+                        }
                 }
                 for (channel in channels) {
                     if (channel.source == ChannelSource.OTA) byNumber[channel.number]?.let { byUrl[channel.url] = it }
@@ -140,12 +144,24 @@ class LiveTvRepository(
                                     xmltv.byId[id]?.let { byUrl[channel.url] = it }
                                 }
                             }
-                            .onFailure { Log.w(TAG, "guide failed: $url", it) }
+                            .onFailure {
+                                failed = true
+                                Log.w(TAG, "guide failed: $url", it)
+                            }
                     }
                 }
 
-                _state.update { it.copy(guide = byUrl) }
-                delay(30 * 60_000L)
+                _state.update { s ->
+                    // A source that failed this round keeps its last data rather than going blank.
+                    val guide = if (failed) {
+                        s.guide.filterKeys { url -> channels.any { it.url == url } } + byUrl
+                    } else {
+                        byUrl
+                    }
+                    s.copy(guide = guide)
+                }
+                // Retry sooner after a failure.
+                delay(if (failed) 5 * 60_000L else 30 * 60_000L)
             }
         }
     }

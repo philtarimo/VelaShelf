@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -125,7 +126,13 @@ class VlcController(context: Context, audioMode: AudioMode) {
         audioInfo = null
         worker.execute {
             if (released || currentUrl != url) return@execute
-            if (player.isPlaying && player.media?.uri?.toString() == url) return@execute
+            if (player.isPlaying && player.media?.uri?.toString() == url) {
+                // Already on this stream (e.g. surfed away and back before the switch ran), so no
+                // new player events will arrive: restore the state play() just reset.
+                status = PlaybackStatus.Playing
+                ensureAudio()
+                return@execute
+            }
             val media = Media(libVlc, Uri.parse(url)).apply {
                 setHWDecoderEnabled(true, false)
                 if (muted) addOption(":no-audio")
@@ -189,19 +196,23 @@ fun VlcVideo(
         onDispose { controller.release() }
     }
 
-    AndroidView(
-        modifier = modifier,
-        factory = { ctx ->
-            VLCVideoLayout(ctx).also { layout ->
-                controller.player.attachViews(layout, null, false, useTextureView)
-                controller.player.videoScale = if (fillScreen) {
-                    MediaPlayer.ScaleType.SURFACE_FIT_SCREEN
-                } else {
-                    MediaPlayer.ScaleType.SURFACE_BEST_FIT
+    // Keyed so a new controller (audio mode changed) gets a fresh view attached to it; the factory
+    // alone runs only once and would leave the new player with no surface.
+    key(controller) {
+        AndroidView(
+            modifier = modifier,
+            factory = { ctx ->
+                VLCVideoLayout(ctx).also { layout ->
+                    controller.player.attachViews(layout, null, false, useTextureView)
+                    controller.player.videoScale = if (fillScreen) {
+                        MediaPlayer.ScaleType.SURFACE_FIT_SCREEN
+                    } else {
+                        MediaPlayer.ScaleType.SURFACE_BEST_FIT
+                    }
                 }
-            }
-        },
-    )
+            },
+        )
+    }
 
     LaunchedEffect(controller, url, active) {
         if (active && url != null) controller.play(url, muted) else controller.stop()

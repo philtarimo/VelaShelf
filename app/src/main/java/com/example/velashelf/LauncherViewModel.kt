@@ -139,8 +139,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val dockIds = state.dock.map { it.id }
         if (id in dockIds) {
             val reordered = dockIds.swapped(id, neighborId) ?: return@launch
-            // Keep favorites that are currently hidden so they come back in place.
-            store.setPinned(reordered + layout.pinned.filter { it !in dockIds })
+            // The screen is mid-update (another edit hasn't reached it yet); drop this move.
+            if (layout.pinned.filter { it in dockIds } != dockIds) return@launch
+            // Write the new order into the visible slots only, so favorites that are hidden or
+            // uninstalled keep their place and come back where they were.
+            val next = reordered.iterator()
+            store.setPinned(layout.pinned.map { if (it in dockIds) next.next() else it })
         } else {
             val gridIds = state.grid.map { it.id }
             val reordered = gridIds.swapped(id, neighborId) ?: return@launch

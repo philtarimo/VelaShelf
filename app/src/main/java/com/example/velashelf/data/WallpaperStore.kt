@@ -26,15 +26,23 @@ class WallpaperStore(private val context: Context) {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching false
+            // Cameras store photos sideways plus a rotation tag; apply it so the wallpaper is upright.
+            val degrees = rotationOf(uri)
+            val uprightWidth = if (degrees == 90 || degrees == 270) bounds.outHeight else bounds.outWidth
+            // inSampleSize only halves, so decode at the smallest size still >= MAX_WIDTH wide…
             var sample = 1
-            while (bounds.outWidth / (sample * 2) >= MAX_WIDTH) sample *= 2
+            while (uprightWidth / (sample * 2) >= MAX_WIDTH) sample *= 2
             val options = BitmapFactory.Options().apply { inSampleSize = sample }
             val decoded = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
                 ?: return@runCatching false
-            // Cameras store photos sideways plus a rotation tag; apply it so the wallpaper is upright.
-            val degrees = rotationOf(uri)
-            val bitmap = if (degrees == 0) decoded else {
-                val matrix = Matrix().apply { postRotate(degrees.toFloat()) }
+            // …then rotate and scale down to exactly MAX_WIDTH in one pass.
+            val rotatedWidth = if (degrees == 90 || degrees == 270) decoded.height else decoded.width
+            val scale = minOf(1f, MAX_WIDTH / rotatedWidth.toFloat())
+            val bitmap = if (degrees == 0 && scale == 1f) decoded else {
+                val matrix = Matrix().apply {
+                    postRotate(degrees.toFloat())
+                    postScale(scale, scale)
+                }
                 Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
                     .also { if (it !== decoded) decoded.recycle() }
             }

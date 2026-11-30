@@ -139,14 +139,18 @@ fun LiveTvSettingsScreen(
                     Text("No tuners found yet.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
                 }
                 state.tuners.forEach { tuner ->
-                    val manual = !tuner.discovered
+                    // A saved IP can also be auto-discovered; it must still be removable here.
+                    val manual = !tuner.discovered || tuner.ip in prefs.manualIps
                     GlassRow(
                         title = tuner.ip + (tuner.deviceId?.let { "  ·  $it" } ?: ""),
                         subtitle = buildString {
                             append(if (tuner.discovered) "Auto-discovered" else "Manual")
                             append(" · ")
                             append(tuner.error?.let { "Error: $it" } ?: "${tuner.channelCount} channels")
-                            if (manual) append(" · Press OK to remove")
+                            when {
+                                tuner.discovered && manual -> append(" · Also saved manually · Press OK to remove")
+                                manual -> append(" · Press OK to remove")
+                            }
                         },
                         icon = if (manual) Icons.Filled.Delete else Icons.Filled.Refresh,
                         onClick = { if (manual) onRemoveIp(tuner.ip) else onScan() },
