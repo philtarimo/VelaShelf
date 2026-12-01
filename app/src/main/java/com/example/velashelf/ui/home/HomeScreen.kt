@@ -475,7 +475,8 @@ fun HomeScreen(
                 when (entry) {
                     Entry.Hero -> HomeHeader(
                         headingClock = look.homeClock == HomeClock.HEADING,
-                        channel = previewChannel,
+                        // Only with a Live TV tile on Home; otherwise its line would just leave a gap.
+                        channel = previewChannel?.takeIf { allTiles.any { it.isLiveTv } },
                         liveActive = liveTvFocused,
                         liveStatus = liveStatus,
                         modifier = Modifier.bleedHorizontal(SidePadding),
