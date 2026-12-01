@@ -231,7 +231,9 @@ fun HomeScreen(
                         if (scrollingRows) {
                             add(Entry.SectionRowEntry(section))
                         } else {
-                            add(Entry.Title(section.key + ":title", section.title))
+                            // No "Apps" heading: like the favorites tray above, the grid speaks for
+                            // itself. Shelves keeps its headings, which tell its two rows apart.
+                            if (sections.size > 1) add(Entry.Title(section.key + ":title", section.title))
                             section.apps.forEachIndexed { i, app -> add(Entry.SectionTile(app, section, i)) }
                         }
                     }
@@ -560,8 +562,8 @@ fun HomeScreen(
                         }
                     }
 
+                    // No heading: the glass tray at the top is plainly the favorites.
                     Entry.Favorites -> Column(Modifier.fillMaxWidth().bleedHorizontal(SidePadding)) {
-                        RowTitle("Favorites")
                         if (state.dock.isEmpty() && state.loaded) {
                             Text(
                                 "Long-press any app and choose Add to Favorites.",
@@ -595,7 +597,7 @@ fun HomeScreen(
                     is Entry.Title -> RowTitle(entry.text, Modifier.bleedHorizontal(SidePadding))
 
                     is Entry.SectionRowEntry -> Column(Modifier.fillMaxWidth().bleedHorizontal(SidePadding)) {
-                        RowTitle(entry.section.title)
+                        if (sections.size > 1) RowTitle(entry.section.title)
                         LazyRow(
                             state = rowState(entry.section.key),
                             modifier = Modifier.fillMaxWidth(),
