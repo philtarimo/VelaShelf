@@ -1,5 +1,10 @@
 package com.example.velashelf.ui.home
 
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import com.example.velashelf.ui.components.FocusMotion
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
@@ -125,8 +130,21 @@ fun AppTile(
     focusRequester: FocusRequester,
     modifier: Modifier = Modifier,
     locked: Boolean = false,
+    /** Being moved (Move mode): it lifts and wobbles gently until it's put down. */
+    lifted: Boolean = false,
 ) {
     val look = LocalLook.current
+    val lift by animateFloatAsState(if (lifted) 1f else 0f, tween(220), label = "lift")
+    val wobble = if (lifted) {
+        rememberInfiniteTransition(label = "wobble").animateFloat(
+            initialValue = -1.6f,
+            targetValue = 1.6f,
+            animationSpec = infiniteRepeatable(tween(260, easing = LinearEasing), RepeatMode.Reverse),
+            label = "wobble",
+        )
+    } else {
+        null
+    }
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val labelAlpha by animateFloatAsState(if (focused) 1f else 0f, label = "labelAlpha")
@@ -168,6 +186,11 @@ fun AppTile(
                 .graphicsLayer {
                     rotationY = tilt.value
                     cameraDistance = 14f * density
+                    // Lifted a little above the others while being moved, with a gentle wobble.
+                    val grow = 1f + 0.06f * lift
+                    scaleX = grow
+                    scaleY = grow
+                    rotationZ = (wobble?.value ?: 0f) * lift
                 },
             shape = ClickableSurfaceDefaults.shape(TileShape),
             scale = TvFocus.scale(look.focusZoom.scale),

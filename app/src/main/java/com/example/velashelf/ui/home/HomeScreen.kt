@@ -1,5 +1,13 @@
 package com.example.velashelf.ui.home
 
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.velashelf.ui.theme.GlassPanel
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.drawscope.translate
 import com.example.velashelf.ui.components.SmoothCornerShape
@@ -132,6 +140,44 @@ private data class FocusTarget(
     val landed: Boolean = false,
 )
 
+/**
+ * Move mode for one app: its row's order (as ids) while it's being rearranged.
+ *
+ * [group] is who it may trade places with: favorites stay among favorites and other apps among
+ * other apps (they share a row when the Favorites row is hidden), and in Shelves TV apps stay
+ * among TV apps. [done] is set once OK is pressed: the new order stays on screen until the
+ * saved one arrives, so nothing jumps back for a moment.
+ */
+private class MoveState(
+    val appId: String,
+    val inDock: Boolean,
+    val order: List<String>,
+    val group: Set<String>,
+    val done: Boolean = false,
+) {
+    /** [apps] in this order; as they are if the row changed underneath (an app installed). */
+    fun arrange(apps: List<LauncherApp>): List<LauncherApp> {
+        val byId = apps.associateBy { it.id }
+        val arranged = order.mapNotNull { byId[it] }
+        return if (arranged.size == apps.size) arranged else apps
+    }
+
+    /** Moved [steps] places along its group (negative is back), others shifting to make room. */
+    fun shift(steps: Int): MoveState {
+        val slots = order.indices.filter { order[it] in group }
+        val ids = slots.map { order[it] }
+        val from = ids.indexOf(appId)
+        val to = (from + steps).coerceIn(0, ids.lastIndex)
+        if (from < 0 || to == from) return this
+        val moved = ids.toMutableList().apply { add(to, removeAt(from)) }
+        val next = order.toMutableList()
+        slots.forEachIndexed { i, slot -> next[slot] = moved[i] }
+        return MoveState(appId, inDock, next, group)
+    }
+
+    fun finished() = MoveState(appId, inDock, order, group, done = true)
+}
+
 /** One item of the Home grid, in display order. */
 private sealed interface Entry {
     val key: String
@@ -160,8 +206,8 @@ class HomeActions(
     val onOpenSettings: () -> Unit,
     val onManageApps: () -> Unit,
     val onTogglePin: (String) -> Unit,
-    /** Swap an app with the neighbouring app (second id) in its row. */
-    val onMove: (String, String) -> Unit,
+    /** Saves a whole row's new order (the end of Move mode). */
+    val onReorder: (List<String>) -> Unit,
     val onHide: (String) -> Unit,
     val onAppInfo: (LauncherApp) -> Unit,
     val onUninstall: (LauncherApp) -> Unit,
@@ -199,6 +245,8 @@ fun HomeScreen(
     idle: Boolean,
     loadArtwork: suspend (LauncherApp) -> AppArtwork,
     lastFocusedId: String?,
+    /** Times the remote's Home button was pressed while Home was in front; a press ends Move mode. */
+    homePresses: Int = 0,
     onFocusedIdChange: (String) -> Unit,
     actions: HomeActions,
 ) {
@@ -223,8 +271,13 @@ fun HomeScreen(
         else -> 5
     }.plus(delta).coerceAtLeast(2)
     val favoriteColumns = (5 + delta).coerceAtLeast(3)
+    // Move mode: the app being moved and the row's order as it's being rearranged. Home shows
+    // that order straight away; it's only saved when the viewer presses OK.
+    var moving by remember { mutableStateOf<MoveState?>(null) }
+    val dockApps = moving?.takeIf { it.inDock }?.arrange(state.dock) ?: state.dock
     // With Favorites turned off, pinned apps join the others rather than vanishing.
-    val gridApps = if (showFavorites) state.grid else state.dock + state.grid
+    val baseGrid = if (showFavorites) state.grid else state.dock + state.grid
+    val gridApps = moving?.takeIf { !it.inDock }?.arrange(baseGrid) ?: baseGrid
     val sections = remember(gridApps, appsLayout) {
         when (appsLayout) {
             AppsLayout.SHELVES -> listOf(
@@ -280,6 +333,110 @@ fun HomeScreen(
     // The top of Home (header, shelf, favorites) is on screen, rather than scrolled away to the apps.
     val topInView by remember(favoritesIndex) {
         derivedStateOf { gridState.firstVisibleItemIndex <= favoritesIndex.coerceAtLeast(0) }
+    }
+
+    // ---- Move mode ----
+
+    /** Scrolls so the app being moved stays in view as it slides along. */
+    suspend fun keepInView(m: MoveState) {
+        // Positions come from the move's own order: this runs before Home has redrawn with it.
+        // Then wait for the redraw, so what's on screen is the new arrangement.
+        withFrameNanos { }
+        withFrameNanos { }
+        val id = m.appId
+        if (m.inDock) {
+            val index = m.order.indexOf(id).takeIf { it >= 0 } ?: return
+            val shown = dockState.layoutInfo.visibleItemsInfo
+            if (shown.none { it.key == id } || shown.first().key == id || shown.last().key == id) {
+                dockState.animateScrollToItem((index - 1).coerceAtLeast(0))
+            }
+            return
+        }
+        // Which section it's in doesn't change while it moves (it only trades places within it).
+        val section = sections.firstOrNull { s -> s.apps.any { it.id == id } } ?: return
+        val members = section.apps.map { it.id }.toSet()
+        val inSection = m.order.filter { it in members }.indexOf(id).takeIf { it >= 0 } ?: return
+        if (scrollingRows) {
+            val row = rowState(section.key)
+            val shown = row.layoutInfo.visibleItemsInfo
+            if (shown.none { it.key == id } || shown.first().key == id || shown.last().key == id) {
+                row.animateScrollToItem((inSection - 1).coerceAtLeast(0))
+            }
+        } else {
+            if (gridState.layoutInfo.visibleItemsInfo.none { it.key == id }) {
+                val first = plan.indexOfFirst { it is Entry.SectionTile && it.section.key == section.key }.takeIf { it >= 0 } ?: return
+                gridState.animateScrollToItem((first + inSection - columns).coerceAtLeast(0))
+            }
+        }
+    }
+
+    /** While moving, the arrows move the app, OK keeps the new place and Back puts it back. */
+    fun moveKey(event: androidx.compose.ui.input.key.KeyEvent): Boolean {
+        val m = moving?.takeUnless { it.done } ?: return false
+        val key = event.nativeKeyEvent
+        // Up and down only make sense in the grid; Favorites and shelves are single rows.
+        val rows = if (m.inDock || scrollingRows) 0 else columns
+        val step = when (key.keyCode) {
+            android.view.KeyEvent.KEYCODE_DPAD_LEFT -> -1
+            android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> 1
+            android.view.KeyEvent.KEYCODE_DPAD_UP -> -rows
+            android.view.KeyEvent.KEYCODE_DPAD_DOWN -> rows
+            else -> null
+        }
+        when {
+            step != null -> if (key.action == android.view.KeyEvent.ACTION_DOWN && step != 0) {
+                val next = m.shift(step)
+                moving = next
+                scope.launch { keepInView(next) }
+            }
+            key.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER || key.keyCode == android.view.KeyEvent.KEYCODE_ENTER ->
+                if (key.action == android.view.KeyEvent.ACTION_UP) {
+                    actions.onReorder(m.order)
+                    moving = m.finished()
+                }
+            // Back, or what stands for it on a game controller (B) or a keyboard (Esc).
+            key.keyCode == android.view.KeyEvent.KEYCODE_BACK || key.keyCode == android.view.KeyEvent.KEYCODE_BUTTON_B ||
+                key.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE ->
+                if (key.action == android.view.KeyEvent.ACTION_UP) moving = null
+            // Anything else (volume, play/pause…) works as usual and doesn't end the move. Leaving
+            // Home ends it below.
+            else -> return false
+        }
+        return true
+    }
+
+    // Leaving Home (another app, a screen of VelaShelf's, the TV sleeping) or pressing the
+    // remote's Home button ends a move without saving, so Home never comes back half in it.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE && moving?.done == false) moving = null
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(homePresses) {
+        if (moving?.done == false) moving = null
+    }
+    // An app installed, updated or removed mid-move changes the row underneath it; the move
+    // ends quietly rather than carrying on with a list that no longer matches the screen.
+    LaunchedEffect(state.dock, baseGrid) {
+        val m = moving?.takeUnless { it.done } ?: return@LaunchedEffect
+        val ids = (if (m.inDock) state.dock else baseGrid).map { it.id }.toSet()
+        if (ids != m.order.toSet()) moving = null
+    }
+
+    // After OK, the new order stays on screen until the saved order reaches Home (or a moment
+    // passes, if the save was refused), so the app doesn't jump back and forth.
+    LaunchedEffect(moving?.done, state) {
+        val m = moving?.takeIf { it.done } ?: return@LaunchedEffect
+        val current = (if (m.inDock) state.dock else if (showFavorites) state.grid else state.dock + state.grid).map { it.id }
+        if (current == m.order) {
+            moving = null
+            return@LaunchedEffect
+        }
+        delay(2.seconds)
+        moving = null
     }
 
     fun locate(id: String): Location? {
@@ -444,6 +601,7 @@ fun HomeScreen(
             focusRequester = requesterFor(app.id),
             modifier = modifier.then(if (app.isLiveTv) Modifier.onFocusChanged { liveTvFocused = it.hasFocus } else Modifier),
             locked = app.id in lockedApps,
+            lifted = moving?.let { it.appId == app.id && !it.done } == true,
         )
     }
 
@@ -495,7 +653,7 @@ fun HomeScreen(
     }
 
     BoxWithConstraints(
-        Modifier.fillMaxSize().graphicsLayer { alpha = contentAlpha }.drawBehind {
+        Modifier.fillMaxSize().onPreviewKeyEvent { moveKey(it) }.graphicsLayer { alpha = contentAlpha }.drawBehind {
             val glow = ambient.value
             if (glow.alpha > 0f) {
                 drawRect(
@@ -659,7 +817,7 @@ fun HomeScreen(
                             contentPadding = PaddingValues(horizontal = SidePadding, vertical = TrayPadding),
                             horizontalArrangement = Arrangement.spacedBy(ColumnGap),
                         ) {
-                            itemsIndexed(state.dock, key = { _, app -> app.id }) { _, app ->
+                            itemsIndexed(dockApps, key = { _, app -> app.id }) { _, app ->
                                 Tile(app, Modifier.width(favoriteWidth), isFavorite = true)
                             }
                         }
@@ -710,6 +868,21 @@ fun HomeScreen(
             }
         }
 
+        // Move mode's hint, at the top of the screen where it covers nothing (the apps are below).
+        if (moving?.done == false) {
+            Box(Modifier.fillMaxSize().padding(top = 40.dp), contentAlignment = Alignment.TopCenter) {
+                Text(
+                    "Use the arrows to move it  ·  OK to finish  ·  Back to cancel",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextPrimary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(GlassPanel.copy(alpha = 0.9f))
+                        .padding(horizontal = 28.dp, vertical = 12.dp),
+                )
+            }
+        }
+
         // Start-up: the VelaShelf mark on black, giving way to Home as its rows rise in.
         val splash = 1f - (intro.value * 3f).coerceAtMost(1f)
         if (splash > 0f) {
@@ -741,9 +914,6 @@ fun HomeScreen(
         val dockIds = state.dock.map { it.id }.toSet()
         // Pinned even when the Favorites row is turned off (pinned apps then sit among Apps).
         val isPinned = app.id in dockIds
-        // Favorites and the rest are ordered separately, so a move can't cross between them
-        // (they meet inside Apps when the Favorites row is hidden).
-        fun canSwapWith(i: Int) = i in row.indices && (row[i].id in dockIds) == isPinned
         fun close(focus: FocusTarget? = FocusTarget(app.id)) {
             menuApp = null
             if (focus != null) pendingFocus = focus
@@ -754,13 +924,17 @@ fun HomeScreen(
                 // With the Favorites row hidden the tile doesn't change rows, so don't wait for it to.
                 close(FocusTarget(app.id, expectFavorite = if (showFavorites) !isPinned else null))
             })
-            add(MenuAction("Move Left", Icons.AutoMirrored.Filled.KeyboardArrowLeft, enabled = canSwapWith(index - 1)) {
-                actions.onMove(app.id, row[index - 1].id)
-                close(FocusTarget(app.id, expectFavorite = isFavorite, expectIndex = index - 1))
-            })
-            add(MenuAction("Move Right", Icons.AutoMirrored.Filled.KeyboardArrowRight, enabled = canSwapWith(index + 1)) {
-                actions.onMove(app.id, row[index + 1].id)
-                close(FocusTarget(app.id, expectFavorite = isFavorite, expectIndex = index + 1))
+            // Move mode: the tile lifts and the arrows slide it, any distance, until OK.
+            // Who it can trade places with: favorites among favorites, other apps among other
+            // apps, and in Shelves TV apps among TV apps. Move is only offered if that's anyone.
+            val moveList = if (isFavorite) state.dock else baseGrid
+            val moveGroup = moveList.filter { other ->
+                (other.id in dockIds) == isPinned &&
+                    (isFavorite || appsLayout != AppsLayout.SHELVES || other.isLeanback == app.isLeanback)
+            }.map { it.id }.toSet()
+            add(MenuAction("Move", Icons.Filled.Menu, enabled = moveGroup.size > 1) {
+                moving = MoveState(app.id, inDock = isFavorite, order = moveList.map { it.id }, group = moveGroup)
+                close()
             })
             if (!restricted) {
                 if (app.isFolder) {

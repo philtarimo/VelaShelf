@@ -1,5 +1,10 @@
 package com.example.velashelf.ui.home
 
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import android.view.KeyEvent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -50,7 +55,24 @@ fun AppContextMenu(
         val first = remember { FocusRequester() }
         LaunchedEffect(Unit) { first.requestFocusSafely() }
 
-        GlassCard(Modifier.width(500.dp), padding = PaddingValues(20.dp)) {
+        // The menu opens while OK is still held down from the long press. Letting go of it (and
+        // the repeats some remotes send while it's held) must not count as choosing the first
+        // item, so OK only works here once it has been pressed afresh.
+        var okReady by remember { mutableStateOf(false) }
+        val guard = Modifier.onPreviewKeyEvent { event ->
+            val key = event.nativeKeyEvent
+            val ok = key.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || key.keyCode == KeyEvent.KEYCODE_ENTER ||
+                key.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+            if (!ok || okReady) return@onPreviewKeyEvent false
+            if (key.action == KeyEvent.ACTION_DOWN && key.repeatCount == 0) {
+                okReady = true
+                false
+            } else {
+                true // swallowed: the tail end of the long press
+            }
+        }
+
+        GlassCard(Modifier.width(500.dp).then(guard), padding = PaddingValues(20.dp)) {
             Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
                 Text(title, style = MaterialTheme.typography.headlineMedium, color = TextPrimary)
                 Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)

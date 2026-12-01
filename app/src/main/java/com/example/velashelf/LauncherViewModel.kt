@@ -541,23 +541,26 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         store.setPinned(if (id in layout.pinned) layout.pinned - id else layout.pinned + id)
     }
 
-    /** Swaps an app with [neighborId], the app next to it in whichever row they share on screen. */
-    fun move(id: String, neighborId: String) = viewModelScope.launch {
+    /**
+     * Saves the order Move mode ends with. [ids] is the moved row in its new order: Favorites,
+     * or the apps (with the Favorites row hidden, favorites and other apps share that row, each
+     * keeping its own order, so both parts are saved).
+     */
+    fun reorder(ids: List<String>) = viewModelScope.launch {
         val state = homeState.value
         val layout = store.layout.first()
         val dockIds = state.dock.map { it.id }
-        if (id in dockIds) {
-            val reordered = dockIds.swapped(id, neighborId) ?: return@launch
-            // The screen is mid-update (another edit hasn't reached it yet); drop this move.
-            if (layout.pinned.filter { it in dockIds } != dockIds) return@launch
-            // Write the new order into the visible slots only, so favorites that are hidden or
-            // uninstalled keep their place and come back where they were.
-            val next = reordered.iterator()
+        val newDock = ids.filter { it in dockIds }
+        // Only a complete, changed order; and not while another edit is still reaching the screen.
+        if (newDock.size == dockIds.size && newDock != dockIds && layout.pinned.filter { it in dockIds } == dockIds) {
+            // Into the visible slots only, so hidden or uninstalled favorites keep their place.
+            val next = newDock.iterator()
             store.setPinned(layout.pinned.map { if (it in dockIds) next.next() else it })
-        } else {
-            val gridIds = state.grid.map { it.id }
-            val reordered = gridIds.swapped(id, neighborId) ?: return@launch
-            store.setOrder(reordered + layout.order.filter { it !in gridIds })
+        }
+        val gridIds = state.grid.map { it.id }
+        val newGrid = ids.filter { it in gridIds }
+        if (newGrid.size == gridIds.size && newGrid != gridIds) {
+            store.setOrder(newGrid + layout.order.filter { it !in gridIds })
         }
     }
 
@@ -933,15 +936,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         return HomeState(loaded = true, dock = dock, grid = grid, all = all, hidden = hidden, folders = layout.folders)
     }
 
-    private fun List<String>.swapped(a: String, b: String): List<String>? {
-        val i = indexOf(a)
-        val j = indexOf(b)
-        if (i < 0 || j < 0 || i == j) return null
-        return toMutableList().apply {
-            this[i] = b
-            this[j] = a
-        }
-    }
 
     companion object {
         const val PROFILE_COLORS = 6

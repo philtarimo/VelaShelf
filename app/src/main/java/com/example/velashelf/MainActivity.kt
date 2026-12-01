@@ -1,5 +1,6 @@
 package com.example.velashelf
 
+import androidx.compose.runtime.mutableIntStateOf
 import com.example.velashelf.ui.components.FocusClicks
 import com.example.velashelf.ui.components.FocusMotion
 import com.example.velashelf.ui.components.FlowWallpaper
@@ -135,6 +136,9 @@ class MainActivity : ComponentActivity() {
 
     /** Last remote press, for Home's idle fade; [idle] is true while Home is faded out. */
     private var lastInput by mutableLongStateOf(System.currentTimeMillis())
+
+    // Counts presses of the remote's Home button while Home is already in front (they end Move mode).
+    private var homePresses by mutableIntStateOf(0)
     private var idle by mutableStateOf(false)
 
     /** A request from a remote shortcut (open Live TV, launch an app…) still to be handled. */
@@ -424,6 +428,7 @@ class MainActivity : ComponentActivity() {
                     ) { target ->
                         when (target) {
                             Screen.Home -> HomeScreen(
+                                homePresses = homePresses,
                                 state = home,
                                 rows = rows,
                                 tvContent = tvContent,
@@ -450,7 +455,7 @@ class MainActivity : ComponentActivity() {
                                     onOpenSettings = { openSettings() },
                                     onManageApps = { openSettings(Screen.ManageApps) },
                                     onTogglePin = { vm.togglePin(it) },
-                                    onMove = { id, neighborId -> vm.move(id, neighborId) },
+                                    onReorder = { ids -> vm.reorder(ids) },
                                     onHide = { vm.setHidden(it, true) },
                                     onAppInfo = { vm.openAppInfo(it) },
                                     onUninstall = { vm.uninstall(it) },
@@ -729,6 +734,7 @@ class MainActivity : ComponentActivity() {
         if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
             backStack.clear()
             backStack.add(Screen.Home)
+            homePresses++
         }
         readRequest(intent)
     }
