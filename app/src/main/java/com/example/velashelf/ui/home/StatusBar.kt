@@ -2,6 +2,7 @@ package com.example.velashelf.ui.home
 
 import android.text.format.DateFormat
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -60,7 +61,7 @@ import java.util.Locale
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Duration.Companion.milliseconds
 
-/** Live panels shown under the clock. Empty lists / nulls are simply left out. */
+/** Live panels shown under the status row. Empty lists / nulls are simply left out. */
 class GlanceStrip(
     val nowPlaying: NowPlaying? = null,
     val onPlayPause: () -> Unit = {},
@@ -87,7 +88,7 @@ fun StatusBar(
     glances: GlanceStrip = GlanceStrip(),
     settingsFocus: FocusRequester? = null,
 ) {
-    val (time, date) = rememberClock()
+    val clock = rememberClock()
 
     Column(modifier, horizontalAlignment = Alignment.End) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -104,14 +105,13 @@ fun StatusBar(
                         focusedContentColor = OnFocusSurface,
                     ),
                 ) {
-                    Text("${weather.temperature}°", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp))
+                    Text("${weather.temperature}°", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp))
                 }
             }
-            if (showClock) {
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(time, style = MaterialTheme.typography.headlineMedium, color = TextPrimary)
-                    Text(date, style = MaterialTheme.typography.labelMedium, color = TextSecondary)
-                }
+            // Small and on one line with the buttons: the time is there to glance at, not to compete
+            // with the app on show. The large time and date are on the Ambient screen.
+            AnimatedVisibility(showClock, enter = fadeIn(tween(250)), exit = fadeOut(tween(200))) {
+                Text(clock.time, style = MaterialTheme.typography.titleLarge, color = TextPrimary, modifier = Modifier.padding(horizontal = 4.dp))
             }
             if (profile != null) {
                 Surface(

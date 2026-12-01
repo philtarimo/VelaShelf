@@ -61,6 +61,7 @@ import androidx.tv.material3.Text
 import com.example.velashelf.data.AppArtwork
 import com.example.velashelf.data.AppsLayout
 import com.example.velashelf.data.Folder
+import com.example.velashelf.data.HomeClock
 import com.example.velashelf.data.HomeRow
 import com.example.velashelf.data.HomeState
 import com.example.velashelf.data.LauncherApp
@@ -275,6 +276,7 @@ fun HomeScreen(
     }
 
     val heroApp = state.dock.firstOrNull { it.id == heroId } ?: state.dock.firstOrNull()
+    var statusFocused by remember { mutableStateOf(false) }
     val openFolder = (state.dock + state.grid).firstOrNull { it.id == openFolderId }
 
     fun tileFocused(id: String) {
@@ -446,6 +448,7 @@ fun HomeScreen(
                         previewChannel = previewChannel,
                         liveTvOpened = liveTvOpened,
                         loadArtwork = loadArtwork,
+                        headingClock = look.homeClock == HomeClock.HEADING,
                         modifier = Modifier.bleedHorizontal(SidePadding),
                         statusBar = {
                             StatusBar(
@@ -456,9 +459,14 @@ fun HomeScreen(
                                 profile = profile,
                                 onProfile = actions.onProfile,
                                 glances = glances,
-                                // The idle Live TV hero shows its own large clock.
-                                showClock = !(heroApp?.isLiveTv == true && previewChannel == null && liveTvOpened),
+                                showClock = when (look.homeClock) {
+                                    HomeClock.CORNER -> true
+                                    // Out of the way while browsing; back once the viewer moves up here.
+                                    HomeClock.TOP_ROW -> statusFocused || heroApp == null
+                                    else -> false
+                                },
                                 modifier = releaseOnFocus
+                                    .onFocusChanged { statusFocused = it.hasFocus }
                                     .align(Alignment.TopEnd)
                                     .padding(top = 32.dp, end = SidePadding + 8.dp),
                             )

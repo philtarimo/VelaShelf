@@ -29,6 +29,7 @@ import com.example.velashelf.data.AppsLayout
 import com.example.velashelf.data.BoxSize
 import com.example.velashelf.data.FocusZoom
 import com.example.velashelf.data.IconPackInfo
+import com.example.velashelf.data.HomeClock
 import com.example.velashelf.data.IconShape
 import com.example.velashelf.data.ThemeMode
 import com.example.velashelf.data.TileStyle
@@ -75,6 +76,14 @@ fun AppearanceScreen(
                 look.matchWallpaper,
                 { on -> vm.updateLook { it.copy(matchWallpaper = on) } },
                 subtitle = "Tints focus glow, panels and highlights with a colour picked from your wallpaper",
+            )
+        }
+
+        SettingsSection("Clock") {
+            OptionRow(
+                "Home Clock", HomeClock.entries, look.homeClock, { it.title },
+                onPick = { c -> vm.updateLook { it.copy(homeClock = c) } },
+                describe = { it.description },
             )
         }
 

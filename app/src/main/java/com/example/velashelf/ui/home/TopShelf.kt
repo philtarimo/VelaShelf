@@ -41,8 +41,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -55,7 +53,6 @@ import com.example.velashelf.data.AppArtwork
 import com.example.velashelf.data.LauncherApp
 import com.example.velashelf.player.PlaybackStatus
 import com.example.velashelf.player.VlcVideo
-import com.example.velashelf.ui.theme.ClockFont
 import com.example.velashelf.ui.theme.GlassFill
 import com.example.velashelf.ui.theme.GlassStroke
 import com.example.velashelf.ui.theme.LiveRed
@@ -81,6 +78,8 @@ fun TopShelf(
     loadArtwork: suspend (LauncherApp) -> AppArtwork,
     statusBar: @Composable BoxScope.() -> Unit,
     modifier: Modifier = Modifier,
+    /** Show the time and date on one line at the top left, above the app name. */
+    headingClock: Boolean = false,
 ) {
     // Not clipped, so the hero card's coloured shadow can fall softly onto the row below.
     Box(modifier.fillMaxWidth().height(height)) {
@@ -93,6 +92,7 @@ fun TopShelf(
                 else -> AppHero(target, loadArtwork)
             }
         }
+        if (headingClock) HeadingClock(onVideo = app?.isLiveTv == true, modifier = Modifier.align(Alignment.TopStart).padding(start = 64.dp, top = 44.dp))
         statusBar()
     }
 }
@@ -162,55 +162,37 @@ private fun LiveTvHero(channel: PreviewChannel?) {
     }
 }
 
-/** Calm hero for Live TV with no channels: a large clock over the wallpaper, no setup prompt. */
+/** The time and date on one quiet line, level with the status row. */
+@Composable
+private fun HeadingClock(onVideo: Boolean, modifier: Modifier = Modifier) {
+    val clock = rememberClock()
+    Text(
+        clock.time + (clock.period?.let { " $it" } ?: "") + "  ·  " + clock.date,
+        style = MaterialTheme.typography.titleMedium.copy(
+            shadow = Shadow(Color.Black.copy(alpha = 0.3f), Offset(0f, 1f), blurRadius = 8f),
+        ),
+        color = if (onVideo) Color.White else TextPrimary,
+        maxLines = 1,
+        modifier = modifier,
+    )
+}
+
+/** Calm hero for Live TV with nothing to play yet: its name and how to open it, no setup prompt. */
 @Composable
 private fun IdleHero() {
-    val clock = rememberClock()
-    // Soft shadow keeps the thin numerals readable over a bright photo wallpaper.
-    val shadow = Shadow(Color.Black.copy(alpha = 0.35f), Offset(0f, 2f), blurRadius = 16f)
     Box(Modifier.fillMaxSize()) {
         Column(
-            Modifier.align(Alignment.BottomStart).padding(start = 64.dp, bottom = 32.dp, end = 64.dp),
+            Modifier.align(Alignment.BottomStart).padding(start = 64.dp, bottom = 40.dp, end = 64.dp),
         ) {
-            Row {
-                Text(
-                    clock.time,
-                    style = TextStyle(
-                        fontFamily = ClockFont,
-                        fontSize = 100.sp,
-                        lineHeight = 108.sp,
-                        fontWeight = FontWeight.ExtraLight,
-                        letterSpacing = (-1).sp,
-                        shadow = shadow,
-                    ),
-                    color = TextPrimary,
-                    modifier = Modifier.alignByBaseline(),
-                )
-                if (clock.period != null) {
-                    Text(
-                        clock.period,
-                        style = TextStyle(
-                            fontFamily = ClockFont,
-                            fontWeight = FontWeight.Light,
-                            fontSize = 26.sp,
-                            shadow = shadow,
-                        ),
-                        color = TextSecondary,
-                        modifier = Modifier.padding(start = 12.dp).alignByBaseline(),
-                    )
-                }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(10.dp).clip(CircleShape).background(LiveRed))
+                Spacer(Modifier.width(8.dp))
+                Text("LIVE TV", style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 3.sp), color = LiveRed)
             }
-            Text(
-                clock.date.uppercase(),
-                style = TextStyle(
-                    fontFamily = ClockFont,
-                    fontWeight = FontWeight.Normal,
-                    fontSize = 21.sp,
-                    letterSpacing = 4.sp,
-                    shadow = shadow,
-                ),
-                color = TextSecondary,
-            )
+            Spacer(Modifier.height(6.dp))
+            Text("Live TV", style = MaterialTheme.typography.displaySmall.copy(fontSize = 54.sp, lineHeight = 60.sp), color = TextPrimary)
+            Spacer(Modifier.height(18.dp))
+            PromptPill("OK", "Open")
         }
     }
 }

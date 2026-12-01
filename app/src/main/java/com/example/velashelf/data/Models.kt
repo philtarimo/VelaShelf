@@ -117,6 +117,14 @@ enum class BoxSize(val title: String, val columnDelta: Int) {
     LARGE("Large", -1),
 }
 
+/** Where Home shows the time. The large time and date live on the Ambient screen. */
+enum class HomeClock(val title: String, val description: String) {
+    CORNER("Top Right", "A small time beside your viewer and Settings"),
+    HEADING("Top Left", "Time and date on one line above the app name"),
+    TOP_ROW("Only on the Top Row", "Hidden while you browse; shows when you move up to Settings"),
+    OFF("Off", "No clock on Home"),
+}
+
 enum class ThemeMode(val title: String, val description: String) {
     NIGHT("Night", "Dark glass and light text"),
     DAYLIGHT("Daylight", "Bright glass and dark text, for sunny rooms"),
@@ -172,6 +180,7 @@ data class AppearancePrefs(
     val blur: Int = 0,
     /** How much the wallpaper is darkened (or lightened in Daylight), 0-80 %. */
     val dim: Int = 45,
+    val homeClock: HomeClock = HomeClock.CORNER,
 )
 
 /** The rows Home can show, in the order the user picked. */
@@ -183,8 +192,11 @@ enum class HomeRow(val title: String, val description: String) {
     PICKS("Picks", "Suggestions your apps publish to the TV"),
 }
 
+/** Up Next leads: picking up where you left off is what Home is most often for. */
+val DEFAULT_ROW_ORDER = listOf(HomeRow.UP_NEXT, HomeRow.FAVORITES, HomeRow.APPS, HomeRow.INPUTS, HomeRow.PICKS)
+
 data class RowsPrefs(
-    val order: List<HomeRow> = HomeRow.entries,
+    val order: List<HomeRow> = DEFAULT_ROW_ORDER,
     val hidden: Set<HomeRow> = emptySet(),
 ) {
     val visible: List<HomeRow> get() = order.filter { it !in hidden }

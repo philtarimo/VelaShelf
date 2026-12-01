@@ -58,6 +58,7 @@ class SettingsStore(context: Context) {
         const val ROTATE_MINUTES = "look_rotate_minutes"
         const val BLUR = "look_blur"
         const val DIM = "look_dim"
+        const val HOME_CLOCK = "look_home_clock"
         const val ROWS_ORDER = "rows_order"
         const val ROWS_HIDDEN = "rows_hidden"
 
@@ -235,6 +236,7 @@ class SettingsStore(context: Context) {
             rotateMinutes = p.int(Keys.ROTATE_MINUTES) ?: 60,
             blur = p.int(Keys.BLUR) ?: 0,
             dim = p.int(Keys.DIM) ?: 45,
+            homeClock = p.str(Keys.HOME_CLOCK).toEnum(HomeClock.CORNER),
         )
 
     /**
@@ -259,6 +261,7 @@ class SettingsStore(context: Context) {
             putInt(Keys.ROTATE_MINUTES, new.rotateMinutes)
             putInt(Keys.BLUR, new.blur)
             putInt(Keys.DIM, new.dim)
+            putStr(Keys.HOME_CLOCK, new.homeClock.name)
         }
     }
 
@@ -621,6 +624,5 @@ class SettingsStore(context: Context) {
     private fun String.clean(): String = replace('\n', ' ').replace('\t', ' ').trim()
 
     private companion object {
-        val DEFAULT_ROW_ORDER = listOf(HomeRow.FAVORITES, HomeRow.UP_NEXT, HomeRow.APPS, HomeRow.INPUTS, HomeRow.PICKS)
     }
 }

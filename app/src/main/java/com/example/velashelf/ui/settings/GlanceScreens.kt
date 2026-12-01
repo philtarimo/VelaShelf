@@ -65,7 +65,7 @@ private val FEEDS = listOf(
     FeedPreset("NASA Breaking News", "https://www.nasa.gov/news-release/feed/"),
 )
 
-/** Choose the glances shown under the clock on Home, and manage reminders. */
+/** Choose the glances shown along the top of Home, and manage reminders. */
 @Composable
 fun GlancesScreen(
     vm: LauncherViewModel,
@@ -84,7 +84,7 @@ fun GlancesScreen(
     val timeFormat = remember { DateFormat.getTimeFormat(context) }
     val dayFormat = remember { SimpleDateFormat("EEE d MMM", Locale.getDefault()) }
 
-    SettingsPage("Glances", "Small live panels under the clock on Home. Weather has its own page.") { first ->
+    SettingsPage("Glances", "Small live panels along the top of Home. Weather has its own page.") { first ->
         SettingsSection("Now Playing") {
             ToggleRow(
                 "Show What's Playing",
