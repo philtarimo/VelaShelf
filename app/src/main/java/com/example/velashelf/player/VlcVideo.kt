@@ -101,6 +101,13 @@ class VlcController(context: Context, audioMode: AudioMode) {
     @Volatile
     private var released = false
 
+    // The stream this player was last asked to play, for [PreviewGuard].
+    @Volatile
+    private var sessionUrl: String? = null
+    private var sessionMuted = false
+    @Volatile
+    private var sessionPlayed = false
+
     init {
         player.setAudioOutput(audioMode.vlcModule)
         player.setEventListener { event ->
@@ -110,6 +117,7 @@ class VlcController(context: Context, audioMode: AudioMode) {
                     if (event.buffering < 100f && status != PlaybackStatus.Playing) status = PlaybackStatus.Buffering
                 MediaPlayer.Event.Playing -> {
                     status = PlaybackStatus.Playing
+                    sessionPlayed = true
                     ensureAudio()
                 }
                 MediaPlayer.Event.Vout -> if (player.isPlaying) status = PlaybackStatus.Playing
@@ -143,6 +151,15 @@ class VlcController(context: Context, audioMode: AudioMode) {
 
     fun play(url: String, muted: Boolean) {
         if (released) return
+        if (url != sessionUrl) {
+            endSession()
+            sessionUrl = url
+            sessionMuted = muted
+            sessionPlayed = false
+            // Here on the main thread, in order with stop(), so a stop can never be undone by a
+            // late write; it's on disk well before libVLC opens the stream.
+            if (muted) PreviewGuard.starting(url)
+        }
         currentUrl = url
         status = PlaybackStatus.Buffering
         audioInfo = null
@@ -172,6 +189,7 @@ class VlcController(context: Context, audioMode: AudioMode) {
 
     fun stop() {
         currentUrl = null
+        endSession()
         status = PlaybackStatus.Idle
         audioInfo = null
         if (released) return
@@ -184,6 +202,7 @@ class VlcController(context: Context, audioMode: AudioMode) {
     private fun stopNow() {
         if (released) return
         currentUrl = null
+        endSession()
         runCatching { player.stop() }
     }
 
@@ -191,12 +210,20 @@ class VlcController(context: Context, audioMode: AudioMode) {
         if (released) return
         released = true
         VlcEngine.controllers -= this
+        endSession()
         player.setEventListener(null)
         runCatching { player.detachViews() }
         worker.execute {
             runCatching { player.stop() }
             runCatching { player.release() }
         }
+    }
+
+    /** This player let go of its stream normally, so the stream didn't take the app down. */
+    private fun endSession() {
+        val url = sessionUrl ?: return
+        sessionUrl = null
+        if (sessionMuted) PreviewGuard.survived(url) else if (sessionPlayed) PreviewGuard.allow(url)
     }
 
     private companion object {

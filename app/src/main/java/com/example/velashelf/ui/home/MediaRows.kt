@@ -66,6 +66,7 @@ internal fun MediaRow(
     sidePadding: Dp,
     gap: Dp,
     onOpen: (MediaItem) -> Unit,
+    cardHeight: Dp = MediaHeight,
 ) {
     LazyRow(
         state = state,
@@ -73,23 +74,23 @@ internal fun MediaRow(
         contentPadding = PaddingValues(horizontal = sidePadding, vertical = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(gap),
     ) {
-        items(items, key = { it.id }) { item -> MediaCard(item, onClick = { onOpen(item) }) }
+        items(items, key = { it.id }) { item -> MediaCard(item, cardHeight, onClick = { onOpen(item) }) }
     }
 }
 
 @Composable
-private fun MediaCard(item: MediaItem, onClick: () -> Unit) {
+private fun MediaCard(item: MediaItem, height: Dp, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val labelAlpha by animateFloatAsState(if (focused) 1f else 0.0f, label = "mediaLabel")
     val pulse = focusPulse(focused)
     // Posters keep their own shape; anything very tall or very wide is clamped.
-    val width = MediaHeight * item.aspect.coerceIn(0.66f, 1.9f)
+    val width = height * item.aspect.coerceIn(0.66f, 1.9f)
     Column(Modifier.width(width)) {
         Surface(
             onClick = onClick,
             interactionSource = interaction,
-            modifier = Modifier.fillMaxWidth().height(MediaHeight),
+            modifier = Modifier.fillMaxWidth().height(height),
             shape = ClickableSurfaceDefaults.shape(TileShape),
             scale = TvFocus.scale(LocalLook.current.focusZoom.scale),
             border = tileBorder(),

@@ -224,7 +224,7 @@ class SettingsStore(context: Context) {
             appsLayout = p.str(Keys.APPS_LAYOUT).toEnum(AppsLayout.GRID),
             wallpaper = p.str(Keys.WALLPAPER).toEnum(Wallpaper.MIDNIGHT),
             photoStamp = p.long(Keys.PHOTO_STAMP) ?: 0L,
-            tileStyle = p.str(Keys.TILE_STYLE).toEnum(TileStyle.GLASS),
+            tileStyle = p.str(Keys.TILE_STYLE).toEnum(TileStyle.COLOUR),
             iconShape = p.str(Keys.ICON_SHAPE).toEnum(IconShape.ROUNDED),
             focusZoom = p.str(Keys.FOCUS_ZOOM).toEnum(FocusZoom.STANDARD),
             boxSize = p.str(Keys.BOX_SIZE).toEnum(BoxSize.MEDIUM),

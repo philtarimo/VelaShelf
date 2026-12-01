@@ -2,12 +2,14 @@ package com.example.velashelf.ui.home
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -65,6 +67,7 @@ import com.example.velashelf.data.AppsLayout
 import com.example.velashelf.data.Folder
 import com.example.velashelf.data.HomeClock
 import com.example.velashelf.player.PlaybackStatus
+import com.example.velashelf.player.PreviewGuard
 import com.example.velashelf.data.HomeRow
 import com.example.velashelf.data.HomeState
 import com.example.velashelf.data.LauncherApp
@@ -91,6 +94,8 @@ import kotlin.time.Duration.Companion.seconds
 
 private val SidePadding = 56.dp
 private val ColumnGap = 28.dp
+private val ShelfCardHeight = 140.dp // a little shorter than the media rows, so the shelf fits above Favorites
+private val ShelfHeight = 212.dp // cards, their focus room and the name under the focused one
 private val TrayOverhang = 20.dp // how far the favorites tray extends past the cards
 private val TrayPadding = 12.dp // tray space above and below the cards
 private const val DEFAULT_FOCUS = "__default__"
@@ -115,6 +120,7 @@ private sealed interface Entry {
     val fullWidth: Boolean get() = true
 
     data object Hero : Entry { override val key = "header" }
+    data object Shelf : Entry { override val key = "shelf" }
     data object Favorites : Entry { override val key = FAVORITES }
     class Title(override val key: String, val text: String) : Entry
     class SectionRowEntry(val section: Section) : Entry { override val key = section.key }
@@ -127,7 +133,6 @@ private sealed interface Entry {
         override val fullWidth = false
     }
     class Media(override val key: String, val items: List<MediaItem>) : Entry
-    data object UpNextSetupEntry : Entry { override val key = "upnext:setup" }
     data object Inputs : Entry { override val key = "inputs" }
 }
 
@@ -197,9 +202,9 @@ fun HomeScreen(
     val columns = when (appsLayout) {
         AppsLayout.LARGE -> 3
         AppsLayout.COMPACT -> 8
-        else -> 6
+        else -> 5
     }.plus(delta).coerceAtLeast(2)
-    val favoriteColumns = (6 + delta).coerceAtLeast(3)
+    val favoriteColumns = (5 + delta).coerceAtLeast(3)
     // With Favorites turned off, pinned apps join the others rather than vanishing.
     val gridApps = if (showFavorites) state.grid else state.dock + state.grid
     val sections = remember(gridApps, appsLayout) {
@@ -216,7 +221,11 @@ fun HomeScreen(
         buildList {
             add(Entry.Hero)
             for (row in visibleRows) when (row) {
-                HomeRow.FAVORITES -> add(Entry.Favorites)
+                HomeRow.FAVORITES -> {
+                    // The top shelf: the highlighted favorite's own shows, just above Favorites.
+                    add(Entry.Shelf)
+                    add(Entry.Favorites)
+                }
                 HomeRow.APPS -> {
                     for (section in sections) {
                         if (scrollingRows) {
@@ -227,17 +236,6 @@ fun HomeScreen(
                         }
                     }
                     if (!scrollingRows || sections.isEmpty()) add(Entry.Manage)
-                }
-                HomeRow.UP_NEXT -> when {
-                    tvContent.upNext.isNotEmpty() -> {
-                        add(Entry.Title("upnext:title", "Up Next"))
-                        add(Entry.Media("upnext", tvContent.upNext))
-                    }
-                    // Connecting is a parent's job: a kids viewer doesn't get the button.
-                    tvContent.needsShell && !restricted -> {
-                        add(Entry.Title("upnext:title", "Up Next"))
-                        add(Entry.UpNextSetupEntry)
-                    }
                 }
                 HomeRow.PICKS -> tvContent.picks.forEach { channel: PicksChannel ->
                     add(Entry.Title("picks:${channel.id}:title", channel.name))
@@ -251,6 +249,9 @@ fun HomeScreen(
         }
     }
     val favoritesIndex = plan.indexOf(Entry.Favorites)
+    // Favorites with only the header and the top shelf above them.
+    val favoritesAtTop = favoritesIndex >= 0 &&
+        plan.subList(0, favoritesIndex).all { it == Entry.Hero || it == Entry.Shelf }
 
     fun locate(id: String): Location? {
         if (showFavorites) {
@@ -280,7 +281,25 @@ fun HomeScreen(
     // Live TV highlighted: its live picture shows behind the top of Home.
     var liveTvFocused by remember { mutableStateOf(false) }
     var liveStatus by remember { mutableStateOf(PlaybackStatus.Idle) }
+    // Observed, so it clears as soon as the channel has played properly full screen.
+    val previewPaused = previewChannel?.url?.let { PreviewGuard.isBlocked(it) } == true
     var statusFocused by remember { mutableStateOf(false) }
+
+    // Top shelf: the last highlighted favorite's own shows (part-way ones first, then its picks).
+    // It stays on that app while the viewer moves up into the shelf itself.
+    var shelfAppId by remember { mutableStateOf(lastFocusedId) }
+    val shelfApp = state.dock.firstOrNull { it.id == shelfAppId } ?: state.dock.firstOrNull()
+    val shelfItems = remember(shelfApp?.packageName, tvContent) {
+        val pkg = shelfApp?.packageName
+        if (pkg.isNullOrEmpty() || shelfApp.isFolder || shelfApp.isLiveTv) {
+            emptyList()
+        } else {
+            (tvContent.upNext.filter { it.packageName == pkg } +
+                tvContent.picks.filter { it.packageName == pkg }.flatMap { it.items })
+                .distinctBy { it.id }
+                .take(12)
+        }
+    }
     val openFolder = (state.dock + state.grid).firstOrNull { it.id == openFolderId }
 
     fun tileFocused(id: String) {
@@ -302,8 +321,8 @@ fun HomeScreen(
      * everything above, so it's brought up to sit at the bottom of the screen with what's above in view.
      */
     suspend fun showFavoritesRow() {
-        if (favoritesIndex <= 1) {
-            if (gridState.firstVisibleItemIndex > 1) gridState.scrollToItem(0)
+        if (favoritesAtTop) {
+            if (gridState.firstVisibleItemIndex > 0) gridState.scrollToItem(0)
             return
         }
         val info = gridState.layoutInfo
@@ -379,9 +398,10 @@ fun HomeScreen(
             onLongClick = { menuApp = app },
             onFocused = {
                 if (isFavorite) {
-                    // Favorites right under the header show with the header above them. Below another
-                    // row they may not fit together, and the usual scrolling keeps the card in view.
-                    if (favoritesIndex <= 1) scope.launch { gridState.animateScrollToItem(0) }
+                    shelfAppId = app.id
+                    // Favorites at the top show with the header and top shelf above them. Below
+                    // another row they may not fit together, and the usual scrolling keeps the card in view.
+                    if (favoritesAtTop) scope.launch { gridState.animateScrollToItem(0) }
                 }
                 tileFocused(app.id)
             },
@@ -458,7 +478,7 @@ fun HomeScreen(
         LiveBackdrop(
             channel = previewChannel,
             // Not while Home has faded to the wallpaper: nobody would see it.
-            active = liveTvFocused && !idle,
+            active = liveTvFocused && !idle && !previewPaused,
             onStatus = { liveStatus = it },
             modifier = Modifier.fillMaxWidth().height(maxHeight * 0.62f),
         )
@@ -479,6 +499,7 @@ fun HomeScreen(
                         channel = previewChannel?.takeIf { allTiles.any { it.isLiveTv } },
                         liveActive = liveTvFocused,
                         liveStatus = liveStatus,
+                        previewPaused = previewPaused,
                         modifier = Modifier.bleedHorizontal(SidePadding),
                         statusBar = {
                             StatusBar(
@@ -503,6 +524,27 @@ fun HomeScreen(
                             )
                         },
                     )
+
+                    // Always the same height, so the rows below don't move as favorites change.
+                    Entry.Shelf -> Box(
+                        Modifier.fillMaxWidth().bleedHorizontal(SidePadding).height(ShelfHeight).then(releaseOnFocus),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Crossfade(targetState = shelfApp?.id, animationSpec = tween(300), label = "shelf") { id ->
+                            val app = state.dock.firstOrNull { it.id == id }
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                                when {
+                                    // Live TV has its live picture behind the top instead; folders hold several apps.
+                                    app == null || app.isLiveTv || app.isFolder -> Unit
+                                    // Until device access is connected there are no shows to read.
+                                    // Connecting is a parent's job: a kids viewer doesn't get the button.
+                                    tvContent.needsShell -> if (!restricted) UpNextSetup(SidePadding, actions.onConnectShell, shellBusy)
+                                    shelfItems.isNotEmpty() ->
+                                        MediaRow(shelfItems, rowState("shelf:${app.id}"), SidePadding, ColumnGap / 2, actions.onOpenMedia, ShelfCardHeight)
+                                }
+                            }
+                        }
+                    }
 
                     Entry.Favorites -> Column(Modifier.fillMaxWidth().bleedHorizontal(SidePadding)) {
                         RowTitle("Favorites")
@@ -561,7 +603,7 @@ fun HomeScreen(
                         }
                     }
 
-                    is Entry.SectionTile -> Tile(entry.app, Modifier.padding(vertical = 12.dp))
+                    is Entry.SectionTile -> Tile(entry.app, Modifier.padding(vertical = 4.dp))
 
                     Entry.Manage -> ManageAppsTile(
                         onClick = actions.onManageApps,
@@ -571,10 +613,6 @@ fun HomeScreen(
 
                     is Entry.Media -> Column(Modifier.fillMaxWidth().bleedHorizontal(SidePadding).then(releaseOnFocus)) {
                         MediaRow(entry.items, rowState(entry.key), SidePadding, ColumnGap / 2, actions.onOpenMedia)
-                    }
-
-                    Entry.UpNextSetupEntry -> Column(Modifier.fillMaxWidth().bleedHorizontal(SidePadding).then(releaseOnFocus)) {
-                        UpNextSetup(SidePadding, actions.onConnectShell, shellBusy)
                     }
 
                     Entry.Inputs -> Column(Modifier.fillMaxWidth().bleedHorizontal(SidePadding).then(releaseOnFocus)) {

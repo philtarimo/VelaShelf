@@ -80,7 +80,7 @@ data class LayoutPrefs(
 
 /** How the apps below the Favorites row are arranged. */
 enum class AppsLayout(val title: String, val description: String) {
-    GRID("Grid", "Six cards per row, lined up with Favorites"),
+    GRID("Grid", "Five cards per row, lined up with Favorites"),
     LARGE("Large Cards", "Three big cards per row"),
     COMPACT("Compact", "Eight small cards per row"),
     SHELVES("Shelves", "TV apps and mobile apps in separate scrolling rows"),
@@ -162,7 +162,7 @@ data class AppearancePrefs(
     val appsLayout: AppsLayout = AppsLayout.GRID,
     val wallpaper: Wallpaper = Wallpaper.MIDNIGHT,
     val photoStamp: Long = 0L,
-    val tileStyle: TileStyle = TileStyle.GLASS,
+    val tileStyle: TileStyle = TileStyle.COLOUR,
     val iconShape: IconShape = IconShape.ROUNDED,
     val focusZoom: FocusZoom = FocusZoom.STANDARD,
     val boxSize: BoxSize = BoxSize.MEDIUM,
@@ -185,15 +185,17 @@ data class AppearancePrefs(
 
 /** The rows Home can show, in the order the user picked. */
 enum class HomeRow(val title: String, val description: String) {
-    FAVORITES("Favorites", "Your pinned apps in the glass tray"),
-    UP_NEXT("Up Next", "Shows and films you're part-way through, from apps that share them"),
+    FAVORITES("Favorites", "Your pinned apps, with the highlighted app's shows above them"),
     APPS("Apps", "Everything else you've installed"),
     INPUTS("Inputs", "HDMI and other TV inputs"),
     PICKS("Picks", "Suggestions your apps publish to the TV"),
 }
 
-/** Up Next leads: picking up where you left off is what Home is most often for. */
-val DEFAULT_ROW_ORDER = listOf(HomeRow.UP_NEXT, HomeRow.FAVORITES, HomeRow.APPS, HomeRow.INPUTS, HomeRow.PICKS)
+/**
+ * Favorites lead. There is no separate Up Next row: a highlighted favorite's own shows (part-way
+ * ones first) appear above Favorites, in the top shelf.
+ */
+val DEFAULT_ROW_ORDER = listOf(HomeRow.FAVORITES, HomeRow.APPS, HomeRow.INPUTS, HomeRow.PICKS)
 
 data class RowsPrefs(
     val order: List<HomeRow> = DEFAULT_ROW_ORDER,

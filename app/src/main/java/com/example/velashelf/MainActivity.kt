@@ -62,6 +62,7 @@ import com.example.velashelf.data.SettingsStore
 import com.example.velashelf.data.ThemeMode
 import com.example.velashelf.data.Wallpaper
 import com.example.velashelf.player.AudioMode
+import com.example.velashelf.player.PreviewGuard
 import com.example.velashelf.ui.components.ChoiceDialog
 import com.example.velashelf.ui.components.GlassButton
 import com.example.velashelf.ui.components.GlassCard
@@ -148,6 +149,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Before anything can start a preview: notices if the last one took the app down.
+        PreviewGuard.init(this)
 
         ContextCompat.registerReceiver(
             this,

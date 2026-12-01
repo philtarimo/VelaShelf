@@ -42,7 +42,7 @@ fun HomeRowsScreen(vm: LauncherViewModel) {
     val content by vm.tvContent.collectAsStateWithLifecycle()
     SettingsPage(
         "Home Rows",
-        "Choose what Home shows below the hero, and the order. Rows with nothing to show stay out of the way.",
+        "Choose what Home shows, and the order. Rows with nothing to show stay out of the way.",
     ) { first ->
         SettingsSection("Rows, top to bottom") {
             rows.order.forEachIndexed { i, row ->
@@ -50,7 +50,7 @@ fun HomeRowsScreen(vm: LauncherViewModel) {
                     GlassRow(
                         title = row.title,
                         subtitle = row.description + when {
-                            row == HomeRow.UP_NEXT && content.needsShell -> " · Needs Device Access (Start-up & Access)"
+                            row == HomeRow.FAVORITES && content.needsShell -> " · Shows need Device Access (Start-up & Access)"
                             row == HomeRow.INPUTS && content.inputs.isEmpty() -> " · No inputs on this device"
                             else -> ""
                         },

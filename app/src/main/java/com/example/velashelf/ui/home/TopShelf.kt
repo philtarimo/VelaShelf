@@ -61,6 +61,8 @@ fun HomeHeader(
     channel: PreviewChannel?,
     liveActive: Boolean,
     liveStatus: PlaybackStatus,
+    /** The preview of this channel is off because it crashed the app last time. */
+    previewPaused: Boolean,
     statusBar: @Composable BoxScope.() -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -75,6 +77,7 @@ fun HomeHeader(
                 LiveLine(
                     channel,
                     liveStatus,
+                    previewPaused,
                     Modifier.padding(top = if (headingClock) 8.dp else 0.dp).graphicsLayer { this.alpha = alpha },
                 )
             }
@@ -97,16 +100,17 @@ private fun HeadingClock() {
 
 /** "● LIVE  4.1 WRAL · Press OK to watch", or how tuning is going. */
 @Composable
-private fun LiveLine(channel: PreviewChannel, status: PlaybackStatus, modifier: Modifier = Modifier) {
+private fun LiveLine(channel: PreviewChannel, status: PlaybackStatus, paused: Boolean, modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(8.dp).clip(CircleShape).background(LiveRed))
         Spacer(Modifier.width(8.dp))
         Text("LIVE", style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 2.sp, shadow = TextShadow), color = LiveRed)
         Spacer(Modifier.width(12.dp))
         val name = listOf(channel.number, channel.name).filter { it.isNotBlank() }.joinToString("  ")
-        val hint = when (status) {
-            PlaybackStatus.Buffering -> "Tuning…"
-            PlaybackStatus.Error -> "Signal unavailable"
+        val hint = when {
+            paused -> "Preview paused · Press OK to watch"
+            status == PlaybackStatus.Buffering -> "Tuning…"
+            status == PlaybackStatus.Error -> "Signal unavailable"
             else -> "Press OK to watch"
         }
         Text(

@@ -206,7 +206,7 @@ fun AppTile(
         Text(
             app.label,
             modifier = Modifier
-                .padding(top = 14.dp)
+                .padding(top = 10.dp)
                 .graphicsLayer { alpha = labelAlpha },
             style = MaterialTheme.typography.labelLarge,
             color = TextPrimary,
