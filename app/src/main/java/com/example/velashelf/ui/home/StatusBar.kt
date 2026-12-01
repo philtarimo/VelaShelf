@@ -2,7 +2,7 @@ package com.example.velashelf.ui.home
 
 import android.text.format.DateFormat
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -32,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -81,6 +82,8 @@ fun StatusBar(
     onSettings: () -> Unit,
     modifier: Modifier = Modifier,
     showClock: Boolean = true,
+    /** Hold the clock's place even while it's hidden (for a clock that fades in and out). */
+    keepClockSpace: Boolean = false,
     weather: WeatherNow? = null,
     onWeather: () -> Unit = {},
     profile: Profile? = null,
@@ -110,8 +113,16 @@ fun StatusBar(
             }
             // Small and on one line with the buttons: the time is there to glance at, not to compete
             // with the app on show. The large time and date are on the Ambient screen.
-            AnimatedVisibility(showClock, enter = fadeIn(tween(250)), exit = fadeOut(tween(200))) {
-                Text(clock.time, style = MaterialTheme.typography.titleLarge, color = TextPrimary, modifier = Modifier.padding(horizontal = 4.dp))
+            if (showClock || keepClockSpace) {
+                // When it comes and goes, only the text fades: its space stays, so the weather beside it
+                // doesn't slide about under the viewer's focus.
+                val clockAlpha by animateFloatAsState(if (showClock) 1f else 0f, tween(250), label = "clock")
+                Text(
+                    clock.time,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = TextPrimary,
+                    modifier = Modifier.padding(horizontal = 4.dp).graphicsLayer { alpha = clockAlpha },
+                )
             }
             if (profile != null) {
                 Surface(

@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -210,7 +211,7 @@ fun HomeScreen(
         }.filter { it.apps.isNotEmpty() }
     }
 
-    val plan: List<Entry> = remember(sections, visibleRows, tvContent, scrollingRows) {
+    val plan: List<Entry> = remember(sections, visibleRows, tvContent, scrollingRows, restricted) {
         buildList {
             add(Entry.Hero)
             for (row in visibleRows) when (row) {
@@ -231,7 +232,8 @@ fun HomeScreen(
                         add(Entry.Title("upnext:title", "Up Next"))
                         add(Entry.Media("upnext", tvContent.upNext))
                     }
-                    tvContent.needsShell -> {
+                    // Connecting is a parent's job: a kids viewer doesn't get the button.
+                    tvContent.needsShell && !restricted -> {
                         add(Entry.Title("upnext:title", "Up Next"))
                         add(Entry.UpNextSetupEntry)
                     }
@@ -291,6 +293,27 @@ fun HomeScreen(
         if (it.hasFocus && pendingFocus?.landed == true) pendingFocus = null
     }
 
+    val density = LocalDensity.current
+    /**
+     * Brings the Favorites tray fully on screen. Right under the hero, that means scrolling to the
+     * top so the hero shows too. With a row above it (Up Next), the tray may not fit with the
+     * hero, so it's brought up to sit at the bottom of the screen with what's above in view.
+     */
+    suspend fun showFavoritesRow() {
+        if (favoritesIndex <= 1) {
+            if (gridState.firstVisibleItemIndex > 1) gridState.scrollToItem(0)
+            return
+        }
+        val info = gridState.layoutInfo
+        val viewport = info.viewportSize.height
+        val tray = info.visibleItemsInfo.firstOrNull { it.key == FAVORITES }
+        if (tray != null && tray.offset.y >= 0 && tray.offset.y + tray.size.height <= viewport) return
+        gridState.scrollToItem(favoritesIndex)
+        val placed = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == FAVORITES } ?: return
+        val room = viewport - placed.offset.y - placed.size.height - with(density) { 16.dp.roundToPx() }
+        if (room > 0) gridState.scrollBy(-room.toFloat())
+    }
+
     LaunchedEffect(pendingFocus, state, appsLayout, plan) {
         val request = pendingFocus ?: return@LaunchedEffect
         if (!state.loaded) return@LaunchedEffect
@@ -320,7 +343,7 @@ fun HomeScreen(
         when {
             place.row == FAVORITES -> {
                 if (dockState.layoutInfo.visibleItemsInfo.none { it.key == target }) dockState.scrollToItem(place.index)
-                if (gridState.firstVisibleItemIndex > favoritesIndex.coerceAtLeast(1)) gridState.scrollToItem(0)
+                showFavoritesRow()
             }
             scrollingRows -> {
                 if (gridState.layoutInfo.visibleItemsInfo.none { it.key == place.row }) {
@@ -355,8 +378,9 @@ fun HomeScreen(
             onFocused = {
                 if (isFavorite) {
                     heroId = app.id
-                    // Favorites always show with the full hero above them.
-                    scope.launch { gridState.animateScrollToItem(0) }
+                    // Favorites right under the hero show with the full hero above them. Below another
+                    // row they may not fit together, and the usual scrolling keeps the card in view.
+                    if (favoritesIndex <= 1) scope.launch { gridState.animateScrollToItem(0) }
                 }
                 tileFocused(app.id)
             },
@@ -369,7 +393,6 @@ fun HomeScreen(
     // On TVs Compose pins the focused item 30% down its scroll container, which would push the
     // hero off screen as soon as a favorite is focused. Scroll only as far as needed instead,
     // keeping room below the card for its name.
-    val density = LocalDensity.current
     val bringIntoView = remember(density) {
         val before = with(density) { 24.dp.toPx() }
         val after = with(density) { 56.dp.toPx() }
@@ -465,6 +488,7 @@ fun HomeScreen(
                                     HomeClock.TOP_ROW -> statusFocused || heroApp == null
                                     else -> false
                                 },
+                                keepClockSpace = look.homeClock == HomeClock.TOP_ROW,
                                 modifier = releaseOnFocus
                                     .onFocusChanged { statusFocused = it.hasFocus }
                                     .align(Alignment.TopEnd)
