@@ -59,6 +59,7 @@ class SettingsStore(context: Context) {
         const val BLUR = "look_blur"
         const val DIM = "look_dim"
         const val HOME_CLOCK = "look_home_clock"
+        const val CLICK_SOUNDS = "look_click_sounds"
         const val ROWS_ORDER = "rows_order"
         const val ROWS_HIDDEN = "rows_hidden"
 
@@ -242,6 +243,7 @@ class SettingsStore(context: Context) {
             blur = p.int(Keys.BLUR) ?: 0,
             dim = p.int(Keys.DIM) ?: 45,
             homeClock = p.str(Keys.HOME_CLOCK).toEnum(HomeClock.CORNER),
+            clickSounds = p.bool(Keys.CLICK_SOUNDS) ?: false,
         )
 
     /**
@@ -267,6 +269,7 @@ class SettingsStore(context: Context) {
             putInt(Keys.BLUR, new.blur)
             putInt(Keys.DIM, new.dim)
             putStr(Keys.HOME_CLOCK, new.homeClock.name)
+            putBool(Keys.CLICK_SOUNDS, new.clickSounds)
         }
     }
 

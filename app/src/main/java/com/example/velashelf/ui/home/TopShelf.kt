@@ -68,7 +68,7 @@ fun HomeHeader(
 ) {
     Box(modifier.fillMaxWidth().padding(bottom = 8.dp)) {
         // Kept to the left part of the row so a long channel name can't run under the status row.
-        Column(Modifier.align(Alignment.TopStart).fillMaxWidth(0.62f).padding(start = 64.dp, top = 44.dp)) {
+        Column(Modifier.align(Alignment.TopStart).fillMaxWidth(0.62f).padding(start = 60.dp, top = 44.dp)) {
             if (headingClock) HeadingClock()
             // Its space is kept whenever there's a channel to show, so the rows below don't move
             // as Live TV is highlighted and left.

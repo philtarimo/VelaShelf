@@ -1,5 +1,7 @@
 package com.example.velashelf
 
+import com.example.velashelf.data.DaySegment
+import kotlinx.coroutines.flow.flow
 import androidx.core.content.edit
 import android.app.Application
 import android.content.Context
@@ -15,6 +17,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.velashelf.data.AmbientPrefs
+import com.example.velashelf.data.isLight
 import com.example.velashelf.data.AppArtwork
 import com.example.velashelf.data.AppRepository
 import com.example.velashelf.data.AppearancePrefs
@@ -155,8 +158,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** The UI accent, taken from the wallpaper; null when matching is off or it has no colour. */
-    val accent: StateFlow<Color?> = combine(appearance, wallpaperBitmap) { look, bitmap ->
-        val light = look.themeMode == com.example.velashelf.data.ThemeMode.DAYLIGHT
+    // The part of the day, so the accent is picked again when Automatic switches Night and Daylight.
+    private val daySegment = flow {
+        while (true) {
+            emit(DaySegment.now())
+            delay(1.minutes)
+        }
+    }.distinctUntilChanged()
+
+    val accent: StateFlow<Color?> = combine(appearance, wallpaperBitmap, daySegment) { look, bitmap, segment ->
+        val light = look.themeMode.isLight(segment)
         when {
             !look.matchWallpaper -> null
             bitmap != null -> withContext(Dispatchers.Default) { AccentPicker.fromBitmap(bitmap, light) }

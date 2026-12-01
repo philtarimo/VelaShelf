@@ -1,5 +1,12 @@
 package com.example.velashelf
 
+import com.example.velashelf.ui.components.FocusClicks
+import com.example.velashelf.ui.components.FocusMotion
+import com.example.velashelf.ui.components.FlowWallpaper
+import com.example.velashelf.ui.components.moodOf
+import com.example.velashelf.data.isLight
+import com.example.velashelf.data.DaySegment
+import androidx.compose.runtime.produceState
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
@@ -59,7 +66,6 @@ import com.example.velashelf.data.LauncherApp
 import com.example.velashelf.data.MediaItem
 import com.example.velashelf.data.Profile
 import com.example.velashelf.data.SettingsStore
-import com.example.velashelf.data.ThemeMode
 import com.example.velashelf.data.Wallpaper
 import com.example.velashelf.player.AudioMode
 import com.example.velashelf.player.PreviewGuard
@@ -179,7 +185,7 @@ class MainActivity : ComponentActivity() {
         // Apply the saved theme before the first frame, so Daylight doesn't flash dark. The
         // settings file is tiny; the timeout only guards against a stuck disk.
         runBlocking { withTimeoutOrNull(400.milliseconds) { SettingsStore(this@MainActivity).appearance.first() } }?.let { look ->
-            ThemeState.palette = if (look.themeMode == ThemeMode.DAYLIGHT) DaylightPalette else NightPalette
+            ThemeState.palette = if (look.themeMode.isLight()) DaylightPalette else NightPalette
         }
         setContent { Root() }
     }
@@ -210,7 +216,15 @@ class MainActivity : ComponentActivity() {
         val artEpoch by vm.artEpoch.collectAsStateWithLifecycle()
         val scope = rememberCoroutineScope()
 
-        val light = look.themeMode == ThemeMode.DAYLIGHT
+        // The part of the day: checked each minute, but it only changes a few times a day, so it
+        // only redraws Home then (for the Automatic theme and the wallpaper's mood).
+        val daySegment by produceState(DaySegment.now()) {
+            while (true) {
+                delay(1.minutes)
+                value = DaySegment.now()
+            }
+        }
+        val light = look.themeMode.isLight(daySegment)
         SideEffect {
             ThemeState.palette = if (light) DaylightPalette else NightPalette
             ThemeState.accent = accent
@@ -373,8 +387,8 @@ class MainActivity : ComponentActivity() {
             ?.let { PreviewChannel(tvPrefs.lastChannelNumber.orEmpty(), tvPrefs.lastChannelName.orEmpty(), it) }
             ?: liveTv.channels.firstOrNull()?.let { PreviewChannel(it.number, it.name, it.url) }
 
-        val wallpaper = remember(look.wallpaper, photo, look.dim, light) {
-            WallpaperPaint(look.wallpaper.colors, photo, look.dim / 100f, light)
+        val wallpaper = remember(look.wallpaper, photo, look.dim, light, daySegment) {
+            WallpaperPaint(look.wallpaper.colors, photo, look.dim / 100f, light, mood = moodOf(daySegment, light))
         }
         val video = look.videoUri.takeIf { look.wallpaper == Wallpaper.VIDEO }
 
@@ -385,7 +399,11 @@ class MainActivity : ComponentActivity() {
                 Modifier
                     .fillMaxSize()
                     // Sees every press before the focused item does (focus is always inside).
-                    .onPreviewKeyEvent { noteKey(it.nativeKeyEvent) }
+                    .onPreviewKeyEvent {
+                        FocusMotion.note(it.nativeKeyEvent)
+                        if (look.clickSounds && !watching) FocusClicks.play(it.nativeKeyEvent)
+                        noteKey(it.nativeKeyEvent)
+                    }
                     .background(Ink)
                     .drawBehind { drawWallpaper(wallpaper, size) },
             ) {
@@ -393,6 +411,7 @@ class MainActivity : ComponentActivity() {
                     VideoWallpaper(video, Modifier.fillMaxSize())
                     Canvas(Modifier.fillMaxSize()) { drawWallpaperScrim(wallpaper, size, hasPicture = true) }
                 }
+                if (look.wallpaper == Wallpaper.FLOW && !watching) FlowWallpaper(Modifier.fillMaxSize())
                 CompositionLocalProvider(
                     LocalWallpaper provides wallpaper,
                     LocalLook provides look,

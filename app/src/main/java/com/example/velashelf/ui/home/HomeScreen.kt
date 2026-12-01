@@ -1,5 +1,16 @@
 package com.example.velashelf.ui.home
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import kotlin.time.Duration.Companion.milliseconds
+import com.example.velashelf.R
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.Crossfade
@@ -100,6 +111,9 @@ private val ShelfHeight = 212.dp // cards, their focus room and the name under t
 private val TrayOverhang = 20.dp // how far the favorites tray extends past the cards
 private val TrayPadding = 12.dp // tray space above and below the cards
 private const val DEFAULT_FOCUS = "__default__"
+
+// Whether the start-up animation has played in this run of the app.
+private var introPlayed = false
 private const val FAVORITES = "dock"
 
 /** A titled run of apps. Grid layouts have one; Shelves has one per app type. */
@@ -463,6 +477,20 @@ fun HomeScreen(
     // Idle: the rows fade away so the wallpaper (or video) has the screen to itself.
     val contentAlpha by animateFloatAsState(if (idle) 0f else 1f, tween(if (idle) 1600 else 250), label = "idle")
 
+    // Start-up animation: once, when the TV has just been turned on. Android can also restart the
+    // launcher later (on a low-memory stick, after a big game); replaying the logo then would look
+    // like a crash, so it's skipped unless the TV booted in the last few minutes.
+    val intro = remember {
+        if (android.os.SystemClock.elapsedRealtime() > 4 * 60_000L) introPlayed = true
+        Animatable(if (introPlayed) 1f else 0f)
+    }
+    LaunchedEffect(state.loaded) {
+        if (!state.loaded || introPlayed) return@LaunchedEffect
+        introPlayed = true
+        delay(350.milliseconds)
+        intro.animateTo(1f, tween(1300, easing = FastOutSlowInEasing))
+    }
+
     BoxWithConstraints(
         Modifier.fillMaxSize().graphicsLayer { alpha = contentAlpha }.drawBehind {
             val glow = ambient.value
@@ -519,7 +547,15 @@ fun HomeScreen(
             horizontalArrangement = Arrangement.spacedBy(ColumnGap),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(plan, key = { it.key }, span = { if (it.fullWidth) GridItemSpan(maxLineSpan) else GridItemSpan(1) }) { entry ->
+            itemsIndexed(plan, key = { _, it -> it.key }, span = { _, it -> if (it.fullWidth) GridItemSpan(maxLineSpan) else GridItemSpan(1) }) { index, entry ->
+              // On the first Home of the day's start-up, the rows rise into place one after another.
+              Box(
+                  Modifier.graphicsLayer {
+                      val t = (intro.value * 1.6f - index.coerceAtMost(8) * 0.1f).coerceIn(0f, 1f)
+                      alpha = t
+                      translationY = (1f - t) * 28.dp.toPx()
+                  },
+              ) {
                 when (entry) {
                     Entry.Hero -> HomeHeader(
                         headingClock = look.homeClock == HomeClock.HEADING,
@@ -548,7 +584,7 @@ fun HomeScreen(
                                 modifier = releaseOnFocus
                                     .onFocusChanged { statusFocused = it.hasFocus }
                                     .align(Alignment.TopEnd)
-                                    .padding(top = 32.dp, end = SidePadding + 8.dp),
+                                    .padding(top = 32.dp, end = SidePadding + 4.dp),
                             )
                         },
                     )
@@ -575,7 +611,10 @@ fun HomeScreen(
                                         )
                                     }
                                     shelfItems.isNotEmpty() ->
-                                        MediaRow(shelfItems, rowState("shelf:${app.id}"), SidePadding, ColumnGap / 2, actions.onOpenMedia, ShelfCardHeight)
+                                        MediaRow(
+                                            shelfItems, rowState("shelf:${app.id}"), SidePadding, ColumnGap / 2,
+                                            actions.onOpenMedia, ShelfCardHeight, featureFirst = true,
+                                        )
                                 }
                             }
                         }
@@ -654,6 +693,22 @@ fun HomeScreen(
                         InputsRow(tvContent.inputs, rowState("inputs"), SidePadding, ColumnGap / 2, actions.onOpenInput)
                     }
                 }
+              }
+            }
+        }
+
+        // Start-up: the VelaShelf mark on black, giving way to Home as its rows rise in.
+        val splash = 1f - (intro.value * 3f).coerceAtMost(1f)
+        if (splash > 0f) {
+            Box(
+                Modifier.fillMaxSize().graphicsLayer { alpha = splash }.background(Color.Black),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    painterResource(R.mipmap.ic_launcher),
+                    contentDescription = null,
+                    modifier = Modifier.size(150.dp).clip(RoundedCornerShape(34.dp)),
+                )
             }
         }
       }

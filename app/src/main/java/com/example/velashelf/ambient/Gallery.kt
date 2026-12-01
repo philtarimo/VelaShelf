@@ -58,63 +58,109 @@ import kotlin.time.Duration.Companion.seconds
 class GalleryPiece(val image: ImageBitmap, val title: String?, val credit: String?)
 
 /**
- * Public-domain paintings from the Art Institute of Chicago's open-access collection (CC0, no
- * account or key needed). The best-known paintings come first in its search, so a random page
- * among the first few dozen keeps the Gallery to well-known works.
+ * Pictures for the Gallery's collections, all free to show:
+ *  - paintings and prints from the Art Institute of Chicago's open-access collection (CC0, no
+ *    account or key). Its search puts the best-known works first, so a random page among the
+ *    first few dozen keeps each collection to well-known pieces;
+ *  - space photos from NASA's image library (NASA images are public domain).
  */
 object MuseumArt {
     private const val TAG = "MuseumArt"
     private const val SEARCH = "https://api.artic.edu/api/v1/artworks/search"
-    private const val PAGES = 20
+    private const val NASA = "https://images-api.nasa.gov/search"
     private const val PER_PAGE = 40
 
-    private class Work(val title: String, val artist: String?, val date: String?, val imageId: String)
+    private class Work(val title: String, val credit: String?, val imageUrl: String)
 
     private val queue = ArrayDeque<Work>()
+    private var queueFor: String? = null
 
-    /** The next painting, or the last one shown when the museum can't be reached (offline). */
-    suspend fun next(context: Context): GalleryPiece? = withContext(Dispatchers.IO) {
+    /** The next picture for [collection], or the last one shown when offline. */
+    suspend fun next(context: Context, collection: GallerySource): GalleryPiece? = withContext(Dispatchers.IO) {
         repeat(3) {
-            val work = nextWork() ?: return@repeat
-            val bytes = runCatching { Http.getBytes(imageUrl(work.imageId), timeoutMs = 20000, maxBytes = 8 * 1024 * 1024) }
+            val work = nextWork(collection) ?: return@repeat
+            val bytes = runCatching { Http.getBytes(work.imageUrl, timeoutMs = 20000, maxBytes = 8 * 1024 * 1024) }
                 .onFailure { Log.w(TAG, "image failed: ${it.message}") }
                 .getOrNull() ?: return@repeat
             val bitmap = decode(bytes) ?: return@repeat
-            val credit = listOfNotNull(work.artist, work.date).joinToString(", ").ifBlank { null }
-            keep(context, bytes, work.title, credit)
-            return@withContext GalleryPiece(bitmap.asImageBitmap(), work.title, credit)
+            keep(context, bytes, work.title, work.credit)
+            return@withContext GalleryPiece(bitmap.asImageBitmap(), work.title, work.credit)
         }
         lastShown(context)
     }
 
-    private fun nextWork(): Work? {
+    private fun nextWork(collection: GallerySource): Work? {
+        // Seasonal changes its search with the season, so it counts as a new collection then.
+        val search = museumSearch(collection)
+        val key = "${collection.name}:${search?.first}"
+        if (key != queueFor) {
+            queue.clear()
+            queueFor = key
+        }
         if (queue.isEmpty()) {
-            val page = Random.nextInt(1, PAGES + 1)
-            val url = SEARCH + "?q=painting" +
-                "&" + URLEncoder.encode("query[term][is_public_domain]", "UTF-8") + "=true" +
-                "&fields=title,artist_title,date_display,image_id,artwork_type_title" +
-                "&limit=$PER_PAGE&page=$page"
             val found = runCatching {
-                val data = JSONObject(Http.getString(url, timeoutMs = 15000, maxBytes = 2 * 1024 * 1024)).optJSONArray("data") ?: JSONArray()
-                (0 until data.length()).mapNotNull { i ->
-                    val o = data.optJSONObject(i) ?: return@mapNotNull null
-                    val imageId = o.optString("image_id").takeIf { it.isNotBlank() && it != "null" } ?: return@mapNotNull null
-                    if (o.optString("artwork_type_title") != "Painting") return@mapNotNull null
-                    Work(
-                        title = o.optString("title").ifBlank { "Untitled" },
-                        artist = o.optString("artist_title").takeIf { it.isNotBlank() && it != "null" },
-                        date = o.optString("date_display").takeIf { it.isNotBlank() && it != "null" },
-                        imageId = imageId,
-                    )
-                }
+                if (collection == GallerySource.SPACE) nasa() else search?.let { (q, type) -> museum(q, type) }.orEmpty()
             }.onFailure { Log.w(TAG, "search failed: ${it.message}") }.getOrDefault(emptyList())
             queue.addAll(found.shuffled())
         }
         return queue.removeFirstOrNull()
     }
 
-    /** IIIF image at 1686 px wide, the museum's larger standard size: sharp on a 1080p TV. */
-    private fun imageUrl(id: String) = "https://www.artic.edu/iiif/2/$id/full/1686,/0/default.jpg"
+    /** The museum search and the kind of work to keep, for a collection. */
+    private fun museumSearch(collection: GallerySource): Pair<String, String>? = when (collection) {
+        GallerySource.MUSEUM -> "painting" to "Painting"
+        GallerySource.IMPRESSIONISTS -> "impressionism" to "Painting"
+        GallerySource.LANDSCAPES -> "landscape" to "Painting"
+        GallerySource.JAPANESE_PRINTS -> "Japanese woodblock" to "Print"
+        GallerySource.SEASONAL -> when (java.util.Calendar.getInstance().get(java.util.Calendar.MONTH)) {
+            11, 0, 1 -> "winter snow"
+            2, 3, 4 -> "spring flowers"
+            5, 6, 7 -> "summer sea"
+            else -> "autumn"
+        } to "Painting"
+        GallerySource.SPACE, GallerySource.WALLPAPER -> null
+    }
+
+    private fun museum(query: String, type: String): List<Work> {
+        val url = SEARCH + "?q=" + URLEncoder.encode(query, "UTF-8") +
+            "&" + URLEncoder.encode("query[term][is_public_domain]", "UTF-8") + "=true" +
+            "&fields=title,artist_title,date_display,image_id,artwork_type_title" +
+            "&limit=$PER_PAGE&page=${Random.nextInt(1, 11)}"
+        val data = JSONObject(Http.getString(url, timeoutMs = 15000, maxBytes = 2 * 1024 * 1024)).optJSONArray("data") ?: JSONArray()
+        return (0 until data.length()).mapNotNull { i ->
+            val o = data.optJSONObject(i) ?: return@mapNotNull null
+            val imageId = o.optString("image_id").takeIf { it.isNotBlank() && it != "null" } ?: return@mapNotNull null
+            if (o.optString("artwork_type_title") != type) return@mapNotNull null
+            val artist = o.optString("artist_title").takeIf { it.isNotBlank() && it != "null" }
+            val date = o.optString("date_display").takeIf { it.isNotBlank() && it != "null" }
+            Work(
+                title = o.optString("title").ifBlank { "Untitled" },
+                credit = listOfNotNull(artist, date).joinToString(", ").ifBlank { null },
+                // IIIF at 1686 px wide, the museum's larger standard size: sharp on a 1080p TV.
+                imageUrl = "https://www.artic.edu/iiif/2/$imageId/full/1686,/0/default.jpg",
+            )
+        }
+    }
+
+    private fun nasa(): List<Work> {
+        val topic = listOf("nebula", "galaxy", "earth from space", "hubble", "aurora from space", "saturn").random()
+        val url = NASA + "?q=" + URLEncoder.encode(topic, "UTF-8") + "&media_type=image&page_size=40&page=${Random.nextInt(1, 4)}"
+        val items = JSONObject(Http.getString(url, timeoutMs = 15000, maxBytes = 4 * 1024 * 1024))
+            .optJSONObject("collection")?.optJSONArray("items") ?: return emptyList()
+        return (0 until items.length()).mapNotNull { i ->
+            val item = items.optJSONObject(i) ?: return@mapNotNull null
+            val data = item.optJSONArray("data")?.optJSONObject(0) ?: return@mapNotNull null
+            val links = item.optJSONArray("links") ?: return@mapNotNull null
+            // The 1280-px "medium" copy: sharp enough on a TV, and light to download.
+            val image = (0 until links.length()).mapNotNull { links.optJSONObject(it)?.optString("href") }
+                .firstOrNull { it.endsWith("~medium.jpg") } ?: return@mapNotNull null
+            Work(
+                title = data.optString("title").ifBlank { "Space" },
+                credit = data.optString("secondary_creator").ifBlank { "NASA" },
+                imageUrl = image,
+            )
+        }
+    }
 
     private fun decode(bytes: ByteArray): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -153,13 +199,15 @@ object MuseumArt {
 fun GalleryScene(prefs: AmbientPrefs, wallpaper: ImageBitmap?, corner: @Composable (Modifier) -> Unit) {
     val context = LocalContext.current
     val useWallpaper = prefs.gallerySource == GallerySource.WALLPAPER && wallpaper != null
-    val piece by produceState<GalleryPiece?>(null, useWallpaper, wallpaper) {
+    val piece by produceState<GalleryPiece?>(null, useWallpaper, wallpaper, prefs.gallerySource) {
         if (useWallpaper) {
             value = GalleryPiece(wallpaper, null, null)
             return@produceState
         }
         while (true) {
-            MuseumArt.next(context)?.let { value = it }
+            // "Your Wallpaper" with no picture to frame (a colour or video wallpaper) hangs paintings instead.
+            val collection = if (prefs.gallerySource == GallerySource.WALLPAPER) GallerySource.MUSEUM else prefs.gallerySource
+            MuseumArt.next(context, collection)?.let { value = it }
             // Try again soon if nothing could be shown yet (no network at all).
             delay(if (value == null) 30.seconds else 4.minutes)
         }
@@ -178,7 +226,8 @@ fun GalleryScene(prefs: AmbientPrefs, wallpaper: ImageBitmap?, corner: @Composab
                     Modifier.fillMaxSize().offset(nudge.first.dp, nudge.second.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    FramedPicture(shown, prefs, maxWidth * 0.74f, maxHeight * 0.76f)
+                    // Leaves the corners free for the clock (top left) and the caption (bottom right).
+                    FramedPicture(shown, prefs, maxWidth * 0.64f, maxHeight * 0.66f)
                     if (prefs.caption && shown.title != null) {
                         Caption(shown, Modifier.align(Alignment.BottomEnd).padding(end = 56.dp, bottom = 36.dp))
                     }

@@ -1,5 +1,9 @@
 package com.example.velashelf.ui.home
 
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.animation.animateColorAsState
 import android.text.format.DateFormat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
@@ -220,10 +224,17 @@ private fun RotatingChip(lines: List<String>, maxWidth: Int) {
 
 @Composable
 private fun NowPlayingChip(playing: NowPlaying, onPlayPause: () -> Unit) {
+    // The chip takes on the cover's colour, so it changes with each song.
+    val cover = remember(playing.art) { playing.art?.let { averageColour(it) } }
+    val fill by animateColorAsState(
+        (cover?.let { lerp(GlassPanel, it, 0.55f) } ?: GlassPanel).copy(alpha = 0.78f),
+        tween(600),
+        label = "nowPlayingFill",
+    )
     Row(
         Modifier
             .clip(RoundedCornerShape(50))
-            .background(GlassPanel.copy(alpha = 0.72f))
+            .background(fill)
             .border(1.dp, GlassStroke, RoundedCornerShape(50))
             .padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -285,3 +296,13 @@ internal fun rememberClock(): ClockText {
 
 /** [period] is AM / PM, or null on a 24-hour clock; [hour] is 0-23. */
 internal data class ClockText(val time: String, val date: String, val period: String?, val hour: Int)
+
+/** The cover's overall colour: the picture shrunk to a single pixel. */
+private fun averageColour(art: ImageBitmap): Color? = runCatching {
+    var bitmap = art.asAndroidBitmap()
+    if (android.os.Build.VERSION.SDK_INT >= 26 && bitmap.config == android.graphics.Bitmap.Config.HARDWARE) {
+        bitmap = bitmap.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+    }
+    val pixel = android.graphics.Bitmap.createScaledBitmap(bitmap, 1, 1, true)
+    Color(pixel.getPixel(0, 0)).copy(alpha = 1f)
+}.getOrNull()

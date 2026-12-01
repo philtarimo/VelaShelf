@@ -1,5 +1,6 @@
 package com.example.velashelf.ambient
 
+import com.example.velashelf.ui.components.FlowWallpaper
 import android.os.Bundle
 import android.service.dreams.DreamService
 import android.view.KeyEvent
@@ -119,6 +120,7 @@ fun AmbientScene() {
                     translationX = (drift - 0.5f) * size.width * 0.04f
                 },
             ) { drawWallpaper(paint, size) }
+            if (look.wallpaper == Wallpaper.FLOW) FlowWallpaper(Modifier.fillMaxSize())
         }
         if (prefs.showClock || weather != null) {
             Box(Modifier.fillMaxSize().padding(72.dp)) {

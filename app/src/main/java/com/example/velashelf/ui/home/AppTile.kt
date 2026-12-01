@@ -1,5 +1,10 @@
 package com.example.velashelf.ui.home
 
+import com.example.velashelf.ui.components.FocusMotion
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -130,14 +135,22 @@ fun AppTile(
     val glowColor = tint?.copy(alpha = 0.6f) ?: FocusGlow
     val pulse = focusPulse(focused)
 
-    // A band of light sweeps across the card once each time it gains focus.
+    // A band of light sweeps across the card once each time it gains focus, the same way the
+    // viewer moved; and the card swings in slightly from that side before settling flat.
     val sheen = remember { Animatable(SHEEN_DONE) }
+    val tilt = remember { Animatable(0f) }
+    var sweepLeft by remember { mutableStateOf(false) }
     LaunchedEffect(focused) {
         if (focused) {
+            val direction = FocusMotion.direction
+            sweepLeft = direction < 0
             sheen.snapTo(SHEEN_START)
-            sheen.animateTo(SHEEN_DONE, tween(durationMillis = 850, easing = FastOutSlowInEasing))
+            launch { sheen.animateTo(SHEEN_DONE, tween(durationMillis = 850, easing = FastOutSlowInEasing)) }
+            tilt.snapTo(direction * 7f)
+            tilt.animateTo(0f, spring(dampingRatio = 0.55f, stiffness = 260f))
         } else {
             sheen.snapTo(SHEEN_DONE)
+            tilt.snapTo(0f)
         }
     }
 
@@ -150,7 +163,12 @@ fun AppTile(
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
                 .focusRequester(focusRequester)
-                .onFocusChanged { if (it.isFocused) onFocused() },
+                .onFocusChanged { if (it.isFocused) onFocused() }
+                // Read only while drawing, so the swing never recomposes the tile.
+                .graphicsLayer {
+                    rotationY = tilt.value
+                    cameraDistance = 14f * density
+                },
             shape = ClickableSurfaceDefaults.shape(TileShape),
             scale = TvFocus.scale(look.focusZoom.scale),
             border = tileBorder(),
@@ -169,7 +187,7 @@ fun AppTile(
                     // Read only while drawing, so the sweep never recomposes the tile.
                     val p = sheen.value
                     if (p < SHEEN_DONE) {
-                        val x = p * size.width
+                        val x = (if (sweepLeft) 1f - p else p) * size.width
                         val band = size.width * 0.32f
                         drawRect(
                             Brush.linearGradient(

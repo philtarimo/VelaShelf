@@ -13,9 +13,12 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -28,9 +31,13 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.velashelf.data.DaySegment
 import com.example.velashelf.data.Wallpaper
 import com.example.velashelf.player.VlcEngine
+import kotlinx.coroutines.delay
+import kotlin.math.cos
 import kotlin.math.max
+import kotlin.math.sin
 import kotlin.math.roundToInt
 
 /**
@@ -43,6 +50,8 @@ class WallpaperPaint(
     val image: ImageBitmap? = null,
     val dim: Float = 0.45f,
     val light: Boolean = false,
+    /** A faint tint for the time of day (warm at dawn and dusk, deep blue at night). */
+    val mood: Color = Color.Transparent,
 )
 
 val LocalWallpaper = staticCompositionLocalOf { WallpaperPaint(Wallpaper.MIDNIGHT.colors) }
@@ -74,6 +83,18 @@ fun DrawScope.drawWallpaperScrim(wallpaper: WallpaperPaint, area: Size, hasPictu
         drawRect(Color.White.copy(alpha = wash.coerceAtMost(0.9f)), size = area)
     } else if (hasPicture) {
         drawRect(Color.Black.copy(alpha = wallpaper.dim), size = area)
+    }
+    if (wallpaper.mood.alpha > 0f) drawRect(wallpaper.mood, size = area)
+}
+
+/** The wallpaper's time-of-day tint. Lighter in Daylight, where text is dark. */
+fun moodOf(segment: DaySegment, light: Boolean): Color {
+    val strength = if (light) 0.5f else 1f
+    return when (segment) {
+        DaySegment.DAWN -> Color(0xFFFF8A80).copy(alpha = 0.10f * strength)
+        DaySegment.DAY -> Color.Transparent
+        DaySegment.DUSK -> Color(0xFFFF8A3D).copy(alpha = 0.11f * strength)
+        DaySegment.NIGHT -> Color(0xFF1B2A6B).copy(alpha = 0.18f * strength)
     }
 }
 
@@ -176,5 +197,42 @@ private class VideoLoop(private val context: android.content.Context, private va
     fun release() {
         active = false
         stopPlayer()
+    }
+}
+
+/**
+ * "Flowing Colours": three large, soft glows drifting slowly over the wallpaper's deep gradient.
+ * It's redrawn about 20 times a second, and only the drawing is (nothing is laid out again).
+ * It holds still while a Live TV picture plays or the screen isn't in front, like the video
+ * wallpaper, so it never competes with a video for the TV stick's attention.
+ */
+@Composable
+fun FlowWallpaper(modifier: Modifier = Modifier) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val state by lifecycle.currentStateFlow.collectAsStateWithLifecycle()
+    val moving = state.isAtLeast(Lifecycle.State.RESUMED) && !VlcEngine.playing
+    val time = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(moving) {
+        if (!moving) return@LaunchedEffect
+        val start = System.nanoTime() - (time.floatValue * 1e9f).toLong()
+        while (true) {
+            time.floatValue = (System.nanoTime() - start) / 1e9f
+            delay(50)
+        }
+    }
+    Canvas(modifier) {
+        val t = time.floatValue
+        fun glow(color: Color, cx: Float, cy: Float, r: Float) = drawRect(
+            Brush.radialGradient(
+                0f to color,
+                1f to Color.Transparent,
+                center = Offset(size.width * cx, size.height * cy),
+                radius = size.width * r,
+            )
+        )
+        // Each glow wanders on its own slow loop (periods of one to two minutes).
+        glow(Color(0xFF1FB5A8).copy(alpha = 0.42f), 0.25f + 0.18f * sin(t / 11f), 0.30f + 0.16f * cos(t / 13f), 0.55f)
+        glow(Color(0xFF6A4CFF).copy(alpha = 0.40f), 0.72f + 0.15f * cos(t / 17f), 0.35f + 0.20f * sin(t / 19f), 0.60f)
+        glow(Color(0xFFE0457B).copy(alpha = 0.28f), 0.50f + 0.25f * sin(t / 23f), 0.85f + 0.10f * cos(t / 15f), 0.50f)
     }
 }

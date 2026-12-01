@@ -12,6 +12,11 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.Typeface
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.text.TextUtils
+import androidx.core.graphics.ColorUtils
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
@@ -35,7 +40,11 @@ internal object CardArt {
     private const val SAMPLE = 48
     private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
 
-    fun compose(banner: Drawable?, icon: Drawable?, seed: Int): Bitmap? {
+    /**
+     * @param label the app's name: apps with no TV banner (mostly phone apps) get a card with
+     *   their icon and name on a gradient of their colour, so they look as finished as TV apps.
+     */
+    fun compose(banner: Drawable?, icon: Drawable?, seed: Int, label: String? = null): Bitmap? {
         if (banner == null && icon == null) return null
         val out = createBitmap(WIDTH, HEIGHT)
         val canvas = Canvas(out)
@@ -44,6 +53,7 @@ internal object CardArt {
         val wideBanner = banner?.takeIf { icon == null || it.intrinsicWidth >= it.intrinsicHeight * 1.3f }
         val drawn = when {
             wideBanner != null -> drawBanner(canvas, wideBanner, seed)
+            icon != null && !label.isNullOrBlank() -> drawNamedIcon(canvas, icon, label, seed)
             icon != null -> drawAdaptive(canvas, icon, seed) || drawIcon(canvas, icon, seed)
             else -> false
         }
@@ -143,6 +153,55 @@ internal object CardArt {
         val left = (WIDTH - size) / 2f
         val top = (HEIGHT - size) / 2f
         canvas.drawBitmap(bmp, null, RectF(left, top, left + size, top + size), bitmapPaint)
+        return true
+    }
+
+    /** The app's icon on the left and its name beside it, on a gradient of the icon's colour. */
+    private fun drawNamedIcon(canvas: Canvas, icon: Drawable, label: String, seed: Int): Boolean {
+        val bmp = icon.toBitmap(256, 256)
+        val base = analyze(bmp).backdrop(seed)
+        canvas.drawRect(
+            0f, 0f, WIDTH.toFloat(), HEIGHT.toFloat(),
+            Paint().apply {
+                shader = LinearGradient(
+                    0f, 0f, WIDTH.toFloat(), HEIGHT.toFloat(),
+                    ColorUtils.blendARGB(base, Color.WHITE, 0.14f), ColorUtils.blendARGB(base, Color.BLACK, 0.38f),
+                    Shader.TileMode.CLAMP,
+                )
+            },
+        )
+        // Icon, with a soft shadow so it sits on the card.
+        val size = HEIGHT * 0.46f
+        val left = WIDTH * 0.08f
+        val top = (HEIGHT - size) / 2f
+        val shadow = Paint(bitmapPaint).apply { setShadowLayer(14f, 0f, 5f, 0x55000000) }
+        canvas.drawBitmap(bmp, null, RectF(left, top, left + size, top + size), shadow)
+
+        // Name: up to two lines, shrinking a little to fit before it gives up with "…".
+        val light = ColorUtils.calculateLuminance(base) > 0.55
+        val textLeft = left + size + WIDTH * 0.06f
+        val width = (WIDTH - textLeft - WIDTH * 0.06f).toInt().coerceAtLeast(1)
+        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (light) 0xFF1A1A1E.toInt() else Color.WHITE
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        var layout: StaticLayout
+        var textSize = 46f
+        while (true) {
+            paint.textSize = textSize
+            layout = StaticLayout.Builder.obtain(label, 0, label.length, paint, width)
+                .setMaxLines(2)
+                .setEllipsize(TextUtils.TruncateAt.END)
+                .setLineSpacing(0f, 0.95f)
+                .build()
+            val fits = layout.lineCount < 2 || layout.getEllipsisCount(layout.lineCount - 1) == 0
+            if (fits || textSize <= 32f) break
+            textSize -= 4f
+        }
+        canvas.save()
+        canvas.translate(textLeft, (HEIGHT - layout.height) / 2f)
+        layout.draw(canvas)
+        canvas.restore()
         return true
     }
 

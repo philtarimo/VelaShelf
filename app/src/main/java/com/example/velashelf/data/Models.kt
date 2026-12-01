@@ -128,6 +128,31 @@ enum class HomeClock(val title: String, val description: String) {
 enum class ThemeMode(val title: String, val description: String) {
     NIGHT("Night", "Dark glass and light text"),
     DAYLIGHT("Daylight", "Bright glass and dark text, for sunny rooms"),
+    AUTO("Automatic", "Daylight from 7 AM to 6 PM, Night the rest of the time"),
+}
+
+/** Light colours now? Automatic follows [DaySegment]. */
+fun ThemeMode.isLight(segment: DaySegment = DaySegment.now()): Boolean = when (this) {
+    ThemeMode.NIGHT -> false
+    ThemeMode.DAYLIGHT -> true
+    ThemeMode.AUTO -> segment == DaySegment.DAY
+}
+
+/**
+ * The part of the day, for the wallpaper's time-of-day mood and the Automatic theme. It only
+ * changes a few times a day, so watching it costs nothing.
+ */
+enum class DaySegment {
+    DAWN, DAY, DUSK, NIGHT;
+
+    companion object {
+        fun now(): DaySegment = when (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)) {
+            in 5..6 -> DAWN
+            in 7..17 -> DAY
+            in 18..19 -> DUSK
+            else -> NIGHT
+        }
+    }
 }
 
 /**
@@ -141,6 +166,8 @@ enum class Wallpaper(val title: String, val colors: List<Color>) {
     OCEAN("Ocean", listOf(Color(0xFF0E427A), Color(0xFF0A1F3D), Color(0xFF050B18))),
     FOREST("Forest", listOf(Color(0xFF1F4A36), Color(0xFF10241C), Color(0xFF060B09))),
     EMBER("Ember", listOf(Color(0xFF6A3018), Color(0xFF2A1410), Color(0xFF0B0707))),
+    /** Soft colours drifting slowly over a deep background (drawn by [FlowWallpaper]). */
+    FLOW("Flowing Colours", listOf(Color(0xFF15183A), Color(0xFF0C0E24), Color(0xFF06070F))),
     PHOTO("Your Photo", MIDNIGHT_COLORS),
     VIDEO("Your Video", MIDNIGHT_COLORS),
     DAILY("Picture of the Day", MIDNIGHT_COLORS),
@@ -181,6 +208,8 @@ data class AppearancePrefs(
     /** How much the wallpaper is darkened (or lightened in Daylight), 0-80 %. */
     val dim: Int = 45,
     val homeClock: HomeClock = HomeClock.CORNER,
+    /** A soft tick when moving and selecting with the remote. */
+    val clickSounds: Boolean = false,
 )
 
 /** The rows Home can show, in the order the user picked. */
@@ -268,7 +297,12 @@ enum class AmbientStyle(val title: String, val description: String) {
 }
 
 enum class GallerySource(val title: String, val description: String) {
-    MUSEUM("Famous Paintings", "Public-domain paintings from the Art Institute of Chicago's open collection"),
+    MUSEUM("Famous Paintings", "Well-known public-domain paintings from the Art Institute of Chicago"),
+    IMPRESSIONISTS("Impressionists", "Light and colour: Seurat, Sargent, Inness and their circle"),
+    LANDSCAPES("Landscapes", "Mountains, rivers and open country"),
+    JAPANESE_PRINTS("Japanese Prints", "Woodblock prints by Hokusai, Hiroshige and other masters"),
+    SPACE("Space", "Nebulas, galaxies and Earth from orbit, from NASA"),
+    SEASONAL("Seasonal", "Paintings that follow the time of year: winter snow, spring flowers, summer seas, autumn"),
     WALLPAPER("Your Wallpaper", "The picture you chose for Home"),
 }
 

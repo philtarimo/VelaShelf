@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
@@ -67,6 +69,8 @@ internal fun MediaRow(
     gap: Dp,
     onOpen: (MediaItem) -> Unit,
     cardHeight: Dp = MediaHeight,
+    /** Show the first item as a wide featured card, with its title, episode and progress on it. */
+    featureFirst: Boolean = false,
 ) {
     LazyRow(
         state = state,
@@ -74,18 +78,21 @@ internal fun MediaRow(
         contentPadding = PaddingValues(horizontal = sidePadding, vertical = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(gap),
     ) {
-        items(items, key = { it.id }) { item -> MediaCard(item, cardHeight, onClick = { onOpen(item) }) }
+        itemsIndexed(items, key = { _, it -> it.id }) { i, item ->
+            MediaCard(item, cardHeight, featured = featureFirst && i == 0, onClick = { onOpen(item) })
+        }
     }
 }
 
 @Composable
-private fun MediaCard(item: MediaItem, height: Dp, onClick: () -> Unit) {
+private fun MediaCard(item: MediaItem, height: Dp, featured: Boolean = false, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val labelAlpha by animateFloatAsState(if (focused) 1f else 0.0f, label = "mediaLabel")
     val pulse = focusPulse(focused)
     // Posters keep their own shape; anything very tall or very wide is clamped.
-    val width = height * item.aspect.coerceIn(0.66f, 1.9f)
+    // The featured card is wide whatever the picture's shape (it's cropped to fill).
+    val width = if (featured) height * 2.1f else height * item.aspect.coerceIn(0.66f, 1.9f)
     Column(Modifier.width(width)) {
         Surface(
             onClick = onClick,
@@ -109,10 +116,11 @@ private fun MediaCard(item: MediaItem, height: Dp, onClick: () -> Unit) {
                     modifier = Modifier.align(Alignment.Center).padding(12.dp),
                 )
                 RemoteImage(item.imageUri, item.title, Modifier.fillMaxSize())
+                if (featured) FeaturedOverlay(item, Modifier.align(Alignment.BottomStart))
                 val progress = item.progress
                 if (progress != null) {
                     Box(
-                        Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp)
+                        Modifier.align(Alignment.BottomStart).fillMaxWidth().height(if (featured) 5.dp else 4.dp)
                             .background(Color.Black.copy(alpha = 0.45f)),
                     ) {
                         Box(Modifier.fillMaxHeight().fillMaxWidth(progress).background(LiveRed))
@@ -120,12 +128,28 @@ private fun MediaCard(item: MediaItem, height: Dp, onClick: () -> Unit) {
                 }
             }
         }
-        Column(Modifier.padding(top = 10.dp).graphicsLayer { alpha = labelAlpha }) {
+        // The featured card carries its title on the picture; the others show it when focused.
+        if (!featured) Column(Modifier.padding(top = 10.dp).graphicsLayer { alpha = labelAlpha }) {
             Text(item.title, style = MaterialTheme.typography.labelLarge, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             item.subtitle?.let {
                 Text(it, style = MaterialTheme.typography.labelMedium, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+    }
+}
+
+/** Title, episode and a play or resume hint over the bottom of the featured card's picture. */
+@Composable
+private fun FeaturedOverlay(item: MediaItem, modifier: Modifier) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.82f)))
+            .padding(start = 18.dp, end = 18.dp, top = 28.dp, bottom = 14.dp),
+    ) {
+        Text(item.title, style = MaterialTheme.typography.titleLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val line = listOfNotNull(item.subtitle, if (item.progress != null) "Press OK to resume" else "Press OK to play").joinToString("  ·  ")
+        Text(line, style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.78f), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

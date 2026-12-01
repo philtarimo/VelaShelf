@@ -92,6 +92,12 @@ fun AppearanceScreen(
             OptionRow("Box Style", TileStyle.entries, look.tileStyle, { it.title }, { s -> vm.updateLook { it.copy(tileStyle = s) } }, describe = { it.description })
             OptionRow("Box Size", BoxSize.entries, look.boxSize, { it.title }, { s -> vm.updateLook { it.copy(boxSize = s) } })
             OptionRow("Focus Zoom", FocusZoom.entries, look.focusZoom, { it.title }, { z -> vm.updateLook { it.copy(focusZoom = z) } }, describe = { "${((it.scale - 1f) * 100).toInt()}% larger when selected" })
+            ToggleRow(
+                "Navigation Sounds",
+                look.clickSounds,
+                { on -> vm.updateLook { it.copy(clickSounds = on) } },
+                subtitle = "A soft tick when you move or select with the remote",
+            )
             OptionRow("Icon Shape", IconShape.entries, look.iconShape, { it.title }, { s -> vm.updateLook { it.copy(iconShape = s) } })
             OptionRow(
                 "Icon Pack",
@@ -121,6 +127,7 @@ fun AppearanceScreen(
                     },
                     subtitle = when (wallpaper) {
                         Wallpaper.PHOTO, Wallpaper.VIDEO -> if (pickerMissing) "No file picker app was found on this device" else "From this device or a connected drive"
+                        Wallpaper.FLOW -> "Soft colours drifting slowly behind Home"
                         Wallpaper.DAILY -> "A different featured photo from Wikimedia Commons"
                         Wallpaper.SUBREDDIT -> "Top pictures from r/${look.subreddit}"
                         else -> null

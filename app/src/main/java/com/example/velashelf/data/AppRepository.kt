@@ -72,7 +72,7 @@ class AppRepository(private val context: Context) {
                 val packIcon = iconPack?.let { iconPacks.iconFor(it, app.packageName, app.className) }
                 val icon = packIcon ?: info?.loadIcon(pm) ?: pm.getApplicationIcon(app.packageName)
                 val chosen = custom?.let { BitmapFactory.decodeFile(it.path) }
-                val card = if (chosen != null) CardArt.cover(chosen) else CardArt.compose(banner, icon, app.id.hashCode())
+                val card = if (chosen != null) CardArt.cover(chosen) else CardArt.compose(banner, icon, app.id.hashCode(), app.label)
                 AppArtwork(
                     icon = icon?.let { it.toBitmap(192, 192).asImageBitmap() },
                     card = card?.asImageBitmap(),
