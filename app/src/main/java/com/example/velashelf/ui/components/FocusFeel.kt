@@ -3,6 +3,7 @@ package com.example.velashelf.ui.components
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -20,6 +21,14 @@ object FocusMotion {
     var direction by mutableIntStateOf(1)
         private set
 
+    private var movedAt = 0L
+
+    /**
+     * True when focus just moved because the viewer pressed a direction. Focus that Home puts
+     * back by itself (returning from an app, after an edit) shouldn't swing in.
+     */
+    val viewerMoved: Boolean get() = SystemClock.uptimeMillis() - movedAt < 400
+
     fun note(event: KeyEvent) {
         if (event.action != KeyEvent.ACTION_DOWN) return
         direction = when (event.keyCode) {
@@ -28,6 +37,7 @@ object FocusMotion {
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> 0
             else -> return
         }
+        movedAt = SystemClock.uptimeMillis()
     }
 }
 

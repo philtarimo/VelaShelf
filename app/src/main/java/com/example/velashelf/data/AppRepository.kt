@@ -63,7 +63,8 @@ class AppRepository(private val context: Context) {
         if (app.isLiveTv) return AppArtwork(null, null, LiveTvTint)
         if (app.isFolder) return AppArtwork(null, null)
         val custom = customArtFile(app.id).takeIf { it.exists() }
-        val cacheKey = "${app.id}@${app.version}|$iconPack|${custom?.lastModified()}"
+        // The name is part of it: phone-app cards show it, and it changes with the TV's language.
+        val cacheKey = "${app.id}@${app.version}|${app.label}|$iconPack|${custom?.lastModified()}"
         artworkCache[cacheKey]?.let { return it }
         return withContext(Dispatchers.IO) {
             val art = runCatching {

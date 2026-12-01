@@ -75,18 +75,55 @@ object MuseumArt {
     private val queue = ArrayDeque<Work>()
     private var queueFor: String? = null
 
-    /** The next picture for [collection], or the last one shown when offline. */
+    /** Pictures kept on the TV for each collection; the Gallery cycles through these. */
+    private const val KEEP = 30
+
+    /** How often one new picture is fetched once a collection has its [KEEP]. */
+    private const val NEW_EVERY_MS = 60 * 60_000L
+
+    private var lastShownFile: File? = null
+
+    /**
+     * The next picture for [collection]. Pictures are kept on the TV and shown again, so the
+     * Gallery downloads one picture an hour once it has [KEEP] of a collection, not one every few
+     * minutes (that would be about half a gigabyte a day with the screensaver on all day). It
+     * also keeps working offline from what it has.
+     */
     suspend fun next(context: Context, collection: GallerySource): GalleryPiece? = withContext(Dispatchers.IO) {
-        repeat(3) {
-            val work = nextWork(collection) ?: return@repeat
-            val bytes = runCatching { Http.getBytes(work.imageUrl, timeoutMs = 20000, maxBytes = 8 * 1024 * 1024) }
-                .onFailure { Log.w(TAG, "image failed: ${it.message}") }
-                .getOrNull() ?: return@repeat
-            val bitmap = decode(bytes) ?: return@repeat
-            keep(context, bytes, work.title, work.credit)
-            return@withContext GalleryPiece(bitmap.asImageBitmap(), work.title, work.credit)
+        val dir = folder(context, collection)
+        val kept = dir.listFiles { f -> f.extension == "jpg" }.orEmpty().sortedBy { it.lastModified() }
+        val fetchNew = kept.size < KEEP || System.currentTimeMillis() - (kept.lastOrNull()?.lastModified() ?: 0L) > NEW_EVERY_MS
+        if (fetchNew) {
+            repeat(3) {
+                val work = nextWork(collection) ?: return@repeat
+                val bytes = runCatching { Http.getBytes(work.imageUrl, timeoutMs = 20000, maxBytes = 8 * 1024 * 1024) }
+                    .onFailure { Log.w(TAG, "image failed: ${it.message}") }
+                    .getOrNull() ?: return@repeat
+                val bitmap = decode(bytes) ?: return@repeat
+                val file = keep(dir, bytes, work.title, work.credit)
+                // Oldest first out, so the set slowly renews.
+                (kept + listOfNotNull(file)).dropLast(KEEP).forEach { old ->
+                    old.delete()
+                    File(old.path.removeSuffix(".jpg") + ".json").delete()
+                }
+                lastShownFile = file
+                return@withContext GalleryPiece(bitmap.asImageBitmap(), work.title, work.credit)
+            }
         }
-        lastShown(context)
+        // From what's on the TV: this collection's pictures, or any collection's when offline and
+        // this one has none yet. Never the same picture twice in a row.
+        val pool = kept.ifEmpty {
+            File(context.cacheDir, "gallery").walkTopDown().filter { it.isFile && it.extension == "jpg" }.toList()
+        }
+        val file = (pool - setOfNotNull(lastShownFile)).randomOrNull() ?: pool.randomOrNull() ?: return@withContext null
+        lastShownFile = file
+        read(file)
+    }
+
+    /** Each collection's own folder; Seasonal has one per season, so old seasons drop away. */
+    private fun folder(context: Context, collection: GallerySource): File {
+        val season = if (collection == GallerySource.SEASONAL) "-" + museumSearch(collection)?.first?.substringBefore(' ') else ""
+        return File(File(context.cacheDir, "gallery"), collection.name.lowercase() + season).apply { mkdirs() }
     }
 
     private fun nextWork(collection: GallerySource): Work? {
@@ -170,22 +207,18 @@ object MuseumArt {
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
     }
 
-    // The last painting is kept on disk, so the Gallery still has something to hang offline.
-    private fun files(context: Context) = File(context.cacheDir, "gallery_last.jpg") to File(context.cacheDir, "gallery_last.json")
+    /** Saves a picture and its title and credit beside it; returns the picture's file. */
+    private fun keep(dir: File, bytes: ByteArray, title: String, credit: String?): File? = runCatching {
+        val name = System.currentTimeMillis().toString()
+        val image = File(dir, "$name.jpg")
+        image.writeBytes(bytes)
+        File(dir, "$name.json").writeText(JSONObject().put("title", title).put("credit", credit ?: "").toString())
+        image
+    }.getOrNull()
 
-    private fun keep(context: Context, bytes: ByteArray, title: String, credit: String?) {
-        runCatching {
-            val (image, info) = files(context)
-            image.writeBytes(bytes)
-            info.writeText(JSONObject().put("title", title).put("credit", credit ?: "").toString())
-        }
-    }
-
-    private fun lastShown(context: Context): GalleryPiece? = runCatching {
-        val (image, info) = files(context)
-        if (!image.exists()) return null
+    private fun read(image: File): GalleryPiece? = runCatching {
         val bitmap = decode(image.readBytes()) ?: return null
-        val json = runCatching { JSONObject(info.readText()) }.getOrNull()
+        val json = runCatching { JSONObject(File(image.path.removeSuffix(".jpg") + ".json").readText()) }.getOrNull()
         GalleryPiece(bitmap.asImageBitmap(), json?.optString("title")?.ifBlank { null }, json?.optString("credit")?.ifBlank { null })
     }.getOrNull()
 }

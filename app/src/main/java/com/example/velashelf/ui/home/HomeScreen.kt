@@ -526,7 +526,8 @@ fun HomeScreen(
         // top of Home is in view (scrolled down to the apps, the wallpaper takes over again).
         AppBackdrop(
             app = shelfApp,
-            active = !idle && topInView,
+            // Only with the Favorites row on Home: its highlighted app is what the picture is of.
+            active = !idle && topInView && favoritesIndex >= 0,
             showArtFor = { app -> shelfItemsFor(app).firstOrNull()?.imageUri },
             loadArtwork = loadArtwork,
         )

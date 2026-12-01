@@ -111,7 +111,7 @@ internal fun focusPulse(focused: Boolean): Float {
 @Composable
 internal fun rememberArtwork(app: LauncherApp, loadArtwork: suspend (LauncherApp) -> AppArtwork): AppArtwork? {
     val epoch = LocalArtEpoch.current
-    val artwork by produceState<AppArtwork?>(null, app.id, app.version, epoch) { value = loadArtwork(app) }
+    val artwork by produceState<AppArtwork?>(null, app.id, app.version, app.label, epoch) { value = loadArtwork(app) }
     return artwork
 }
 
@@ -142,7 +142,7 @@ fun AppTile(
     var sweepLeft by remember { mutableStateOf(false) }
     LaunchedEffect(focused) {
         if (focused) {
-            val direction = FocusMotion.direction
+            val direction = if (FocusMotion.viewerMoved) FocusMotion.direction else 0
             sweepLeft = direction < 0
             sheen.snapTo(SHEEN_START)
             launch { sheen.animateTo(SHEEN_DONE, tween(durationMillis = 850, easing = FastOutSlowInEasing)) }
