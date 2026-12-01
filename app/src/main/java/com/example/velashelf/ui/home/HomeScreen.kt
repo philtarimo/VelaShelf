@@ -252,6 +252,11 @@ fun HomeScreen(
     // Favorites with only the header and the top shelf above them.
     val favoritesAtTop = favoritesIndex >= 0 &&
         plan.subList(0, favoritesIndex).all { it == Entry.Hero || it == Entry.Shelf }
+    // Whether the Favorites tray fits on screen under the header and shelf; null until seen. It
+    // depends on the rows and on how tall the header is (glances add a line), so it's re-learnt
+    // when those change.
+    val headerShape = listOf(glances.nowPlaying != null, glances.games.isNotEmpty(), glances.headlines.isNotEmpty(), glances.connection != null)
+    var fitsAtTop by remember(plan, headerShape) { mutableStateOf<Boolean?>(null) }
 
     fun locate(id: String): Location? {
         if (showFavorites) {
@@ -289,16 +294,13 @@ fun HomeScreen(
     // It stays on that app while the viewer moves up into the shelf itself.
     var shelfAppId by remember { mutableStateOf(lastFocusedId) }
     val shelfApp = state.dock.firstOrNull { it.id == shelfAppId } ?: state.dock.firstOrNull()
-    val shelfItems = remember(shelfApp?.packageName, tvContent) {
-        val pkg = shelfApp?.packageName
-        if (pkg.isNullOrEmpty() || shelfApp.isFolder || shelfApp.isLiveTv) {
-            emptyList()
-        } else {
-            (tvContent.upNext.filter { it.packageName == pkg } +
-                tvContent.picks.filter { it.packageName == pkg }.flatMap { it.items })
-                .distinctBy { it.id }
-                .take(12)
-        }
+    fun shelfItemsFor(app: LauncherApp?): List<MediaItem> {
+        val pkg = app?.packageName
+        if (pkg.isNullOrEmpty() || app.isFolder || app.isLiveTv) return emptyList()
+        return (tvContent.upNext.filter { it.packageName == pkg } +
+            tvContent.picks.filter { it.packageName == pkg }.flatMap { it.items })
+            .distinctBy { it.id }
+            .take(12)
     }
     val openFolder = (state.dock + state.grid).firstOrNull { it.id == openFolderId }
 
@@ -320,15 +322,25 @@ fun HomeScreen(
      * the top so the header shows too. With a row above it (Up Next), the tray may not fit with
      * everything above, so it's brought up to sit at the bottom of the screen with what's above in view.
      */
-    suspend fun showFavoritesRow() {
-        if (favoritesAtTop) {
-            if (gridState.firstVisibleItemIndex > 0) gridState.scrollToItem(0)
+    suspend fun showFavoritesRow(animate: Boolean = false) {
+        if (favoritesIndex < 0) return
+        fun trayFits(): Boolean {
+            val info = gridState.layoutInfo
+            val tray = info.visibleItemsInfo.firstOrNull { it.key == FAVORITES }
+            return tray != null && tray.offset.y >= 0 && tray.offset.y + tray.size.height <= info.viewportSize.height
+        }
+        val viewport = gridState.layoutInfo.viewportSize.height
+        // At the top, the header and shelf show too, but only if the tray still fits under them
+        // (a taller header, with glances, can push it over the edge). Once known not to fit, the
+        // top isn't tried again, or every move along Favorites would bounce the screen.
+        if (favoritesAtTop && fitsAtTop != false) {
+            val atTop = gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0
+            if (!atTop) if (animate) gridState.animateScrollToItem(0) else gridState.scrollToItem(0)
+            fitsAtTop = trayFits()
+            if (fitsAtTop == true) return
+        } else if (trayFits()) {
             return
         }
-        val info = gridState.layoutInfo
-        val viewport = info.viewportSize.height
-        val tray = info.visibleItemsInfo.firstOrNull { it.key == FAVORITES }
-        if (tray != null && tray.offset.y >= 0 && tray.offset.y + tray.size.height <= viewport) return
         gridState.scrollToItem(favoritesIndex)
         val placed = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == FAVORITES } ?: return
         val room = viewport - placed.offset.y - placed.size.height - with(density) { 16.dp.roundToPx() }
@@ -401,7 +413,7 @@ fun HomeScreen(
                     shelfAppId = app.id
                     // Favorites at the top show with the header and top shelf above them. Below
                     // another row they may not fit together, and the usual scrolling keeps the card in view.
-                    if (favoritesAtTop) scope.launch { gridState.animateScrollToItem(0) }
+                    if (favoritesAtTop) scope.launch { showFavoritesRow(animate = true) }
                 }
                 tileFocused(app.id)
             },
@@ -532,6 +544,8 @@ fun HomeScreen(
                     ) {
                         Crossfade(targetState = shelfApp?.id, animationSpec = tween(300), label = "shelf") { id ->
                             val app = state.dock.firstOrNull { it.id == id }
+                            // Worked out per side of the fade, so the app fading out keeps its own shows.
+                            val shelfItems = remember(app?.packageName, tvContent) { shelfItemsFor(app) }
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
                                 when {
                                     // Live TV has its live picture behind the top instead; folders hold several apps.

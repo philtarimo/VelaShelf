@@ -152,7 +152,7 @@ fun StartupScreen(vm: LauncherViewModel) {
 
         SettingsSection("Device Access") {
             Text(
-                "Up Next, Picks and some switches below need VelaShelf to talk to the TV's own debugging service. " +
+                "Your apps' shows (above Favorites), Picks and some switches below need VelaShelf to talk to the TV's own debugging service. " +
                     "Turn on USB debugging (or Network debugging) in Developer options, then Connect and choose Always allow.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = TextSecondary,
@@ -163,11 +163,11 @@ fun StartupScreen(vm: LauncherViewModel) {
                 {
                     busy = true
                     scope.launch {
-                        shellMessage = vm.connectShell() ?: "Connected. Up Next and Picks will fill in shortly."
+                        shellMessage = vm.connectShell() ?: "Connected. Your apps' shows and Picks will fill in shortly."
                         busy = false
                     }
                 },
-                subtitle = shellMessage ?: if (vm.shell.approved) "VelaShelf can read Up Next and Picks" else "Not connected yet",
+                subtitle = shellMessage ?: if (vm.shell.approved) "VelaShelf can read your apps' shows and Picks" else "Not connected yet",
                 icon = if (vm.shell.approved) Icons.Filled.Check else Icons.Filled.Refresh,
                 enabled = !busy,
             )

@@ -110,7 +110,7 @@ fun SettingsScreen(
                     SectionHeader("TV", Modifier.padding(start = 16.dp, top = 12.dp))
                     Entry("Live TV Settings", summaries.channels, Icons.Filled.PlayArrow) { onOpen(Screen.LiveTvSettings) }
                     Entry("Remote Shortcuts", "Give spare remote buttons a job", Icons.Filled.ThumbUp) { onOpen(Screen.RemoteShortcuts) }
-                    Entry("Start-up & Access", "Start-up app, and device access for Up Next and more", Icons.Filled.Lock) { onOpen(Screen.Startup) }
+                    Entry("Start-up & Access", "Start-up app, and device access for your shows and more", Icons.Filled.Lock) { onOpen(Screen.Startup) }
                     Entry("Save & Restore", "Back up this setup to a file", Icons.Filled.Check) { onOpen(Screen.Backup) }
 
                     SectionHeader("System", Modifier.padding(start = 16.dp, top = 12.dp))
