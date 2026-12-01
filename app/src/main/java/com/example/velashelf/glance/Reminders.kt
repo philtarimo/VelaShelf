@@ -57,7 +57,7 @@ object ReminderScheduler {
             PendingIntent.FLAG_IMMUTABLE,
         )
         val notification = NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_velashelf)
             .setContentTitle("Reminder")
             .setContentText(text)
             .setPriority(NotificationCompat.PRIORITY_HIGH)

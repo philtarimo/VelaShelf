@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Notification icon: the VelaShelf "V", play arrow and shelf as one white shape.
+     Android draws small notification icons from their outline only, so it has no colour. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- The V. -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M1,5 H5.6 L10,13.4 L14.4,5 H19 L12.2,17.6 H7.8 Z" />
+    <!-- Play arrow. -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M17.2,10.4 L22.6,13.4 L17.2,16.4 Z" />
+    <!-- The shelf it stands on. -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M2.2,19.4 H21.8 L23,21.2 H1 Z" />
+</vector>
