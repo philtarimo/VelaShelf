@@ -149,29 +149,38 @@ fun LiveBackdrop(
         // Debounce so moving across Live TV doesn't tune the tuner on every pass.
         var playUrl by remember { mutableStateOf<String?>(null) }
         var shown by remember { mutableStateOf(false) }
+        var failed by remember { mutableStateOf(false) }
         LaunchedEffect(channel.url) {
+            failed = false
             shown = true
             delay(450.milliseconds)
             playUrl = channel.url
         }
         // Next time starts from "Press OK to watch", not from how the last tune ended.
         DisposableEffect(Unit) { onDispose { onStatus(PlaybackStatus.Idle) } }
-        val scrimAlpha by animateFloatAsState(if (shown) 1f else 0f, tween(400), label = "backdrop")
-        Box(Modifier.fillMaxSize().fadeBottom()) {
-            VlcVideo(
-                url = playUrl,
-                muted = true,
-                fillScreen = true,
-                useTextureView = true,
-                onStatus = onStatus,
-                modifier = Modifier.fillMaxSize(),
-            )
-            // Keeps the rows and text on top readable over a bright picture, in either theme.
-            Box(
-                Modifier.fillMaxSize().graphicsLayer { alpha = scrimAlpha }.background(
-                    Brush.verticalGradient(0f to Scrim.copy(alpha = 0.6f), 0.5f to Scrim.copy(alpha = 0.35f), 1f to Scrim.copy(alpha = 0.2f))
+        // A channel that won't play leaves the wallpaper showing (the line above says "Signal
+        // unavailable") rather than a black band, and lets go of the player and the tuner.
+        if (!failed) {
+            val scrimAlpha by animateFloatAsState(if (shown) 1f else 0f, tween(400), label = "backdrop")
+            Box(Modifier.fillMaxSize().fadeBottom()) {
+                VlcVideo(
+                    url = playUrl,
+                    muted = true,
+                    fillScreen = true,
+                    useTextureView = true,
+                    onStatus = { status ->
+                        onStatus(status)
+                        if (status == PlaybackStatus.Error) failed = true
+                    },
+                    modifier = Modifier.fillMaxSize(),
                 )
-            )
+                // Keeps the rows and text on top readable over a bright picture, in either theme.
+                Box(
+                    Modifier.fillMaxSize().graphicsLayer { alpha = scrimAlpha }.background(
+                        Brush.verticalGradient(0f to Scrim.copy(alpha = 0.6f), 0.5f to Scrim.copy(alpha = 0.35f), 1f to Scrim.copy(alpha = 0.2f))
+                    )
+                )
+            }
         }
     }
 }
