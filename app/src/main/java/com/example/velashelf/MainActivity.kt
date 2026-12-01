@@ -407,7 +407,6 @@ class MainActivity : ComponentActivity() {
                                 tvContent = tvContent,
                                 shellBusy = shellBusy,
                                 previewChannel = previewChannel,
-                                liveTvOpened = tvPrefs.liveTvOpened,
                                 weather = weather,
                                 profile = profiles.active.takeIf { profiles.profiles.size > 1 || it.kids },
                                 glances = GlanceStrip(

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
@@ -63,6 +64,7 @@ import com.example.velashelf.data.AppArtwork
 import com.example.velashelf.data.AppsLayout
 import com.example.velashelf.data.Folder
 import com.example.velashelf.data.HomeClock
+import com.example.velashelf.player.PlaybackStatus
 import com.example.velashelf.data.HomeRow
 import com.example.velashelf.data.HomeState
 import com.example.velashelf.data.LauncherApp
@@ -112,7 +114,7 @@ private sealed interface Entry {
     val key: String
     val fullWidth: Boolean get() = true
 
-    data object Hero : Entry { override val key = "hero" }
+    data object Hero : Entry { override val key = "header" }
     data object Favorites : Entry { override val key = FAVORITES }
     class Title(override val key: String, val text: String) : Entry
     class SectionRowEntry(val section: Section) : Entry { override val key = section.key }
@@ -165,7 +167,6 @@ fun HomeScreen(
     tvContent: TvContentState,
     shellBusy: Boolean,
     previewChannel: PreviewChannel?,
-    liveTvOpened: Boolean,
     weather: WeatherNow?,
     profile: Profile?,
     glances: GlanceStrip,
@@ -263,7 +264,6 @@ fun HomeScreen(
         return null
     }
 
-    var heroId by remember { mutableStateOf(lastFocusedId) }
     var menuApp by remember { mutableStateOf<LauncherApp?>(null) }
     var openFolderId by remember { mutableStateOf<String?>(null) }
     var folderMenuApp by remember { mutableStateOf<LauncherApp?>(null) }
@@ -277,7 +277,9 @@ fun HomeScreen(
         mutableStateOf<FocusTarget?>(FocusTarget(lastFocusedId ?: DEFAULT_FOCUS))
     }
 
-    val heroApp = state.dock.firstOrNull { it.id == heroId } ?: state.dock.firstOrNull()
+    // Live TV highlighted: its live picture shows behind the top of Home.
+    var liveTvFocused by remember { mutableStateOf(false) }
+    var liveStatus by remember { mutableStateOf(PlaybackStatus.Idle) }
     var statusFocused by remember { mutableStateOf(false) }
     val openFolder = (state.dock + state.grid).firstOrNull { it.id == openFolderId }
 
@@ -295,9 +297,9 @@ fun HomeScreen(
 
     val density = LocalDensity.current
     /**
-     * Brings the Favorites tray fully on screen. Right under the hero, that means scrolling to the
-     * top so the hero shows too. With a row above it (Up Next), the tray may not fit with the
-     * hero, so it's brought up to sit at the bottom of the screen with what's above in view.
+     * Brings the Favorites tray fully on screen. Right under the header, that means scrolling to
+     * the top so the header shows too. With a row above it (Up Next), the tray may not fit with
+     * everything above, so it's brought up to sit at the bottom of the screen with what's above in view.
      */
     suspend fun showFavoritesRow() {
         if (favoritesIndex <= 1) {
@@ -377,21 +379,20 @@ fun HomeScreen(
             onLongClick = { menuApp = app },
             onFocused = {
                 if (isFavorite) {
-                    heroId = app.id
-                    // Favorites right under the hero show with the full hero above them. Below another
+                    // Favorites right under the header show with the header above them. Below another
                     // row they may not fit together, and the usual scrolling keeps the card in view.
                     if (favoritesIndex <= 1) scope.launch { gridState.animateScrollToItem(0) }
                 }
                 tileFocused(app.id)
             },
             focusRequester = requesterFor(app.id),
-            modifier = modifier,
+            modifier = modifier.then(if (app.isLiveTv) Modifier.onFocusChanged { liveTvFocused = it.hasFocus } else Modifier),
             locked = app.id in lockedApps,
         )
     }
 
     // On TVs Compose pins the focused item 30% down its scroll container, which would push the
-    // hero off screen as soon as a favorite is focused. Scroll only as far as needed instead,
+    // header off screen as soon as a favorite is focused. Scroll only as far as needed instead,
     // keeping room below the card for its name.
     val bringIntoView = remember(density) {
         val before = with(density) { 24.dp.toPx() }
@@ -413,7 +414,7 @@ fun HomeScreen(
     // Ambient light: the screen glows softly in the colours of whatever app is focused, fading
     // from one to the next as you move. It stays put while the rows scroll underneath.
     val allTiles = state.dock + state.grid
-    val ambientApp = allTiles.firstOrNull { it.id == lastFocusedId } ?: heroApp
+    val ambientApp = allTiles.firstOrNull { it.id == lastFocusedId } ?: state.dock.firstOrNull()
     var ambientTarget by remember { mutableStateOf(Color.Transparent) }
     LaunchedEffect(ambientApp?.id) {
         val app = ambientApp ?: return@LaunchedEffect
@@ -448,12 +449,19 @@ fun HomeScreen(
         },
     ) {
       CompositionLocalProvider(LocalBringIntoViewSpec provides bringIntoView) {
-        val heroHeight = maxHeight * 0.45f
         val contentWidth = maxWidth - SidePadding * 2
         val favoriteWidth = (contentWidth - ColumnGap * (favoriteColumns - 1)) / favoriteColumns
         // Carousel shows three big cards with the fourth peeking in.
         val rowTileWidth: Dp =
             if (appsLayout == AppsLayout.CAROUSEL) (contentWidth - ColumnGap * 3) / (3.3f - delta * 0.6f) else favoriteWidth
+
+        LiveBackdrop(
+            channel = previewChannel,
+            // Not while Home has faded to the wallpaper: nobody would see it.
+            active = liveTvFocused && !idle,
+            onStatus = { liveStatus = it },
+            modifier = Modifier.fillMaxWidth().height(maxHeight * 0.62f),
+        )
 
         LazyVerticalGrid(
             columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(columns),
@@ -465,13 +473,11 @@ fun HomeScreen(
         ) {
             items(plan, key = { it.key }, span = { if (it.fullWidth) GridItemSpan(maxLineSpan) else GridItemSpan(1) }) { entry ->
                 when (entry) {
-                    Entry.Hero -> TopShelf(
-                        app = heroApp,
-                        height = heroHeight,
-                        previewChannel = previewChannel,
-                        liveTvOpened = liveTvOpened,
-                        loadArtwork = loadArtwork,
+                    Entry.Hero -> HomeHeader(
                         headingClock = look.homeClock == HomeClock.HEADING,
+                        channel = previewChannel,
+                        liveActive = liveTvFocused,
+                        liveStatus = liveStatus,
                         modifier = Modifier.bleedHorizontal(SidePadding),
                         statusBar = {
                             StatusBar(
@@ -485,7 +491,7 @@ fun HomeScreen(
                                 showClock = when (look.homeClock) {
                                     HomeClock.CORNER -> true
                                     // Out of the way while browsing; back once the viewer moves up here.
-                                    HomeClock.TOP_ROW -> statusFocused || heroApp == null
+                                    HomeClock.TOP_ROW -> statusFocused
                                     else -> false
                                 },
                                 keepClockSpace = look.homeClock == HomeClock.TOP_ROW,
