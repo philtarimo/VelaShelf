@@ -1,5 +1,8 @@
 package com.example.velashelf.ui.home
 
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.drawscope.translate
+import com.example.velashelf.ui.components.SmoothCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import kotlin.time.Duration.Companion.milliseconds
@@ -634,15 +637,24 @@ fun HomeScreen(
                         LazyRow(
                             state = dockState,
                             // The favorites sit in a translucent glass tray.
-                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp).drawBehind {
-                                if (state.dock.isEmpty()) return@drawBehind
+                            // The tray's outline is worked out once per size, not on every frame.
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp).drawWithCache {
                                 val inset = (SidePadding - TrayOverhang).toPx()
                                 // Wrap the cards only; the focused card's name appears just below the tray.
                                 val trayHeight = (favoriteWidth * 9f / 16f + TrayPadding * 2).toPx()
-                                val area = Size(size.width - inset * 2, trayHeight)
-                                val radius = CornerRadius(28.dp.toPx())
-                                drawRoundRect(GlassFill, Offset(inset, 0f), area, radius)
-                                drawRoundRect(GlassStroke, Offset(inset, 0f), area, radius, style = Stroke(1.dp.toPx()))
+                                // Continuous corners like the boxes, and concentric with theirs: the
+                                // box radius plus the tray's padding, so the curves run parallel.
+                                val tray = SmoothCornerShape.smoothRect(
+                                    size.width - inset * 2, trayHeight, (16.dp + TrayPadding).toPx(),
+                                )
+                                val edge = Stroke(1.dp.toPx())
+                                onDrawBehind {
+                                    if (state.dock.isEmpty()) return@onDrawBehind
+                                    translate(left = inset) {
+                                        drawPath(tray, GlassFill)
+                                        drawPath(tray, GlassStroke, style = edge)
+                                    }
+                                }
                             },
                             contentPadding = PaddingValues(horizontal = SidePadding, vertical = TrayPadding),
                             horizontalArrangement = Arrangement.spacedBy(ColumnGap),

@@ -61,7 +61,8 @@ import com.example.velashelf.ui.theme.TextPrimary
 import com.example.velashelf.ui.theme.TextSecondary
 import com.example.velashelf.ui.theme.TextTertiary
 
-val TileShape = RoundedCornerShape(16.dp)
+/** Every box: continuous corners, so edge and curve flow together (see [SmoothCornerShape]). */
+val TileShape = SmoothCornerShape(16.dp)
 
 /** Shared tvOS focus treatment: 1.08x scale, soft white glow, hairline white border. */
 object TvFocus {
