@@ -41,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -259,6 +260,10 @@ fun HomeScreen(
     // when those change.
     val headerShape = listOf(glances.nowPlaying != null, glances.games.isNotEmpty(), glances.headlines.isNotEmpty(), glances.connection != null)
     var fitsAtTop by remember(plan, headerShape) { mutableStateOf<Boolean?>(null) }
+    // The top of Home (header, shelf, favorites) is on screen, rather than scrolled away to the apps.
+    val topInView by remember(favoritesIndex) {
+        derivedStateOf { gridState.firstVisibleItemIndex <= favoritesIndex.coerceAtLeast(0) }
+    }
 
     fun locate(id: String): Location? {
         if (showFavorites) {
@@ -489,6 +494,15 @@ fun HomeScreen(
         val rowTileWidth: Dp =
             if (appsLayout == AppsLayout.CAROUSEL) (contentWidth - ColumnGap * 3) / (3.3f - delta * 0.6f) else favoriteWidth
 
+        // The highlighted favorite's picture fills the screen behind everything, as long as the
+        // top of Home is in view (scrolled down to the apps, the wallpaper takes over again).
+        AppBackdrop(
+            app = shelfApp,
+            active = !idle && topInView,
+            showArtFor = { app -> shelfItemsFor(app).firstOrNull()?.imageUri },
+            loadArtwork = loadArtwork,
+        )
+
         LiveBackdrop(
             channel = previewChannel,
             // Not while Home has faded to the wallpaper: nobody would see it.
@@ -554,7 +568,12 @@ fun HomeScreen(
                                     app == null || app.isLiveTv || app.isFolder -> Unit
                                     // Until device access is connected there are no shows to read.
                                     // Connecting is a parent's job: a kids viewer doesn't get the button.
-                                    tvContent.needsShell -> if (!restricted) UpNextSetup(SidePadding, actions.onConnectShell, shellBusy)
+                                    tvContent.needsShell -> if (!restricted) {
+                                        ConnectShowsLine(
+                                            SidePadding, app.label, actions.onConnectShell, shellBusy,
+                                            Modifier.align(Alignment.BottomStart),
+                                        )
+                                    }
                                     shelfItems.isNotEmpty() ->
                                         MediaRow(shelfItems, rowState("shelf:${app.id}"), SidePadding, ColumnGap / 2, actions.onOpenMedia, ShelfCardHeight)
                                 }

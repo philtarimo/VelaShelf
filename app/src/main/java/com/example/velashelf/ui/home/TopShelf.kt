@@ -188,7 +188,7 @@ fun LiveBackdrop(
 private val TextShadow = Shadow(Color.Black.copy(alpha = 0.3f), Offset(0f, 1f), blurRadius = 8f)
 
 /** Fades a layer out towards its bottom edge, so it melts into the wallpaper with no seam. */
-private fun Modifier.fadeBottom(): Modifier = this
+internal fun Modifier.fadeBottom(): Modifier = this
     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
     .drawWithContent {
         drawContent()
