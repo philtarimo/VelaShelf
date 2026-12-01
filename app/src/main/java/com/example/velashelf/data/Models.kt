@@ -253,7 +253,31 @@ data class AmbientPrefs(
     val idleFadeSeconds: Int = 0,
     val showClock: Boolean = true,
     val showWeather: Boolean = true,
+    val style: AmbientStyle = AmbientStyle.DRIFT,
+    val gallerySource: GallerySource = GallerySource.MUSEUM,
+    val frame: FrameStyle = FrameStyle.BLACK,
+    /** A pale card around the picture, inside the frame, as in a gallery. */
+    val mat: Boolean = true,
+    /** Title and artist in a corner. */
+    val caption: Boolean = true,
 )
+
+enum class AmbientStyle(val title: String, val description: String) {
+    DRIFT("Drifting Wallpaper", "Your wallpaper drifting slowly, with a large clock"),
+    GALLERY("Gallery", "A framed picture on the wall, changing every few minutes"),
+}
+
+enum class GallerySource(val title: String, val description: String) {
+    MUSEUM("Famous Paintings", "Public-domain paintings from the Art Institute of Chicago's open collection"),
+    WALLPAPER("Your Wallpaper", "The picture you chose for Home"),
+}
+
+enum class FrameStyle(val title: String) {
+    BLACK("Black"),
+    WHITE("White"),
+    WOOD("Wood"),
+    NONE("No Frame"),
+}
 
 enum class RemoteAction(val title: String) {
     OPEN_APP("Open an app"),

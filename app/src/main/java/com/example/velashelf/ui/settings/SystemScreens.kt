@@ -27,6 +27,9 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.example.velashelf.LauncherViewModel
 import com.example.velashelf.ambient.AmbientActivity
+import com.example.velashelf.data.AmbientStyle
+import com.example.velashelf.data.FrameStyle
+import com.example.velashelf.data.GallerySource
 import com.example.velashelf.data.HomeRow
 import com.example.velashelf.data.LauncherApp
 import com.example.velashelf.ui.components.ChoiceDialog
@@ -84,7 +87,7 @@ fun AmbientScreen(vm: LauncherViewModel) {
     var noSettings by remember { mutableStateOf(false) }
     SettingsPage(
         "Ambient",
-        "A calm full-screen view of your wallpaper with a large clock and the weather. It drifts slowly so nothing burns into the screen.",
+        "A calm full-screen view for when the TV is idle: your wallpaper drifting slowly, or a framed picture in the Gallery. Both move a little so nothing burns into the screen.",
     ) { first ->
         SettingsSection("Screensaver") {
             ActionRow(
@@ -102,6 +105,21 @@ fun AmbientScreen(vm: LauncherViewModel) {
                 subtitle = "Press any button to leave",
                 icon = Icons.Filled.PlayArrow,
             )
+            OptionRow(
+                "Style", AmbientStyle.entries, prefs.style, { it.title },
+                { s -> vm.setAmbient(prefs.copy(style = s)) },
+                describe = { it.description },
+            )
+            if (prefs.style == AmbientStyle.GALLERY) {
+                OptionRow(
+                    "Pictures", GallerySource.entries, prefs.gallerySource, { it.title },
+                    { s -> vm.setAmbient(prefs.copy(gallerySource = s)) },
+                    describe = { it.description },
+                )
+                OptionRow("Frame", FrameStyle.entries, prefs.frame, { it.title }, { f -> vm.setAmbient(prefs.copy(frame = f)) })
+                ToggleRow("Mat", prefs.mat, { vm.setAmbient(prefs.copy(mat = it)) }, subtitle = "A pale border around the picture, inside the frame")
+                ToggleRow("Show the Title and Artist", prefs.caption, { vm.setAmbient(prefs.copy(caption = it)) })
+            }
             ToggleRow("Show the Clock", prefs.showClock, { vm.setAmbient(prefs.copy(showClock = it)) })
             ToggleRow("Show the Weather", prefs.showWeather, { vm.setAmbient(prefs.copy(showWeather = it)) }, subtitle = "Needs a city in Weather settings")
         }

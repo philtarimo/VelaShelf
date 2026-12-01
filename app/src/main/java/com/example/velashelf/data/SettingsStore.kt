@@ -105,6 +105,11 @@ class SettingsStore(context: Context) {
         val IDLE_FADE = intPreferencesKey("ambient_idle_fade")
         val AMBIENT_CLOCK = booleanPreferencesKey("ambient_clock")
         val AMBIENT_WEATHER = booleanPreferencesKey("ambient_weather")
+        const val AMBIENT_STYLE = "ambient_style"
+        const val GALLERY_SOURCE = "gallery_source"
+        const val GALLERY_FRAME = "gallery_frame"
+        val GALLERY_MAT = booleanPreferencesKey("gallery_mat")
+        val GALLERY_CAPTION = booleanPreferencesKey("gallery_caption")
 
         val REMOTE_SHORTCUTS = stringPreferencesKey("remote_shortcuts")
         val STARTUP_APP = stringPreferencesKey("startup_app")
@@ -402,6 +407,11 @@ class SettingsStore(context: Context) {
             idleFadeSeconds = p[Keys.IDLE_FADE] ?: 0,
             showClock = p[Keys.AMBIENT_CLOCK] ?: true,
             showWeather = p[Keys.AMBIENT_WEATHER] ?: true,
+            style = p[stringPreferencesKey(Keys.AMBIENT_STYLE)].toEnum(AmbientStyle.DRIFT),
+            gallerySource = p[stringPreferencesKey(Keys.GALLERY_SOURCE)].toEnum(GallerySource.MUSEUM),
+            frame = p[stringPreferencesKey(Keys.GALLERY_FRAME)].toEnum(FrameStyle.BLACK),
+            mat = p[Keys.GALLERY_MAT] ?: true,
+            caption = p[Keys.GALLERY_CAPTION] ?: true,
         )
     }.distinctUntilChanged()
 
@@ -409,6 +419,11 @@ class SettingsStore(context: Context) {
         p[Keys.IDLE_FADE] = prefs.idleFadeSeconds
         p[Keys.AMBIENT_CLOCK] = prefs.showClock
         p[Keys.AMBIENT_WEATHER] = prefs.showWeather
+        p[stringPreferencesKey(Keys.AMBIENT_STYLE)] = prefs.style.name
+        p[stringPreferencesKey(Keys.GALLERY_SOURCE)] = prefs.gallerySource.name
+        p[stringPreferencesKey(Keys.GALLERY_FRAME)] = prefs.frame.name
+        p[Keys.GALLERY_MAT] = prefs.mat
+        p[Keys.GALLERY_CAPTION] = prefs.caption
     }
 
     // ---- Remote shortcuts ----

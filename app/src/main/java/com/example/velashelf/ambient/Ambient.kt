@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import com.example.velashelf.data.AmbientPrefs
+import com.example.velashelf.data.AmbientStyle
 import com.example.velashelf.data.AppearancePrefs
 import com.example.velashelf.data.SettingsStore
 import com.example.velashelf.data.Wallpaper
@@ -85,6 +86,11 @@ fun AmbientScene() {
             delay(30.minutes)
         }
     }
+    if (prefs.style == AmbientStyle.GALLERY) {
+        GalleryScene(prefs, image) { modifier -> GalleryCorner(prefs.showClock, weather, modifier) }
+        return
+    }
+
     // Slow zoom and pan, like a camera drifting over the picture.
     val drift by rememberInfiniteTransition(label = "drift").animateFloat(
         initialValue = 0f,
@@ -133,6 +139,31 @@ fun AmbientScene() {
                     }
                 }
             }
+        }
+    }
+}
+
+/** Gallery's quiet corner: a small time and the weather, so the picture keeps the stage. */
+@Composable
+private fun GalleryCorner(showClock: Boolean, weather: WeatherNow?, modifier: Modifier) {
+    if (!showClock && weather == null) return
+    val clock = rememberClock()
+    Column(modifier) {
+        if (showClock) {
+            Text(
+                clock.time + (clock.period?.let { " $it" } ?: ""),
+                style = TextStyle(fontFamily = ClockFont, fontWeight = FontWeight.Light, fontSize = 40.sp),
+                color = Color.White.copy(alpha = 0.8f),
+            )
+        }
+        if (weather != null) {
+            Text(
+                "${weather.temperature}°  ${weather.summary}",
+                style = TextStyle(fontFamily = ClockFont, fontSize = 18.sp),
+                color = Color.White.copy(alpha = 0.6f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
