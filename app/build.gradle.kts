@@ -18,16 +18,19 @@ android {
         versionCode = 3
         versionName = "1.2"
 
-        // TMDB key for "Popular on …" in the top shelf, kept out of git in local.properties as
-        // tmdb.apiKey=… . Without one the feature simply stays hidden. It goes into the app
-        // scrambled (see TmdbKey), so it isn't sitting in the APK as plain text for anyone or any
-        // key-scanning tool to pick up. That deters casual copying, not a determined person: the
-        // real protection is keeping the key on a server.
-        val tmdbKey = rootProject.file("local.properties").takeIf { it.exists() }
-            ?.readLines()?.firstOrNull { it.startsWith("tmdb.apiKey=") }?.substringAfter("=")?.trim().orEmpty()
-        val tmdbMask = "VelaShelf/tv-shelf/2026"
-        val tmdbScrambled = tmdbKey.mapIndexed { i, c -> "%02x".format(c.code xor tmdbMask[i % tmdbMask.length].code) }.joinToString("")
-        buildConfigField("String", "TMDB_KEY_X", "\"$tmdbScrambled\"")
+        // "Popular on …" in the top shelf asks VelaShelf's own TMDB proxy (server/tmdb-proxy), which
+        // holds the TMDB token, so the app carries no TMDB key. The proxy's address and the password
+        // it expects come from local.properties (kept out of git):
+        //   tmdbProxy.url=https://….workers.dev
+        //   tmdbProxy.appKey=…
+        // Without them the feature stays hidden. The password goes in scrambled (see ProxyKey) so it
+        // isn't plain text in the APK; it keeps strangers off the proxy, not a determined person.
+        val local = rootProject.file("local.properties").takeIf { it.exists() }?.readLines().orEmpty()
+        fun localValue(name: String) = local.firstOrNull { it.startsWith("$name=") }?.substringAfter("=")?.trim().orEmpty()
+        val proxyMask = "VelaShelf/tv-shelf/2026"
+        val proxyKey = localValue("tmdbProxy.appKey").mapIndexed { i, c -> "%02x".format(c.code xor proxyMask[i % proxyMask.length].code) }.joinToString("")
+        buildConfigField("String", "TMDB_PROXY_URL", "\"${localValue("tmdbProxy.url").trimEnd('/')}\"")
+        buildConfigField("String", "TMDB_PROXY_KEY_X", "\"$proxyKey\"")
     }
 
     buildTypes {

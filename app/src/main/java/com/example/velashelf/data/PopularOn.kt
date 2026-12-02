@@ -50,12 +50,12 @@ object PopularOn {
 
     /** Whether "Popular on …" can be shown for this app at all. */
     fun supports(packageName: String): Boolean =
-        TmdbKey.available && packageName in providerByPackage
+        TmdbProxy.available && packageName in providerByPackage
 
     /** What's popular on [packageName]'s service now, series and films mixed; empty if unknown. */
     suspend fun popular(packageName: String): List<MediaItem> {
         val provider = providerByPackage[packageName] ?: return emptyList()
-        if (!TmdbKey.available) return emptyList()
+        if (!TmdbProxy.available) return emptyList()
         val region = Locale.getDefault().country.ifBlank { "US" }
         val key = "$provider/$region"
         cache[key]?.let { e ->
@@ -69,7 +69,7 @@ object PopularOn {
                 // Alternate, so the row isn't all series or all films.
                 (0 until maxOf(series.size, films.size)).flatMap { listOfNotNull(series.getOrNull(it), films.getOrNull(it)) }
                     .take(12)
-            }.onFailure { Log.d(TAG, "popular on $provider failed: ${it.message?.replace(TmdbKey.value, "…")}") }.getOrDefault(emptyList())
+            }.onFailure { Log.d(TAG, "popular on $provider failed: ${it.message}") }.getOrDefault(emptyList())
         }
         cache[key] = Entry(System.currentTimeMillis(), items)
         return items.map { it.copy(packageName = packageName) }
@@ -77,10 +77,12 @@ object PopularOn {
 
     private fun discover(kind: String, provider: String, region: String): List<MediaItem> {
         val language = URLEncoder.encode(Locale.getDefault().toLanguageTag(), "UTF-8")
-        val url = "https://api.themoviedb.org/3/discover/$kind?api_key=${TmdbKey.value}" +
-            "&with_watch_providers=${URLEncoder.encode(provider, "UTF-8")}&watch_region=$region&sort_by=popularity.desc" +
-            "&include_adult=false&language=$language&page=1"
-        val results = JSONObject(Http.getString(url, timeoutMs = 10000, maxBytes = 2 * 1024 * 1024)).optJSONArray("results")
+        // Through VelaShelf's proxy, which adds the TMDB token (and include_adult=false) itself.
+        val url = "${TmdbProxy.url}/3/discover/$kind?" +
+            "with_watch_providers=${URLEncoder.encode(provider, "UTF-8")}&watch_region=$region&sort_by=popularity.desc" +
+            "&language=$language&page=1"
+        val body = Http.getString(url, timeoutMs = 10000, maxBytes = 2 * 1024 * 1024, headers = mapOf("X-App-Key" to TmdbProxy.key))
+        val results = JSONObject(body).optJSONArray("results")
             ?: return emptyList()
         val series = kind == "tv"
         return (0 until results.length()).mapNotNull { i ->
