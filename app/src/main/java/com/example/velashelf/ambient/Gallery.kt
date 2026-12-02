@@ -1,5 +1,7 @@
 package com.example.velashelf.ambient
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Shadow
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -229,7 +231,7 @@ object MuseumArt {
  * in one place long enough to burn into an OLED screen.
  */
 @Composable
-fun GalleryScene(prefs: AmbientPrefs, wallpaper: ImageBitmap?, corner: @Composable (Modifier) -> Unit) {
+fun GalleryScene(prefs: AmbientPrefs, wallpaper: ImageBitmap?, corner: @Composable (Modifier, Color) -> Unit) {
     val context = LocalContext.current
     val useWallpaper = prefs.gallerySource == GallerySource.WALLPAPER && wallpaper != null
     val piece by produceState<GalleryPiece?>(null, useWallpaper, wallpaper, prefs.gallerySource) {
@@ -247,34 +249,84 @@ fun GalleryScene(prefs: AmbientPrefs, wallpaper: ImageBitmap?, corner: @Composab
     }
     val nudge by produceState(0 to 0, piece) { value = Random.nextInt(-10, 11) to Random.nextInt(-8, 9) }
 
+    // "Your TV's Frame": the whole screen is the mount, and the TV's bezel the frame. With the mat
+    // the screen is the pale card around the picture; without it the picture fills the screen.
+    val tvFrame = prefs.frame == FrameStyle.TV
+    val onMat = tvFrame && prefs.mat
+    // Text sits on the pale mat (dark ink) or on the wall or picture (light ink).
+    val ink = if (onMat) Color(0xFF3A3833) else Color.White
+
     Box(
         Modifier.fillMaxSize().background(
-            // A dim wall, slightly lighter at the top, as if lit from above.
-            Brush.verticalGradient(0f to Color(0xFF26252A), 1f to Color(0xFF111114))
+            when {
+                onMat -> Brush.verticalGradient(0f to MatColour, 1f to MatColour)
+                // A dim wall, slightly lighter at the top, as if lit from above.
+                else -> Brush.verticalGradient(0f to Color(0xFF26252A), 1f to Color(0xFF111114))
+            }
         ),
     ) {
         Crossfade(targetState = piece, animationSpec = tween(2500), label = "gallery") { shown ->
             if (shown != null) {
-                BoxWithConstraints(
-                    Modifier.fillMaxSize().offset(nudge.first.dp, nudge.second.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    // Leaves the corners free for the clock (top left) and the caption (bottom right).
-                    FramedPicture(shown, prefs, maxWidth * 0.64f, maxHeight * 0.66f)
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    // Without the mat the picture fills the screen, but only if it's close to the
+                    // screen's shape: filling a widescreen TV with a tall portrait would keep just
+                    // a band across its middle. Other shapes show whole, as large as they fit.
+                    val screenAspect = maxWidth / maxHeight
+                    val aspect = shown.image.width.toFloat() / shown.image.height.coerceAtLeast(1)
+                    val fills = tvFrame && !prefs.mat && aspect / screenAspect in 0.8f..1.25f
+                    val screenW = maxWidth
+                    val screenH = maxHeight
+                    // The small shift that keeps edges from burning into OLED screens; a picture
+                    // that covers the whole screen has no edges, and shifting it would bare one.
+                    Box(
+                        Modifier.fillMaxSize().then(if (fills) Modifier else Modifier.offset(nudge.first.dp, nudge.second.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                    when {
+                        tvFrame && !prefs.mat -> Image(
+                            shown.image,
+                            contentDescription = shown.title,
+                            contentScale = if (fills) ContentScale.Crop else ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        // On the screen-sized mat: as large as fits inside a slim border, which
+                        // leaves room for the clock and caption along the edges.
+                        tvFrame -> MattedPicture(shown, screenW - 140.dp, screenH - 140.dp)
+                        // A drawn frame on the wall, large but clear of the clock and caption.
+                        else -> FramedPicture(shown, prefs, screenW * 0.70f, screenH * 0.72f)
+                    }
                     if (prefs.caption && shown.title != null) {
-                        Caption(shown, Modifier.align(Alignment.BottomEnd).padding(end = 56.dp, bottom = 36.dp))
+                        Caption(shown, ink, Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 24.dp))
+                    }
                     }
                 }
             }
         }
-        corner(Modifier.align(Alignment.TopStart).padding(start = 56.dp, top = 40.dp))
+        corner(Modifier.align(Alignment.TopStart).padding(start = 48.dp, top = 24.dp), ink)
     }
+}
+
+private val MatColour = Color(0xFFEAE6DD)
+
+/** The picture on the screen-sized mat: fitted within [maxW] × [maxH], with a fine bevel. */
+@Composable
+private fun MattedPicture(piece: GalleryPiece, maxW: Dp, maxH: Dp) {
+    val aspect = piece.image.width.toFloat() / piece.image.height.coerceAtLeast(1)
+    val w = min(maxW, maxH * aspect)
+    Image(
+        piece.image,
+        contentDescription = piece.title,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier
+            .size(w, w / aspect)
+            .border(1.dp, Color.Black.copy(alpha = 0.22f)),
+    )
 }
 
 /** The picture fitted inside [maxW] × [maxH], counting its mat and frame. */
 @Composable
 private fun FramedPicture(piece: GalleryPiece, prefs: AmbientPrefs, maxW: Dp, maxH: Dp) {
-    val frameWidth = if (prefs.frame == FrameStyle.NONE) 0.dp else 16.dp
+    val frameWidth = if (prefs.frame == FrameStyle.NONE || prefs.frame == FrameStyle.TV) 0.dp else 16.dp
     val aspect = piece.image.width.toFloat() / piece.image.height.coerceAtLeast(1)
     // The mat is a set share of the picture's shorter side, so it looks the same on any shape.
     val matShare = if (prefs.mat) 0.09f else 0f
@@ -289,7 +341,7 @@ private fun FramedPicture(piece: GalleryPiece, prefs: AmbientPrefs, maxW: Dp, ma
         FrameStyle.BLACK -> Brush.linearGradient(listOf(Color(0xFF2A2A2D), Color(0xFF0B0B0C)))
         FrameStyle.WHITE -> Brush.linearGradient(listOf(Color(0xFFFAF8F3), Color(0xFFD9D5CC)))
         FrameStyle.WOOD -> Brush.linearGradient(listOf(Color(0xFF8A5A36), Color(0xFF5A3720), Color(0xFF7A4E2E)))
-        FrameStyle.NONE -> null
+        FrameStyle.NONE, FrameStyle.TV -> null
     }
     Box(
         Modifier
@@ -310,20 +362,22 @@ private fun FramedPicture(piece: GalleryPiece, prefs: AmbientPrefs, maxW: Dp, ma
 }
 
 @Composable
-private fun Caption(piece: GalleryPiece, modifier: Modifier) {
+private fun Caption(piece: GalleryPiece, ink: Color, modifier: Modifier) {
+    // Light text gets a soft shadow so it reads over a picture that fills the screen.
+    val shadow = if (ink == Color.White) Shadow(Color.Black.copy(alpha = 0.55f), Offset(0f, 2f), blurRadius = 10f) else null
     Column(modifier.widthIn(max = 420.dp), horizontalAlignment = Alignment.End) {
         Text(
             piece.title.orEmpty(),
-            style = TextStyle(fontFamily = ClockFont, fontSize = 18.sp, fontStyle = FontStyle.Italic),
-            color = Color.White.copy(alpha = 0.78f),
+            style = TextStyle(fontFamily = ClockFont, fontSize = 18.sp, fontStyle = FontStyle.Italic, shadow = shadow),
+            color = ink.copy(alpha = 0.8f),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
         piece.credit?.let {
             Text(
                 it,
-                style = TextStyle(fontFamily = ClockFont, fontSize = 15.sp),
-                color = Color.White.copy(alpha = 0.55f),
+                style = TextStyle(fontFamily = ClockFont, fontSize = 15.sp, shadow = shadow),
+                color = ink.copy(alpha = 0.6f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

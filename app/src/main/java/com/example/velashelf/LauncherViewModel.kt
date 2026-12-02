@@ -130,7 +130,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val _artEpoch = MutableStateFlow(0)
     val artEpoch: StateFlow<Int> = _artEpoch
 
-    suspend fun artwork(app: LauncherApp): AppArtwork = appRepo.artwork(app, appearance.value.iconPack)
+    suspend fun artwork(app: LauncherApp): AppArtwork = appRepo.artwork(app, appearance.value.iconPack, appearance.value.iconShape)
 
     fun iconPacks(): List<IconPackInfo> = appRepo.iconPacks.installed()
 
@@ -461,7 +461,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
         // A new icon pack means new icons everywhere.
         viewModelScope.launch {
-            appearance.map { it.iconPack }.distinctUntilChanged().collect { _artEpoch.value++ }
+            // The icon shape too: cards for phone apps draw their icon in it.
+            appearance.map { it.iconPack to it.iconShape }.distinctUntilChanged().collect { _artEpoch.value++ }
         }
         viewModelScope.launch { runOnlineWallpaper() }
         viewModelScope.launch { runGlances() }

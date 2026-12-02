@@ -59,12 +59,12 @@ class AppRepository(private val context: Context) {
     }
 
     /** @param iconPack package of the icon pack to theme the icon with, if any. */
-    suspend fun artwork(app: LauncherApp, iconPack: String? = null): AppArtwork {
+    suspend fun artwork(app: LauncherApp, iconPack: String? = null, iconShape: IconShape = IconShape.ROUNDED): AppArtwork {
         if (app.isLiveTv) return AppArtwork(null, null, LiveTvTint)
         if (app.isFolder) return AppArtwork(null, null)
         val custom = customArtFile(app.id).takeIf { it.exists() }
         // The name is part of it: phone-app cards show it, and it changes with the TV's language.
-        val cacheKey = "${app.id}@${app.version}|${app.label}|$iconPack|${custom?.lastModified()}"
+        val cacheKey = "${app.id}@${app.version}|${app.label}|$iconPack|$iconShape|${custom?.lastModified()}"
         artworkCache[cacheKey]?.let { return it }
         return withContext(Dispatchers.IO) {
             val art = runCatching {
@@ -73,7 +73,7 @@ class AppRepository(private val context: Context) {
                 val packIcon = iconPack?.let { iconPacks.iconFor(it, app.packageName, app.className) }
                 val icon = packIcon ?: info?.loadIcon(pm) ?: pm.getApplicationIcon(app.packageName)
                 val chosen = custom?.let { BitmapFactory.decodeFile(it.path) }
-                val card = if (chosen != null) CardArt.cover(chosen) else CardArt.compose(banner, icon, app.id.hashCode(), app.label)
+                val card = if (chosen != null) CardArt.cover(chosen) else CardArt.compose(banner, icon, app.id.hashCode(), app.label, iconShape)
                 AppArtwork(
                     icon = icon?.let { it.toBitmap(192, 192).asImageBitmap() },
                     card = card?.asImageBitmap(),

@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
@@ -44,7 +45,7 @@ internal object CardArt {
      * @param label the app's name: apps with no TV banner (mostly phone apps) get a card with
      *   their icon and name on a gradient of their colour, so they look as finished as TV apps.
      */
-    fun compose(banner: Drawable?, icon: Drawable?, seed: Int, label: String? = null): Bitmap? {
+    fun compose(banner: Drawable?, icon: Drawable?, seed: Int, label: String? = null, iconShape: IconShape = IconShape.ROUNDED): Bitmap? {
         if (banner == null && icon == null) return null
         val out = createBitmap(WIDTH, HEIGHT)
         val canvas = Canvas(out)
@@ -53,7 +54,7 @@ internal object CardArt {
         val wideBanner = banner?.takeIf { icon == null || it.intrinsicWidth >= it.intrinsicHeight * 1.3f }
         val drawn = when {
             wideBanner != null -> drawBanner(canvas, wideBanner, seed)
-            icon != null && !label.isNullOrBlank() -> drawNamedIcon(canvas, icon, label, seed)
+            icon != null && !label.isNullOrBlank() -> drawNamedIcon(canvas, icon, label, seed, iconShape)
             icon != null -> drawAdaptive(canvas, icon, seed) || drawIcon(canvas, icon, seed)
             else -> false
         }
@@ -157,7 +158,7 @@ internal object CardArt {
     }
 
     /** The app's icon on the left and its name beside it, on a gradient of the icon's colour. */
-    private fun drawNamedIcon(canvas: Canvas, icon: Drawable, label: String, seed: Int): Boolean {
+    private fun drawNamedIcon(canvas: Canvas, icon: Drawable, label: String, seed: Int, iconShape: IconShape): Boolean {
         val bmp = icon.toBitmap(256, 256)
         val base = analyze(bmp).backdrop(seed)
         canvas.drawRect(
@@ -174,8 +175,17 @@ internal object CardArt {
         val size = HEIGHT * 0.46f
         val left = WIDTH * 0.08f
         val top = (HEIGHT - size) / 2f
-        val shadow = Paint(bitmapPaint).apply { setShadowLayer(14f, 0f, 5f, 0x55000000) }
-        canvas.drawBitmap(bmp, null, RectF(left, top, left + size, top + size), shadow)
+        // In the viewer's Icon Shape (Settings > Appearance), on a soft shadow so it sits on the card.
+        val rect = RectF(left, top, left + size, top + size)
+        val outline = iconOutline(iconShape, rect)
+        canvas.drawPath(outline, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = ColorUtils.blendARGB(base, Color.BLACK, 0.2f)
+            setShadowLayer(14f, 0f, 5f, 0x55000000)
+        })
+        canvas.save()
+        canvas.clipPath(outline)
+        canvas.drawBitmap(bmp, null, rect, bitmapPaint)
+        canvas.restore()
 
         // Name: up to two lines, shrinking a little to fit before it gives up with "…".
         val light = ColorUtils.calculateLuminance(base) > 0.55
@@ -203,6 +213,21 @@ internal object CardArt {
         layout.draw(canvas)
         canvas.restore()
         return true
+    }
+
+    /** [shape] as a path filling [rect]; the same proportions as the shapes used elsewhere on Home. */
+    private fun iconOutline(shape: IconShape, rect: RectF): Path {
+        val s = rect.width()
+        // Corner radii as shares of the icon's size: top left, top right, bottom right, bottom left.
+        val corners = when (shape) {
+            IconShape.ROUNDED -> floatArrayOf(0.22f, 0.22f, 0.22f, 0.22f)
+            IconShape.CIRCLE -> floatArrayOf(0.5f, 0.5f, 0.5f, 0.5f)
+            IconShape.SOFT -> floatArrayOf(0.34f, 0.34f, 0.34f, 0.34f)
+            IconShape.SQUARE -> floatArrayOf(0.08f, 0.08f, 0.08f, 0.08f)
+            IconShape.LEAF -> floatArrayOf(0.5f, 0.12f, 0.5f, 0.12f)
+        }
+        val radii = FloatArray(8) { i -> corners[i / 2] * s }
+        return Path().apply { addRoundRect(rect, radii, Path.Direction.CW) }
     }
 
     /** Soft top-light / bottom-shade so flat colour reads as a physical card. */

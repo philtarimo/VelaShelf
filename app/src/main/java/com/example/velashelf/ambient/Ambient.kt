@@ -88,7 +88,7 @@ fun AmbientScene() {
         }
     }
     if (prefs.style == AmbientStyle.GALLERY) {
-        GalleryScene(prefs, image) { modifier -> GalleryCorner(prefs.showClock, weather, modifier) }
+        GalleryScene(prefs, image) { modifier, ink -> GalleryCorner(prefs.showClock, weather, modifier, ink) }
         return
     }
 
@@ -147,22 +147,24 @@ fun AmbientScene() {
 
 /** Gallery's quiet corner: a small time and the weather, so the picture keeps the stage. */
 @Composable
-private fun GalleryCorner(showClock: Boolean, weather: WeatherNow?, modifier: Modifier) {
+private fun GalleryCorner(showClock: Boolean, weather: WeatherNow?, modifier: Modifier, ink: Color) {
     if (!showClock && weather == null) return
     val clock = rememberClock()
+    // Light text gets a soft shadow so it reads over a picture that fills the screen.
+    val shadow = if (ink == Color.White) Shadow(Color.Black.copy(alpha = 0.55f), Offset(0f, 2f), blurRadius = 12f) else null
     Column(modifier) {
         if (showClock) {
             Text(
                 clock.time + (clock.period?.let { " $it" } ?: ""),
-                style = TextStyle(fontFamily = ClockFont, fontWeight = FontWeight.Light, fontSize = 40.sp),
-                color = Color.White.copy(alpha = 0.8f),
+                style = TextStyle(fontFamily = ClockFont, fontWeight = FontWeight.Light, fontSize = 32.sp, shadow = shadow),
+                color = ink.copy(alpha = 0.85f),
             )
         }
         if (weather != null) {
             Text(
                 "${weather.temperature}°  ${weather.summary}",
-                style = TextStyle(fontFamily = ClockFont, fontSize = 18.sp),
-                color = Color.White.copy(alpha = 0.6f),
+                style = TextStyle(fontFamily = ClockFont, fontSize = 17.sp, shadow = shadow),
+                color = ink.copy(alpha = 0.65f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

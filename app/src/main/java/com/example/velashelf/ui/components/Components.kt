@@ -61,8 +61,14 @@ import com.example.velashelf.ui.theme.TextPrimary
 import com.example.velashelf.ui.theme.TextSecondary
 import com.example.velashelf.ui.theme.TextTertiary
 
-/** Every box: continuous corners, so edge and curve flow together (see [SmoothCornerShape]). */
-val TileShape = SmoothCornerShape(16.dp)
+/**
+ * Every box. Continuous corners (see [SmoothCornerShape]) where Android can cut a box to any
+ * shape itself, from Android 13. Before that, a custom shape is cut by a slower route that some
+ * TV graphics chips get wrong once the box is scaled up for focus, leaving the selected box
+ * square; plain rounded corners are always cut natively, so older TVs get those.
+ */
+val TileShape: androidx.compose.ui.graphics.Shape =
+    if (android.os.Build.VERSION.SDK_INT >= 33) SmoothCornerShape(16.dp) else RoundedCornerShape(16.dp)
 
 /** Shared tvOS focus treatment: 1.08x scale, soft white glow, hairline white border. */
 object TvFocus {

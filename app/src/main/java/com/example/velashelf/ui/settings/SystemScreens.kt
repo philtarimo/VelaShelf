@@ -116,7 +116,7 @@ fun AmbientScreen(vm: LauncherViewModel) {
                     { s -> vm.setAmbient(prefs.copy(gallerySource = s)) },
                     describe = { it.description },
                 )
-                OptionRow("Frame", FrameStyle.entries, prefs.frame, { it.title }, { f -> vm.setAmbient(prefs.copy(frame = f)) })
+                OptionRow("Frame", FrameStyle.entries, prefs.frame, { it.title }, { f -> vm.setAmbient(prefs.copy(frame = f)) }, describe = { it.description })
                 ToggleRow("Mat", prefs.mat, { vm.setAmbient(prefs.copy(mat = it)) }, subtitle = "A pale border around the picture, inside the frame")
                 ToggleRow("Show the Title and Artist", prefs.caption, { vm.setAmbient(prefs.copy(caption = it)) })
             }

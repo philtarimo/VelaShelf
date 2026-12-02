@@ -99,6 +99,12 @@ fun AppearanceScreen(
                 subtitle = "A soft tick when you move or select with the remote",
             )
             OptionRow("Icon Shape", IconShape.entries, look.iconShape, { it.title }, { s -> vm.updateLook { it.copy(iconShape = s) } })
+            Text(
+                "Shapes app icons on Glass boxes, on cards for phone apps, in folders and in lists. Full Colour boxes of TV apps show the app's own banner, so those don't change.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextSecondary,
+                modifier = Modifier.fillMaxWidth(),
+            )
             OptionRow(
                 "Icon Pack",
                 packs,

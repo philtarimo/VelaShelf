@@ -284,7 +284,7 @@ data class AmbientPrefs(
     val showWeather: Boolean = true,
     val style: AmbientStyle = AmbientStyle.DRIFT,
     val gallerySource: GallerySource = GallerySource.MUSEUM,
-    val frame: FrameStyle = FrameStyle.BLACK,
+    val frame: FrameStyle = FrameStyle.TV,
     /** A pale card around the picture, inside the frame, as in a gallery. */
     val mat: Boolean = true,
     /** Title and artist in a corner. */
@@ -306,11 +306,13 @@ enum class GallerySource(val title: String, val description: String) {
     WALLPAPER("Your Wallpaper", "The picture you chose for Home"),
 }
 
-enum class FrameStyle(val title: String) {
-    BLACK("Black"),
-    WHITE("White"),
-    WOOD("Wood"),
-    NONE("No Frame"),
+enum class FrameStyle(val title: String, val description: String) {
+    /** No frame drawn: the picture uses the whole screen and the TV's own bezel is the frame. */
+    TV("Your TV's Frame", "The whole screen, with your TV's bezel as the frame"),
+    BLACK("Black", "A black frame on a dark wall"),
+    WHITE("White", "A white frame on a dark wall"),
+    WOOD("Wood", "A wooden frame on a dark wall"),
+    NONE("No Frame", "A smaller picture on a dark wall, without a frame"),
 }
 
 enum class RemoteAction(val title: String) {

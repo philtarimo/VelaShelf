@@ -109,6 +109,8 @@ class SettingsStore(context: Context) {
         const val AMBIENT_STYLE = "ambient_style"
         const val GALLERY_SOURCE = "gallery_source"
         const val GALLERY_FRAME = "gallery_frame"
+        // Set once the viewer has seen the frame choice since "Your TV's Frame" became the default.
+        val GALLERY_FRAME_CHOSEN = booleanPreferencesKey("gallery_frame_chosen")
         val GALLERY_MAT = booleanPreferencesKey("gallery_mat")
         val GALLERY_CAPTION = booleanPreferencesKey("gallery_caption")
 
@@ -412,7 +414,8 @@ class SettingsStore(context: Context) {
             showWeather = p[Keys.AMBIENT_WEATHER] ?: true,
             style = p[stringPreferencesKey(Keys.AMBIENT_STYLE)].toEnum(AmbientStyle.DRIFT),
             gallerySource = p[stringPreferencesKey(Keys.GALLERY_SOURCE)].toEnum(GallerySource.MUSEUM),
-            frame = p[stringPreferencesKey(Keys.GALLERY_FRAME)].toEnum(FrameStyle.BLACK),
+            // A frame saved before "Your TV's Frame" existed (the old Black default) gives way to it once.
+            frame = if (p[Keys.GALLERY_FRAME_CHOSEN] == true) p[stringPreferencesKey(Keys.GALLERY_FRAME)].toEnum(FrameStyle.TV) else FrameStyle.TV,
             mat = p[Keys.GALLERY_MAT] ?: true,
             caption = p[Keys.GALLERY_CAPTION] ?: true,
         )
@@ -425,6 +428,7 @@ class SettingsStore(context: Context) {
         p[stringPreferencesKey(Keys.AMBIENT_STYLE)] = prefs.style.name
         p[stringPreferencesKey(Keys.GALLERY_SOURCE)] = prefs.gallerySource.name
         p[stringPreferencesKey(Keys.GALLERY_FRAME)] = prefs.frame.name
+        p[Keys.GALLERY_FRAME_CHOSEN] = true
         p[Keys.GALLERY_MAT] = prefs.mat
         p[Keys.GALLERY_CAPTION] = prefs.caption
     }
