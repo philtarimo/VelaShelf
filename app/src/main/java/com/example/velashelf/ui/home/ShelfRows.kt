@@ -1,5 +1,9 @@
 package com.example.velashelf.ui.home
 
+import com.example.velashelf.ui.components.RemoteImages
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.foundation.Image
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -168,6 +172,10 @@ private fun LiveCard(item: OnNowItem, time: Long, height: Dp, featured: Boolean,
     val title = show?.title ?: item.channel.name
     val detail = listOfNotNull(channelName.takeIf { show != null }, show?.let { minutesLeft(it, time) }).joinToString("  ·  ")
     val width = if (featured) height * FEATURED_WIDTH else height * 16f / 9f
+    // The logo, when there's no picture of the show, loaded here so the card knows when it's in.
+    val context = LocalContext.current
+    val logoUrl = item.logo.takeIf { show?.image == null }
+    val logo by produceState<ImageBitmap?>(null, logoUrl) { value = logoUrl?.let { RemoteImages.load(context, it) } }
     Column(Modifier.width(width)) {
         Surface(
             onClick = onClick,
@@ -181,15 +189,16 @@ private fun LiveCard(item: OnNowItem, time: Long, height: Dp, featured: Boolean,
         ) {
             Box(Modifier.fillMaxSize()) {
                 // The name shows through until (or unless) a picture loads, except on the featured
-                // card, which has its title along the bottom already.
-                if (!featured) CardText(title, Modifier.align(Alignment.Center))
+                // card, which has its title along the bottom already. A show's picture covers it; a
+                // logo usually has a transparent background, so the name goes once the logo is in.
+                if (!featured && (show?.image != null || logo == null)) CardText(title, Modifier.align(Alignment.Center))
                 when {
                     // A picture of the show fills the card.
                     show?.image != null -> RemoteImage(show.image, title, Modifier.fillMaxSize())
                     // Otherwise the channel's logo, whole, on the glass.
-                    item.logo != null -> {
-                        RemoteImage(
-                            item.logo,
+                    logo != null -> {
+                        Image(
+                            logo!!,
                             item.channel.name,
                             // On the featured card the title runs along the bottom, so the logo keeps
                             // to the top right, clear of it.
