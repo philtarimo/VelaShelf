@@ -26,6 +26,8 @@ data class LiveTvState(
     val status: String? = null,
     /** Programme guide by channel URL; empty for channels with no guide data. */
     val guide: Map<String, List<Programme>> = emptyMap(),
+    /** Channel logos by channel URL, from playlists and guides. */
+    val logos: Map<String, String> = emptyMap(),
 )
 
 /** Merges auto-discovered HDHomeRun tuners, manual tuner IPs, custom streams and M3U playlists. */
@@ -109,6 +111,8 @@ class LiveTvRepository(
                 },
                 // Keep showing the old guide until the new one arrives.
                 guide = _state.value.guide.filterKeys { it in urls },
+                logos = _state.value.logos.filterKeys { it in urls } +
+                    channels.mapNotNull { c -> c.logo?.let { c.url to it } },
             )
             loadGuide(tuners, channels, urls, playlists.mapNotNull { it.guideUrl }.distinct())
         }
@@ -123,19 +127,28 @@ class LiveTvRepository(
         guideJob = scope.launch(Dispatchers.Default) {
             while (true) {
                 val byUrl = HashMap<String, List<Programme>>()
+                // A playlist's own logo (tvg-logo) comes first; the guide's fills the gaps.
+                val logos = HashMap<String, String>()
+                for (channel in channels) channel.logo?.let { logos[channel.url] = it }
                 var failed = false
 
                 val byNumber = HashMap<String, List<Programme>>()
+                val logoByNumber = HashMap<String, String>()
                 for (tuner in tuners.filter { it.error == null }) {
                     runCatching { GuideSources.fetchHdHomeRunGuide(tuner.ip) }
-                        .onSuccess { byNumber.putAll(it) }
+                        .onSuccess {
+                            byNumber.putAll(it.byNumber)
+                            logoByNumber.putAll(it.logoByNumber)
+                        }
                         .onFailure {
                             failed = true
                             Log.w(TAG, "guide failed for ${tuner.ip}", it)
                         }
                 }
                 for (channel in channels) {
-                    if (channel.source == ChannelSource.OTA) byNumber[channel.number]?.let { byUrl[channel.url] = it }
+                    if (channel.source != ChannelSource.OTA) continue
+                    byNumber[channel.number]?.let { byUrl[channel.url] = it }
+                    logoByNumber[channel.number]?.let { logos.putIfAbsent(channel.url, it) }
                 }
 
                 val listed = channels.filter { it.source == ChannelSource.PLAYLIST }
@@ -150,6 +163,7 @@ class LiveTvRepository(
                                     val id = channel.guideId?.takeIf { it in xmltv.byId }
                                         ?: xmltv.idByName[channel.name.lowercase()]
                                     xmltv.byId[id]?.let { byUrl[channel.url] = it }
+                                    xmltv.logoById[id]?.let { logos.putIfAbsent(channel.url, it) }
                                 }
                             }
                             .onFailure {
@@ -166,7 +180,7 @@ class LiveTvRepository(
                     } else {
                         byUrl
                     }
-                    s.copy(guide = guide)
+                    s.copy(guide = guide, logos = if (failed) s.logos.filterKeys { it in urls } + logos else logos)
                 }
                 // Retry sooner after a failure.
                 delay(if (failed) 5.minutes else 30.minutes)

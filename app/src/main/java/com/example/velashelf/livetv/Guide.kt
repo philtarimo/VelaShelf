@@ -16,7 +16,14 @@ import java.util.TimeZone
 import java.util.zip.GZIPInputStream
 
 /** One show in the programme guide. [start] and [end] are epoch milliseconds. */
-data class Programme(val title: String, val subtitle: String?, val start: Long, val end: Long)
+data class Programme(
+    val title: String,
+    val subtitle: String?,
+    val start: Long,
+    val end: Long,
+    /** A picture of the show, when the guide has one. */
+    val image: String? = null,
+)
 
 /** The show on at [time], and the one after it. */
 fun List<Programme>.nowAndNext(time: Long): Pair<Programme?, Programme?> {
@@ -26,7 +33,15 @@ fun List<Programme>.nowAndNext(time: Long): Pair<Programme?, Programme?> {
 }
 
 /** Programmes parsed from an XMLTV file: by XMLTV channel id, plus a display-name → id lookup. */
-class XmltvGuide(val byId: Map<String, List<Programme>>, val idByName: Map<String, String>)
+class XmltvGuide(
+    val byId: Map<String, List<Programme>>,
+    val idByName: Map<String, String>,
+    /** Channel logos by XMLTV channel id. */
+    val logoById: Map<String, String> = emptyMap(),
+)
+
+/** An HDHomeRun guide: shows and logos, both by channel number. */
+class HdHomeRunGuide(val byNumber: Map<String, List<Programme>>, val logoByNumber: Map<String, String>)
 
 /** Programme guide data: SiliconDust's guide service for HDHomeRun, XMLTV for M3U playlists. */
 object GuideSources {
@@ -38,17 +53,19 @@ object GuideSources {
      * Guide for one tuner, keyed by channel number. The tuner hands out a "DeviceAuth" token that
      * SiliconDust's guide service accepts; without a DVR subscription it covers the next few hours.
      */
-    suspend fun fetchHdHomeRunGuide(ip: String): Map<String, List<Programme>> = withContext(Dispatchers.IO) {
+    suspend fun fetchHdHomeRunGuide(ip: String): HdHomeRunGuide = withContext(Dispatchers.IO) {
         val auth = JSONObject(ChannelSources.httpGet("http://$ip/discover.json")).optString("DeviceAuth")
-        if (auth.isBlank()) return@withContext emptyMap()
+        if (auth.isBlank()) return@withContext HdHomeRunGuide(emptyMap(), emptyMap())
         val body = ChannelSources.httpGet(
             "https://api.hdhomerun.com/api/guide.php?DeviceAuth=" + URLEncoder.encode(auth, "UTF-8")
         )
         val array = JSONArray(body)
         val result = HashMap<String, List<Programme>>()
+        val logos = HashMap<String, String>()
         for (i in 0 until array.length()) {
             val channel = array.optJSONObject(i) ?: continue
             val number = channel.optString("GuideNumber").trim().ifEmpty { continue }
+            channel.optString("ImageURL").takeIf { it.startsWith("http") }?.let { logos[number] = it }
             val shows = channel.optJSONArray("Guide") ?: continue
             val list = ArrayList<Programme>(shows.length())
             for (j in 0 until shows.length()) {
@@ -61,11 +78,12 @@ object GuideSources {
                     subtitle = show.optString("EpisodeTitle").ifBlank { null },
                     start = start,
                     end = end,
+                    image = show.optString("ImageURL").takeIf { it.startsWith("http") },
                 )
             }
             if (list.isNotEmpty()) result[number] = list.sortedBy { it.start }
         }
-        result
+        HdHomeRunGuide(result, logos)
     }
 
     /**
@@ -100,6 +118,7 @@ object GuideSources {
 
         val byId = HashMap<String, MutableList<Programme>>()
         val idByName = HashMap<String, String>()
+        val logoById = HashMap<String, String>()
         val wanted = HashSet(ids)
         var kept = 0
 
@@ -111,6 +130,7 @@ object GuideSources {
         var end = 0L
         var title: String? = null
         var subtitle: String? = null
+        var image: String? = null
 
         val parser = Xml.newPullParser()
         parser.setInput(stream, null)
@@ -136,6 +156,17 @@ object GuideSources {
                             kept < MAX_PROGRAMMES
                         title = null
                         subtitle = null
+                        image = null
+                    }
+                    // A picture of the show inside a programme; the channel's logo inside a channel.
+                    "icon" -> {
+                        val src = parser.getAttributeValue(null, "src")?.trim()?.takeIf { it.startsWith("http") }
+                        val id = channelId
+                        when {
+                            src == null -> Unit
+                            inProgramme -> if (keep && image == null) image = src
+                            id != null -> if (id !in logoById) logoById[id] = src
+                        }
                     }
                     "title" -> if (inProgramme && keep && title == null) title = parser.nextText().trim()
                     "sub-title" -> if (inProgramme && keep && subtitle == null) subtitle = parser.nextText().trim()
@@ -150,6 +181,7 @@ object GuideSources {
                                 subtitle = subtitle?.ifBlank { null },
                                 start = start,
                                 end = end,
+                                image = image,
                             )
                             kept++
                         }
@@ -160,6 +192,6 @@ object GuideSources {
             }
             event = parser.next()
         }
-        return XmltvGuide(byId.mapValues { (_, list) -> list.sortedBy { it.start } }, idByName)
+        return XmltvGuide(byId.mapValues { (_, list) -> list.sortedBy { it.start } }, idByName, logoById)
     }
 }

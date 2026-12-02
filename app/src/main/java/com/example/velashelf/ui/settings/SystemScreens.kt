@@ -53,7 +53,6 @@ fun HomeRowsScreen(vm: LauncherViewModel) {
                     GlassRow(
                         title = row.title,
                         subtitle = row.description + when {
-                            row == HomeRow.FAVORITES && content.needsShell -> " · Shows need Device Access (Start-up & Access)"
                             row == HomeRow.INPUTS && content.inputs.isEmpty() -> " · No inputs on this device"
                             else -> ""
                         },
@@ -68,6 +67,26 @@ fun HomeRowsScreen(vm: LauncherViewModel) {
                     GlassButton("▼", onClick = { vm.setRows(rows.copy(order = rows.order.moved(i, i + 1))) }, enabled = i < rows.order.lastIndex, modifier = Modifier.width(72.dp))
                 }
             }
+        }
+        SettingsSection("Top shelf, above Favorites") {
+            ToggleRow(
+                "Shows from Your Apps",
+                rows.appShows,
+                { vm.setRows(rows.copy(appShows = it)) },
+                subtitle = "Continue Watching and suggestions from the highlighted app. Turn off if several people share this viewer." +
+                    if (content.needsShell) " Needs Device Access (Start-up & Access)." else "",
+            )
+            ToggleRow(
+                "Jump Back In",
+                rows.recentApps,
+                { vm.setRows(rows.copy(recentApps = it)) },
+                subtitle = "The apps you opened last, when the highlighted app has no shows. Turning it off forgets them.",
+            )
+            Text(
+                "With Live TV highlighted, the shelf shows what's on now across your channels.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextSecondary,
+            )
         }
     }
 }

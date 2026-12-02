@@ -214,7 +214,7 @@ data class AppearancePrefs(
 
 /** The rows Home can show, in the order the user picked. */
 enum class HomeRow(val title: String, val description: String) {
-    FAVORITES("Favorites", "Your pinned apps, with the highlighted app's shows above them"),
+    FAVORITES("Favorites", "Your pinned apps"),
     APPS("Apps", "Everything else you've installed"),
     INPUTS("Inputs", "HDMI and other TV inputs"),
     PICKS("Picks", "Suggestions your apps publish to the TV"),
@@ -229,6 +229,10 @@ val DEFAULT_ROW_ORDER = listOf(HomeRow.FAVORITES, HomeRow.APPS, HomeRow.INPUTS, 
 data class RowsPrefs(
     val order: List<HomeRow> = DEFAULT_ROW_ORDER,
     val hidden: Set<HomeRow> = emptySet(),
+    /** The top shelf shows the highlighted app's shows (Continue Watching and suggestions). */
+    val appShows: Boolean = true,
+    /** The top shelf shows Jump Back In, the apps opened last, when there are no shows. */
+    val recentApps: Boolean = true,
 ) {
     val visible: List<HomeRow> get() = order.filter { it !in hidden }
 }

@@ -207,6 +207,9 @@ class MainActivity : ComponentActivity() {
         val weather by vm.weather.collectAsStateWithLifecycle()
         val weatherPrefs by vm.weatherPrefs.collectAsStateWithLifecycle()
         val rows by vm.rows.collectAsStateWithLifecycle()
+        val recentApps by vm.recentApps.collectAsStateWithLifecycle()
+        // A channel chosen in On Now, for Live TV to open on instead of the last one watched.
+        var tuneUrl by remember { mutableStateOf<String?>(null) }
         val tvContent by vm.tvContent.collectAsStateWithLifecycle()
         val profiles by vm.profiles.collectAsStateWithLifecycle()
         val family by vm.family.collectAsStateWithLifecycle()
@@ -274,8 +277,9 @@ class MainActivity : ComponentActivity() {
         fun openMedia(item: MediaItem) = explain(vm.openMedia(item), item.title) { vm.openMediaNow(item) }
 
         /** Live TV follows the same rules as apps: PIN lock, kids bedtime and daily limit. */
-        fun openLiveTv(replaceStack: Boolean = false) {
+        fun openLiveTv(replaceStack: Boolean = false, channelUrl: String? = null) {
             val go = {
+                tuneUrl = channelUrl
                 vm.markLiveTvOpened()
                 if (replaceStack) backStack.removeAll { it != Screen.Home }
                 backStack.removeAll { it == Screen.LiveTv }
@@ -429,6 +433,8 @@ class MainActivity : ComponentActivity() {
                         when (target) {
                             Screen.Home -> HomeScreen(
                                 homePresses = homePresses,
+                                liveTv = liveTv,
+                                recentApps = recentApps,
                                 state = home,
                                 rows = rows,
                                 tvContent = tvContent,
@@ -479,6 +485,7 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onOpenMedia = { openMedia(it) },
                                     onOpenInput = { input -> explain(vm.openInput(input), input.label) { vm.openInputNow(input) } },
+                                    onWatchChannel = { channel -> openLiveTv(channelUrl = channel.url) },
                                     onConnectShell = {
                                         shellBusy = true
                                         scope.launch {
@@ -493,7 +500,7 @@ class MainActivity : ComponentActivity() {
 
                             Screen.LiveTv -> LiveTvScreen(
                                 state = liveTv,
-                                initialUrl = previewChannel?.url,
+                                initialUrl = tuneUrl ?: previewChannel?.url,
                                 favorites = tvPrefs.favoriteChannels,
                                 audioMode = if (tvPrefs.stereoAudio) AudioMode.STEREO else AudioMode.STANDARD,
                                 onToggleFavorite = { vm.toggleFavoriteChannel(it) },

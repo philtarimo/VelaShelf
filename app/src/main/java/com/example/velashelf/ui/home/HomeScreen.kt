@@ -1,5 +1,9 @@
 package com.example.velashelf.ui.home
 
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.produceState
+import com.example.velashelf.livetv.LiveTvState
+import com.example.velashelf.livetv.Channel
 import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -117,8 +121,8 @@ import kotlin.time.Duration.Companion.seconds
 
 private val SidePadding = 56.dp
 private val ColumnGap = 28.dp
-private val ShelfCardHeight = 140.dp // a little shorter than the media rows, so the shelf fits above Favorites
-private val ShelfHeight = 212.dp // cards, their focus room and the name under the focused one
+private val ShelfCardHeight = 132.dp // a little shorter than the media rows, so the shelf fits above Favorites
+private val ShelfHeight = 236.dp // the heading, cards, their focus room and the name under the focused one
 private val TrayOverhang = 20.dp // how far the favorites tray extends past the cards
 private val TrayPadding = 12.dp // tray space above and below the cards
 private const val DEFAULT_FOCUS = "__default__"
@@ -179,6 +183,24 @@ private class MoveState(
 }
 
 /** One item of the Home grid, in display order. */
+/** What the top shelf holds for the highlighted favorite. */
+private sealed interface ShelfContent {
+    /** Nothing: the wallpaper (or Live TV's picture) has the space. */
+    data object None : ShelfContent
+
+    /** Live TV: what's on now across the channels. */
+    data object OnNow : ShelfContent
+
+    /** The app's own shows: Continue Watching first, then its suggestions. */
+    data class Shows(val appId: String) : ShelfContent
+
+    /** Jump Back In: the apps opened last, with a card to connect device access when that's useful. */
+    data class Recents(val connect: Boolean) : ShelfContent
+
+    /** No recent apps yet and no shows without device access: just the Connect line. */
+    data object Connect : ShelfContent
+}
+
 private sealed interface Entry {
     val key: String
     val fullWidth: Boolean get() = true
@@ -224,6 +246,8 @@ class HomeActions(
     val onOpenMedia: (MediaItem) -> Unit,
     val onOpenInput: (TvInput) -> Unit,
     val onConnectShell: () -> Unit,
+    /** Tunes straight to a channel from On Now. */
+    val onWatchChannel: (Channel) -> Unit,
     val onWeather: () -> Unit,
     val onProfile: () -> Unit,
 )
@@ -247,6 +271,10 @@ fun HomeScreen(
     lastFocusedId: String?,
     /** Times the remote's Home button was pressed while Home was in front; a press ends Move mode. */
     homePresses: Int = 0,
+    /** Channels and guide, for On Now in the top shelf while Live TV is highlighted. */
+    liveTv: LiveTvState = LiveTvState(),
+    /** This viewer's recently opened app ids, newest first (Jump Back In). */
+    recentApps: List<String> = emptyList(),
     onFocusedIdChange: (String) -> Unit,
     actions: HomeActions,
 ) {
@@ -628,7 +656,39 @@ fun HomeScreen(
     // Ambient light: the screen glows softly in the colours of whatever app is focused, fading
     // from one to the next as you move. It stays put while the rows scroll underneath.
     val allTiles = state.dock + state.grid
-    val ambientApp = allTiles.firstOrNull { it.id == lastFocusedId } ?: state.dock.firstOrNull()
+
+    // ---- What the top shelf shows for the highlighted favorite ----
+    // Recently opened apps that are still on Home for this viewer (folders' apps included).
+    val recents = remember(recentApps, allTiles, rows.recentApps) {
+        if (!rows.recentApps) return@remember emptyList()
+        val byId = (allTiles + allTiles.flatMap { it.folderApps }).associateBy { it.id }
+        recentApps.mapNotNull { byId[it] }.distinctBy { it.id }
+    }
+    // On Now, worked out again each minute and whenever the guide or channels change.
+    val minute by produceState(System.currentTimeMillis() / 60_000L) {
+        while (true) {
+            delay(15_000)
+            value = System.currentTimeMillis() / 60_000L
+        }
+    }
+    val onNow = remember(liveTv, previewChannel?.url, minute) { onNowItems(liveTv, previewChannel?.url, minute * 60_000L) }
+    // Connecting device access is a parent's job, and pointless if this viewer doesn't want shows.
+    val offerConnect = rows.appShows && tvContent.needsShell && !restricted
+    val shelfContent: ShelfContent = run {
+        val app = shelfApp ?: return@run if (recents.isNotEmpty()) ShelfContent.Recents(offerConnect) else ShelfContent.None
+        when {
+            app.isLiveTv -> if (onNow.isNotEmpty()) ShelfContent.OnNow else ShelfContent.None
+            rows.appShows && !tvContent.needsShell && shelfItemsFor(app).isNotEmpty() -> ShelfContent.Shows(app.id)
+            recents.isNotEmpty() -> ShelfContent.Recents(offerConnect)
+            offerConnect && !app.isFolder -> ShelfContent.Connect
+            else -> ShelfContent.None
+        }
+    }
+    // Live TV's picture stays on while the viewer is anywhere in On Now, not just on its tile.
+    var shelfFocused by remember { mutableStateOf(false) }
+    val liveShown = liveTvFocused || (shelfFocused && shelfContent == ShelfContent.OnNow)
+
+    val ambientApp =allTiles.firstOrNull { it.id == lastFocusedId } ?: state.dock.firstOrNull()
     var ambientTarget by remember { mutableStateOf(Color.Transparent) }
     LaunchedEffect(ambientApp?.id) {
         val app = ambientApp ?: return@LaunchedEffect
@@ -696,7 +756,7 @@ fun HomeScreen(
         LiveBackdrop(
             channel = previewChannel,
             // Not while Home has faded to the wallpaper: nobody would see it.
-            active = liveTvFocused && !idle && !previewPaused,
+            active = liveShown && !idle && !previewPaused,
             onStatus = { liveStatus = it },
             modifier = Modifier.fillMaxWidth().height(maxHeight * 0.62f),
         )
@@ -723,7 +783,7 @@ fun HomeScreen(
                         headingClock = look.homeClock == HomeClock.HEADING,
                         // Only with a Live TV tile on Home; otherwise its line would just leave a gap.
                         channel = previewChannel?.takeIf { allTiles.any { it.isLiveTv } },
-                        liveActive = liveTvFocused,
+                        liveActive = liveShown,
                         liveStatus = liveStatus,
                         previewPaused = previewPaused,
                         modifier = Modifier.bleedHorizontal(SidePadding),
@@ -753,30 +813,65 @@ fun HomeScreen(
 
                     // Always the same height, so the rows below don't move as favorites change.
                     Entry.Shelf -> Box(
-                        Modifier.fillMaxWidth().bleedHorizontal(SidePadding).height(ShelfHeight).then(releaseOnFocus),
+                        Modifier.fillMaxWidth().bleedHorizontal(SidePadding).height(ShelfHeight).then(releaseOnFocus).onFocusChanged { shelfFocused = it.hasFocus },
                         contentAlignment = Alignment.CenterStart,
                     ) {
-                        Crossfade(targetState = shelfApp?.id, animationSpec = tween(300), label = "shelf") { id ->
-                            val app = state.dock.firstOrNull { it.id == id }
-                            // Worked out per side of the fade, so the app fading out keeps its own shows.
-                            val shelfItems = remember(app?.packageName, tvContent) { shelfItemsFor(app) }
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
-                                when {
-                                    // Live TV has its live picture behind the top instead; folders hold several apps.
-                                    app == null || app.isLiveTv || app.isFolder -> Unit
-                                    // Until device access is connected there are no shows to read.
-                                    // Connecting is a parent's job: a kids viewer doesn't get the button.
-                                    tvContent.needsShell -> if (!restricted) {
-                                        ConnectShowsLine(
-                                            SidePadding, app.label, actions.onConnectShell, shellBusy,
-                                            Modifier.align(Alignment.BottomStart),
+                        // Keyed by what the shelf shows rather than by the app, so moving between
+                        // favorites that all show Jump Back In doesn't fade it out and back.
+                        Crossfade(targetState = shelfContent, animationSpec = tween(300), label = "shelf") { content ->
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomStart) {
+                                when (content) {
+                                    ShelfContent.None -> Unit
+                                    ShelfContent.OnNow -> Column {
+                                        ShelfHeadline("On Now", SidePadding)
+                                        OnNowRow(
+                                            onNow,
+                                            // Marked LIVE only while it really is playing behind Home.
+                                            previewChannel?.url?.takeIf { liveShown && liveStatus == PlaybackStatus.Playing },
+                                            rowState("shelf:onnow"), SidePadding, ColumnGap / 2,
+                                            ShelfCardHeight, actions.onWatchChannel,
                                         )
                                     }
-                                    shelfItems.isNotEmpty() ->
-                                        MediaRow(
-                                            shelfItems, rowState("shelf:${app.id}"), SidePadding, ColumnGap / 2,
-                                            actions.onOpenMedia, ShelfCardHeight, featureFirst = true,
-                                        )
+                                    is ShelfContent.Shows -> {
+                                        val app = (state.dock + state.grid).firstOrNull { it.id == content.appId }
+                                        // Worked out per side of the fade, so the app fading out keeps its own shows.
+                                        val items = remember(app?.packageName, tvContent) { shelfItemsFor(app) }
+                                        Column {
+                                            ShelfHeadline(app?.label.orEmpty(), SidePadding)
+                                            MediaRow(
+                                                items, rowState("shelf:${content.appId}"), SidePadding, ColumnGap / 2,
+                                                actions.onOpenMedia, ShelfCardHeight, featureFirst = true,
+                                            )
+                                        }
+                                    }
+                                    is ShelfContent.Recents -> Column {
+                                        ShelfHeadline("Jump Back In", SidePadding)
+                                        LazyRow(
+                                            state = rowState("shelf:recents"),
+                                            modifier = Modifier.fillMaxWidth(),
+                                            contentPadding = PaddingValues(horizontal = SidePadding, vertical = 14.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(ColumnGap / 2),
+                                        ) {
+                                            items(recents, key = { it.id }) { app ->
+                                                AppTile(
+                                                    app = app,
+                                                    loadArtwork = loadArtwork,
+                                                    onClick = { onTileClick(app) },
+                                                    onLongClick = {},
+                                                    onFocused = {},
+                                                    focusRequester = remember { FocusRequester() },
+                                                    modifier = Modifier.width(ShelfCardHeight * 16f / 9f),
+                                                    locked = app.id in lockedApps,
+                                                )
+                                            }
+                                            if (content.connect) item(key = "connect") {
+                                                ConnectShowsCard(ShelfCardHeight, shellBusy, actions.onConnectShell)
+                                            }
+                                        }
+                                    }
+                                    ShelfContent.Connect -> shelfApp?.let { app ->
+                                        ConnectShowsLine(SidePadding, app.label, actions.onConnectShell, shellBusy)
+                                    }
                                 }
                             }
                         }

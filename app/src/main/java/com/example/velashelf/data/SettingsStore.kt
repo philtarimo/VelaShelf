@@ -31,6 +31,9 @@ private val Context.launcherDataStore: DataStore<Preferences> by preferencesData
  * Home layout, look and rows belong to the active viewer: viewer 0 uses the original key names
  * (so existing installs keep their setup) and every other viewer's keys are prefixed "p<id>_".
  */
+/** How many apps Jump Back In remembers. */
+private const val MAX_RECENT_APPS = 8
+
 class SettingsStore(context: Context) {
 
     private val store = context.applicationContext.launcherDataStore
@@ -62,6 +65,10 @@ class SettingsStore(context: Context) {
         const val CLICK_SOUNDS = "look_click_sounds"
         const val ROWS_ORDER = "rows_order"
         const val ROWS_HIDDEN = "rows_hidden"
+        const val SHELF_APP_SHOWS = "shelf_app_shows"
+        const val SHELF_RECENTS = "shelf_recents"
+        // The apps this viewer opened last, newest first, comma-separated.
+        const val RECENT_APPS = "recent_apps"
 
         // Shared by everyone.
         val ACTIVE_PROFILE = intPreferencesKey("profile_active")
@@ -286,13 +293,33 @@ class SettingsStore(context: Context) {
             hidden = p.str(Keys.ROWS_HIDDEN)?.split(',')?.mapNotNull { name ->
                 HomeRow.entries.firstOrNull { it.name == name }
             }?.toSet().orEmpty(),
+            appShows = p.bool(Keys.SHELF_APP_SHOWS) ?: true,
+            recentApps = p.bool(Keys.SHELF_RECENTS) ?: true,
         )
     }.distinctUntilChanged()
 
     suspend fun setRows(rows: RowsPrefs) = editViewer {
         putStr(Keys.ROWS_ORDER, rows.order.joinToString(",") { it.name })
         putStr(Keys.ROWS_HIDDEN, rows.hidden.joinToString(",") { it.name })
+        putBool(Keys.SHELF_APP_SHOWS, rows.appShows)
+        putBool(Keys.SHELF_RECENTS, rows.recentApps)
+        // Turning Jump Back In off forgets what was opened, so it isn't there when it's turned back on.
+        if (!rows.recentApps) putStr(Keys.RECENT_APPS, null)
     }
+
+    /** The ids of the apps this viewer opened last, newest first (Jump Back In). */
+    val recentApps: Flow<List<String>> = data.map { p ->
+        p.str(Keys.RECENT_APPS)?.split(',')?.filter { it.isNotBlank() }.orEmpty()
+    }.distinctUntilChanged()
+
+    /** Puts [appId] at the front of this viewer's recent apps, unless Jump Back In is off. */
+    suspend fun noteRecentApp(appId: String) = editViewer {
+        if (bool(Keys.SHELF_RECENTS) == false) return@editViewer
+        val now = str(Keys.RECENT_APPS)?.split(',')?.filter { it.isNotBlank() }.orEmpty()
+        putStr(Keys.RECENT_APPS, (listOf(appId) + (now - appId)).take(MAX_RECENT_APPS).joinToString(","))
+    }
+
+    suspend fun forgetRecentApps() = editViewer { putStr(Keys.RECENT_APPS, null) }
 
     // ---- Viewers ----
 

@@ -108,6 +108,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     val appearance: StateFlow<AppearancePrefs> = store.appearance.stateIn(viewModelScope, SharingStarted.Eagerly, AppearancePrefs())
     val rows: StateFlow<RowsPrefs> = store.rows.stateIn(viewModelScope, SharingStarted.Eagerly, RowsPrefs())
+
+    /** This viewer's recently opened apps, newest first (Jump Back In in the top shelf). */
+    val recentApps: StateFlow<List<String>> = store.recentApps.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    fun forgetRecentApps() = viewModelScope.launch { store.forgetRecentApps() }
     val profiles: StateFlow<ProfilesState> = store.profiles.stateIn(viewModelScope, SharingStarted.Eagerly, ProfilesState())
     val family: StateFlow<FamilyPrefs> = store.family.stateIn(viewModelScope, SharingStarted.Eagerly, FamilyPrefs())
     val glances: StateFlow<GlancePrefs> = store.glances.stateIn(viewModelScope, SharingStarted.Eagerly, GlancePrefs())
@@ -235,7 +240,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     /** Opens a show after the parent PIN was entered for it. */
     fun openMediaNow(item: MediaItem) {
         val intent = tvContentRepo.intentFor(item) ?: return
-        if (appRepo.startSafely(intent)) noteLaunch()
+        if (appRepo.startSafely(intent)) {
+            noteLaunch()
+            // The app the show is in moves to the front of Jump Back In.
+            homeState.value.all.firstOrNull { it.packageName == item.packageName }?.let { noteRecent(it.id) }
+        }
     }
 
     /** Switches to an HDMI / TV input; a kids viewer is held to bedtime and the daily limit. */
@@ -419,8 +428,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun launchNow(app: LauncherApp) {
-        if (appRepo.launch(app)) noteLaunch()
+        if (appRepo.launch(app)) {
+            noteLaunch()
+            noteRecent(app.id)
+        }
     }
+
+    private fun noteRecent(appId: String) = viewModelScope.launch { store.noteRecentApp(appId) }
 
     fun openAppInfo(app: LauncherApp) = appRepo.openAppInfo(app)
 
@@ -867,6 +881,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun toggleFavoriteChannel(channel: Channel) = viewModelScope.launch { store.toggleFavoriteChannel(channel.url) }
 
     fun markLiveTvOpened() = viewModelScope.launch {
+        store.noteRecentApp(LauncherApp.LiveTv.id)
         if (!tvPrefs.value.liveTvOpened) store.setLiveTvOpened()
     }
 

@@ -16,6 +16,8 @@ data class Channel(
     val guideId: String? = null,
     /** Audio codec the tuner reports (e.g. "AC3", "AC4"), when it reports one. */
     val audioCodec: String? = null,
+    /** The channel's logo from its playlist (tvg-logo), when it has one. */
+    val logo: String? = null,
 ) {
     /** ATSC 3.0 (NextGen TV) stations send AC-4 audio, which the built-in player can't decode. */
     val audioUnsupported: Boolean get() = audioCodec.equals("AC4", ignoreCase = true)
@@ -68,9 +70,11 @@ object ChannelSources {
         var pendingName: String? = null
         var pendingNumber: String? = null
         var pendingId: String? = null
+        var pendingLogo: String? = null
         var guideUrl: String? = null
         val chnoRegex = Regex("""tvg-chno="([^"]*)"""")
         val idRegex = Regex("""tvg-id="([^"]*)"""")
+        val logoRegex = Regex("""tvg-logo="([^"]*)"""")
         val guideRegex = Regex("""(?:url-tvg|x-tvg-url)="([^"]*)"""")
         text.lineSequence().map { it.trim() }.forEach { line ->
             when {
@@ -84,6 +88,7 @@ object ChannelSources {
                     pendingName = line.substringAfterLast(',', "").trim().ifEmpty { null }
                     pendingNumber = chnoRegex.find(line)?.groupValues?.get(1)?.trim()?.ifEmpty { null }
                     pendingId = idRegex.find(line)?.groupValues?.get(1)?.trim()?.ifEmpty { null }
+                    pendingLogo = logoRegex.find(line)?.groupValues?.get(1)?.trim()?.takeIf { it.startsWith("http") }
                 }
                 line.startsWith("#") -> Unit
                 else -> {
@@ -93,8 +98,10 @@ object ChannelSources {
                         url = line,
                         source = ChannelSource.PLAYLIST,
                         guideId = pendingId,
+                        logo = pendingLogo,
                     )
                     pendingName = null
+                    pendingLogo = null
                     pendingNumber = null
                     pendingId = null
                 }
