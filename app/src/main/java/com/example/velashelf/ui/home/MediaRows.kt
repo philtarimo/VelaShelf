@@ -94,7 +94,7 @@ private fun MediaCard(item: MediaItem, height: Dp, featured: Boolean = false, on
     val pulse = focusPulse(focused)
     // Posters keep their own shape; anything very tall or very wide is clamped.
     // The featured card is wide whatever the picture's shape (it's cropped to fill).
-    val width = if (featured) height * 2.1f else height * item.aspect.coerceIn(0.66f, 1.9f)
+    val width = if (featured) height * FEATURED_WIDTH else height * item.aspect.coerceIn(0.66f, 1.9f)
     Column(Modifier.width(width)) {
         Surface(
             onClick = onClick,

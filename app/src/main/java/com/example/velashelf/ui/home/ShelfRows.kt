@@ -71,9 +71,9 @@ internal class OnNowItem(val channel: Channel, val now: Programme?, val logo: St
 
 /**
  * Room around a top-shelf row: enough above for a card to grow when focused, little below, where
- * the focused card's one-line name sits anyway. Keeps the shelf close to Favorites.
+ * the focused card's one-line name sits, with a little air before Favorites.
  */
-internal fun ShelfRowPadding(sidePadding: Dp) = PaddingValues(start = sidePadding, end = sidePadding, top = 10.dp, bottom = 2.dp)
+internal fun ShelfRowPadding(sidePadding: Dp) = PaddingValues(start = sidePadding, end = sidePadding, top = 10.dp, bottom = 14.dp)
 
 /** The focused card's name in the top shelf: the title, then its detail, on one line. */
 @Composable
@@ -88,6 +88,9 @@ internal fun ShelfLabel(title: String, detail: String?) {
         overflow = TextOverflow.Ellipsis,
     )
 }
+
+/** The first, featured card of a top-shelf row, as a multiple of its height. */
+internal const val FEATURED_WIDTH = 2.3f
 
 /** How many channels the On Now row shows; a playlist can hold thousands. */
 private const val ON_NOW_LIMIT = 15
@@ -164,7 +167,7 @@ private fun LiveCard(item: OnNowItem, time: Long, height: Dp, featured: Boolean,
     val channelName = listOf(item.channel.number, item.channel.name).filter { it.isNotBlank() }.joinToString("  ")
     val title = show?.title ?: item.channel.name
     val detail = listOfNotNull(channelName.takeIf { show != null }, show?.let { minutesLeft(it, time) }).joinToString("  ·  ")
-    val width = if (featured) height * 2.1f else height * 16f / 9f
+    val width = if (featured) height * FEATURED_WIDTH else height * 16f / 9f
     Column(Modifier.width(width)) {
         Surface(
             onClick = onClick,
@@ -209,7 +212,8 @@ private fun LiveCard(item: OnNowItem, time: Long, height: Dp, featured: Boolean,
                             .padding(start = 18.dp, end = 18.dp, top = 28.dp, bottom = 14.dp),
                     ) {
                         Text(title, style = MaterialTheme.typography.titleLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        val line = listOf(detail, "Press OK to watch").filter { it.isNotBlank() }.joinToString("  ·  ")
+                        // No "Press OK to watch" here: the line at the top of Home already says it.
+                        val line = detail.ifBlank { channelName }
                         Text(line, style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.78f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }

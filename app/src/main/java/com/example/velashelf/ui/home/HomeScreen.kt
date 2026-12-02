@@ -122,7 +122,12 @@ import kotlin.time.Duration.Companion.seconds
 private val SidePadding = 56.dp
 private val ColumnGap = 28.dp
 private val ShelfCardHeight = 132.dp // a little shorter than the media rows, so the shelf fits above Favorites
-private val ShelfHeight = 196.dp // the heading, cards, their focus room and the one-line name under the focused one
+private val ShelfHeight = 218.dp // the heading, cards, their focus room, the one-line name under the focused one and a little air
+
+// On a TV's usual 960 dp width these leave the next card peeking about a quarter in at the right
+// edge: plainly part of the row, so it reads as one that scrolls, without looking squeezed.
+private val ShelfGap = 24.dp // wide enough that a focused card, which grows, doesn't touch its neighbours
+private val RecentTileHeight = 144.dp // Jump Back In: three apps and a quarter of the fourth
 private val TrayOverhang = 20.dp // how far the favorites tray extends past the cards
 private val TrayPadding = 12.dp // tray space above and below the cards
 private const val DEFAULT_FOCUS = "__default__"
@@ -828,7 +833,7 @@ fun HomeScreen(
                                             onNow,
                                             // Marked LIVE only while it really is playing behind Home.
                                             previewChannel?.url?.takeIf { liveShown && liveStatus == PlaybackStatus.Playing },
-                                            rowState("shelf:onnow"), SidePadding, ColumnGap / 2,
+                                            rowState("shelf:onnow"), SidePadding, ShelfGap,
                                             ShelfCardHeight, actions.onWatchChannel,
                                         )
                                     }
@@ -839,7 +844,7 @@ fun HomeScreen(
                                         Column {
                                             ShelfHeadline(app?.label.orEmpty(), SidePadding)
                                             MediaRow(
-                                                items, rowState("shelf:${content.appId}"), SidePadding, ColumnGap / 2,
+                                                items, rowState("shelf:${content.appId}"), SidePadding, ShelfGap,
                                                 actions.onOpenMedia, ShelfCardHeight, featureFirst = true, compact = true,
                                             )
                                         }
@@ -850,7 +855,7 @@ fun HomeScreen(
                                             state = rowState("shelf:recents"),
                                             modifier = Modifier.fillMaxWidth(),
                                             contentPadding = ShelfRowPadding(SidePadding),
-                                            horizontalArrangement = Arrangement.spacedBy(ColumnGap / 2),
+                                            horizontalArrangement = Arrangement.spacedBy(ShelfGap),
                                         ) {
                                             items(recents, key = { it.id }) { app ->
                                                 AppTile(
@@ -860,12 +865,12 @@ fun HomeScreen(
                                                     onLongClick = {},
                                                     onFocused = {},
                                                     focusRequester = remember { FocusRequester() },
-                                                    modifier = Modifier.width(ShelfCardHeight * 16f / 9f),
+                                                    modifier = Modifier.width(RecentTileHeight * 16f / 9f),
                                                     locked = app.id in lockedApps,
                                                 )
                                             }
                                             if (content.connect) item(key = "connect") {
-                                                ConnectShowsCard(ShelfCardHeight, shellBusy, actions.onConnectShell)
+                                                ConnectShowsCard(RecentTileHeight, shellBusy, actions.onConnectShell)
                                             }
                                         }
                                     }
