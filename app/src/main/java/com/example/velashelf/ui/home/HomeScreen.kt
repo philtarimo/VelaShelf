@@ -782,7 +782,12 @@ fun HomeScreen(
               // On the first Home of the day's start-up, the rows rise into place one after another.
               Box(
                   Modifier.graphicsLayer {
-                      val t = (intro.value * 1.6f - index.coerceAtMost(8) * 0.1f).coerceIn(0f, 1f)
+                      // Each row starts a little after the one above, and every row ends fully
+                      // opaque. (Rows further down were once left at 80-90%: a see-through item is
+                      // drawn in its own rectangular layer, which cut the focus glow off square
+                      // and made a focused box look rectangular.)
+                      val start = index.coerceAtMost(8) * 0.06f
+                      val t = ((intro.value - start) / (1f - 8 * 0.06f)).coerceIn(0f, 1f)
                       alpha = t
                       translationY = (1f - t) * 28.dp.toPx()
                   },
