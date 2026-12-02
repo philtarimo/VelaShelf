@@ -1000,11 +1000,12 @@ fun HomeScreen(
                 Modifier.fillMaxSize().graphicsLayer { alpha = splash }.background(Color.Black),
                 contentAlignment = Alignment.Center,
             ) {
-                Image(
-                    painterResource(R.mipmap.ic_launcher),
-                    contentDescription = null,
-                    modifier = Modifier.size(150.dp).clip(RoundedCornerShape(34.dp)),
-                )
+                // The icon's two layers drawn directly: the app icon itself is an adaptive icon
+                // from Android 8, which Compose can't draw as a single picture.
+                Box(Modifier.size(150.dp).clip(RoundedCornerShape(34.dp))) {
+                    Image(painterResource(R.drawable.ic_launcher_background), contentDescription = null, modifier = Modifier.fillMaxSize())
+                    Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = null, modifier = Modifier.fillMaxSize())
+                }
             }
         }
       }
