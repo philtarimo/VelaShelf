@@ -461,7 +461,7 @@ class SettingsStore(context: Context) {
             gallerySource = p[stringPreferencesKey(Keys.GALLERY_SOURCE)].toEnum(GallerySource.MUSEUM),
             // A frame saved before "Your TV's Frame" existed (the old Black default) gives way to it once.
             frame = if (p[Keys.GALLERY_FRAME_CHOSEN] == true) p[stringPreferencesKey(Keys.GALLERY_FRAME)].toEnum(FrameStyle.TV) else FrameStyle.TV,
-            mat = p[Keys.GALLERY_MAT] ?: true,
+            mat = p[Keys.GALLERY_MAT] ?: false,
             caption = p[Keys.GALLERY_CAPTION] ?: true,
         )
     }.distinctUntilChanged()

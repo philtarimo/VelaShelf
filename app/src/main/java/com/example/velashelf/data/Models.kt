@@ -292,7 +292,7 @@ data class AmbientPrefs(
     val gallerySource: GallerySource = GallerySource.MUSEUM,
     val frame: FrameStyle = FrameStyle.TV,
     /** A pale card around the picture, inside the frame, as in a gallery. */
-    val mat: Boolean = true,
+    val mat: Boolean = false,
     /** Title and artist in a corner. */
     val caption: Boolean = true,
 )
