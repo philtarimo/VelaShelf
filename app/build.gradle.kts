@@ -18,6 +18,11 @@ android {
         versionCode = 3
         versionName = "1.2"
 
+        // TMDB key for "Popular on …" in the top shelf, kept out of git in local.properties as
+        // tmdb.apiKey=… . Without one the feature simply stays hidden.
+        val tmdbKey = rootProject.file("local.properties").takeIf { it.exists() }
+            ?.readLines()?.firstOrNull { it.startsWith("tmdb.apiKey=") }?.substringAfter("=")?.trim().orEmpty()
+        buildConfigField("String", "TMDB_API_KEY", "\"$tmdbKey\"")
     }
 
     buildTypes {
@@ -41,6 +46,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

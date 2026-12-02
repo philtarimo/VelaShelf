@@ -231,6 +231,8 @@ data class RowsPrefs(
     val hidden: Set<HomeRow> = emptySet(),
     /** The top shelf shows the highlighted app's shows (Continue Watching and suggestions). */
     val appShows: Boolean = true,
+    /** The top shelf shows what.s popular on a streaming app (TMDB) when it has no shows of its own. */
+    val popularOn: Boolean = true,
     /** The top shelf shows Jump Back In, the apps opened last, when there are no shows. */
     val recentApps: Boolean = true,
 ) {

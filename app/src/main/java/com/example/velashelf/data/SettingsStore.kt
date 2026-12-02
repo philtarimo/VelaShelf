@@ -67,6 +67,7 @@ class SettingsStore(context: Context) {
         const val ROWS_HIDDEN = "rows_hidden"
         const val SHELF_APP_SHOWS = "shelf_app_shows"
         const val SHELF_RECENTS = "shelf_recents"
+        const val SHELF_POPULAR = "shelf_popular"
         // The apps this viewer opened last, newest first, comma-separated.
         const val RECENT_APPS = "recent_apps"
 
@@ -295,6 +296,7 @@ class SettingsStore(context: Context) {
             }?.toSet().orEmpty(),
             appShows = p.bool(Keys.SHELF_APP_SHOWS) ?: true,
             recentApps = p.bool(Keys.SHELF_RECENTS) ?: true,
+            popularOn = p.bool(Keys.SHELF_POPULAR) ?: true,
         )
     }.distinctUntilChanged()
 
@@ -303,6 +305,7 @@ class SettingsStore(context: Context) {
         putStr(Keys.ROWS_HIDDEN, rows.hidden.joinToString(",") { it.name })
         putBool(Keys.SHELF_APP_SHOWS, rows.appShows)
         putBool(Keys.SHELF_RECENTS, rows.recentApps)
+        putBool(Keys.SHELF_POPULAR, rows.popularOn)
         // Turning Jump Back In off forgets what was opened, so it isn't there when it's turned back on.
         if (!rows.recentApps) putStr(Keys.RECENT_APPS, null)
     }

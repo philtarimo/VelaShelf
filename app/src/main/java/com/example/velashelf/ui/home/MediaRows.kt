@@ -73,6 +73,8 @@ internal fun MediaRow(
     featureFirst: Boolean = false,
     /** Compact: less room above and below, and the focused card's name and episode on one line (the top shelf). */
     compact: Boolean = false,
+    /** What OK does, for the featured card, when it doesn't play the item itself (it opens the app). */
+    openHint: String? = null,
 ) {
     LazyRow(
         state = state,
@@ -81,13 +83,13 @@ internal fun MediaRow(
         horizontalArrangement = Arrangement.spacedBy(gap),
     ) {
         itemsIndexed(items, key = { _, it -> it.id }) { i, item ->
-            MediaCard(item, cardHeight, featured = featureFirst && i == 0, oneLine = compact, onClick = { onOpen(item) })
+            MediaCard(item, cardHeight, featured = featureFirst && i == 0, oneLine = compact, openHint = openHint, onClick = { onOpen(item) })
         }
     }
 }
 
 @Composable
-private fun MediaCard(item: MediaItem, height: Dp, featured: Boolean = false, oneLine: Boolean = false, onClick: () -> Unit) {
+private fun MediaCard(item: MediaItem, height: Dp, featured: Boolean = false, oneLine: Boolean = false, openHint: String? = null, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val labelAlpha by animateFloatAsState(if (focused) 1f else 0.0f, label = "mediaLabel")
@@ -118,7 +120,7 @@ private fun MediaCard(item: MediaItem, height: Dp, featured: Boolean = false, on
                     modifier = Modifier.align(Alignment.Center).padding(12.dp),
                 )
                 RemoteImage(item.imageUri, item.title, Modifier.fillMaxSize())
-                if (featured) FeaturedOverlay(item, Modifier.align(Alignment.BottomStart))
+                if (featured) FeaturedOverlay(item, openHint, Modifier.align(Alignment.BottomStart))
                 val progress = item.progress
                 if (progress != null) {
                     Box(
@@ -146,7 +148,7 @@ private fun MediaCard(item: MediaItem, height: Dp, featured: Boolean = false, on
 
 /** Title, episode and a play or resume hint over the bottom of the featured card's picture. */
 @Composable
-private fun FeaturedOverlay(item: MediaItem, modifier: Modifier) {
+private fun FeaturedOverlay(item: MediaItem, openHint: String?, modifier: Modifier) {
     Column(
         modifier
             .fillMaxWidth()
@@ -154,7 +156,7 @@ private fun FeaturedOverlay(item: MediaItem, modifier: Modifier) {
             .padding(start = 18.dp, end = 18.dp, top = 28.dp, bottom = 14.dp),
     ) {
         Text(item.title, style = MaterialTheme.typography.titleLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        val line = listOfNotNull(item.subtitle, if (item.progress != null) "Press OK to resume" else "Press OK to play").joinToString("  ·  ")
+        val line = listOfNotNull(item.subtitle, openHint ?: if (item.progress != null) "Press OK to resume" else "Press OK to play").joinToString("  ·  ")
         Text(line, style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.78f), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

@@ -1,5 +1,7 @@
 package com.example.velashelf.ui.home
 
+import com.example.velashelf.ui.theme.TextTertiary
+import androidx.compose.material.icons.filled.Menu
 import com.example.velashelf.ui.components.RemoteImages
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.ImageBitmap
@@ -96,8 +98,8 @@ internal fun ShelfLabel(title: String, detail: String?) {
 /** The first, featured card of a top-shelf row, as a multiple of its height. */
 internal const val FEATURED_WIDTH = 2.3f
 
-/** How many channels the On Now row shows; a playlist can hold thousands. */
-private const val ON_NOW_LIMIT = 15
+/** How many channels the On Now row shows: a taste, with the full list a press away in Live TV. */
+private const val ON_NOW_LIMIT = 6
 
 /**
  * The channels for On Now: the one playing behind Home first, then the rest in guide order,
@@ -117,18 +119,26 @@ internal fun onNowItems(live: LiveTvState, playingUrl: String?, time: Long): Lis
 
 /** The 1–2 word heading over the top shelf's row: "On Now", "Jump Back In", or the app's name. */
 @Composable
-internal fun ShelfHeadline(text: String, sidePadding: Dp, modifier: Modifier = Modifier) {
-    Text(
-        text,
-        style = MaterialTheme.typography.titleSmall.copy(
-            letterSpacing = 0.6.sp,
-            shadow = Shadow(Color.Black.copy(alpha = 0.35f), Offset(0f, 1f), blurRadius = 8f),
-        ),
-        color = TextSecondary,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = modifier.padding(start = sidePadding + 4.dp),
-    )
+internal fun ShelfHeadline(text: String, sidePadding: Dp, modifier: Modifier = Modifier, credit: String? = null) {
+    val shadow = Shadow(Color.Black.copy(alpha = 0.35f), Offset(0f, 1f), blurRadius = 8f)
+    Row(
+        modifier.fillMaxWidth().padding(start = sidePadding + 4.dp, end = sidePadding + 4.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.titleSmall.copy(letterSpacing = 0.6.sp, shadow = shadow),
+            color = TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        // Where the row's data comes from, quietly at the far end.
+        if (credit != null) {
+            Spacer(Modifier.weight(1f))
+            Text(credit, style = MaterialTheme.typography.labelSmall.copy(shadow = shadow), color = TextTertiary, maxLines = 1)
+        }
+    }
 }
 
 /** What's on now across the channels, as picture cards; OK tunes straight to that channel. */
@@ -141,6 +151,8 @@ internal fun OnNowRow(
     gap: Dp,
     cardHeight: Dp,
     onWatch: (Channel) -> Unit,
+    /** Opens Live TV with every channel and the guide. */
+    onAllChannels: () -> Unit,
 ) {
     // "12 min left" and the progress bars move on while Home is open.
     val time by produceState(System.currentTimeMillis()) {
@@ -158,6 +170,8 @@ internal fun OnNowRow(
         itemsIndexed(items, key = { _, it -> it.channel.url }) { i, item ->
             LiveCard(item, time, cardHeight, featured = i == 0, playing = item.channel.url == playingUrl) { onWatch(item.channel) }
         }
+        // The row shows only a few; the rest are in Live TV.
+        item(key = "all") { AllChannelsCard(cardHeight, onAllChannels) }
     }
 }
 
@@ -330,6 +344,39 @@ internal fun ConnectShowsCard(height: Dp, busy: Boolean, onConnect: () -> Unit) 
                 maxLines = 2,
             )
             if (!busy) Text("Connect", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+        }
+    }
+}
+
+/** The last card of On Now: every channel, in Live TV (the guide is a press away there). */
+@Composable
+private fun AllChannelsCard(height: Dp, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    Surface(
+        onClick = onClick,
+        interactionSource = interaction,
+        modifier = Modifier.width(height * 1.2f).height(height),
+        shape = ClickableSurfaceDefaults.shape(TileShape),
+        scale = TvFocus.scale(LocalLook.current.focusZoom.scale),
+        border = tileBorder(),
+        glow = TvFocus.glow(18.dp, FocusGlow.copy(alpha = FocusGlow.alpha * (0.55f + 0.45f * focusPulse(focused)))),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = GlassFill.copy(alpha = GlassFill.alpha * 0.6f),
+            focusedContainerColor = GlassFillFocused,
+            contentColor = TextSecondary,
+            focusedContentColor = TextPrimary,
+        ),
+    ) {
+        Column(
+            Modifier.fillMaxSize().padding(14.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(Icons.Filled.Menu, contentDescription = null, modifier = Modifier.size(26.dp))
+            Spacer(Modifier.height(6.dp))
+            Text("All Channels", style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center, maxLines = 1)
+            Text("in Live TV", style = MaterialTheme.typography.labelMedium, color = TextSecondary, maxLines = 1)
         }
     }
 }
