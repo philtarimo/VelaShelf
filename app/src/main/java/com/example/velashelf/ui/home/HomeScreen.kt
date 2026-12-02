@@ -1,5 +1,6 @@
 package com.example.velashelf.ui.home
 
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.platform.LocalContext
 import com.example.velashelf.data.PopularOn
 import com.example.velashelf.data.LiveTvApps
@@ -1072,9 +1073,11 @@ fun HomeScreen(
             ) {
                 // The icon's two layers drawn directly: the app icon itself is an adaptive icon
                 // from Android 8, which Compose can't draw as a single picture.
-                Box(Modifier.size(150.dp).clip(RoundedCornerShape(34.dp))) {
-                    Image(painterResource(R.drawable.ic_launcher_background), contentDescription = null, modifier = Modifier.fillMaxSize())
-                    Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = null, modifier = Modifier.fillMaxSize())
+                // Launchers show the middle two thirds of an adaptive icon, so the layers are drawn
+                // half as large again and cropped to the box, the way the icon looks everywhere else.
+                Box(Modifier.size(150.dp).clip(RoundedCornerShape(34.dp)), contentAlignment = Alignment.Center) {
+                    Image(painterResource(R.drawable.ic_launcher_background), contentDescription = null, modifier = Modifier.requiredSize(225.dp))
+                    Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = null, modifier = Modifier.requiredSize(225.dp))
                 }
             }
         }

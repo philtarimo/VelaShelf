@@ -1,20 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Notification icon: the VelaShelf V on its shelf, as one white shape.
+<!-- Notification icon: the VelaShelf V as one white shape.
      Android draws small notification icons from their outline only, so it has no colour. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- The V: its two strokes. -->
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M1.80,1.10 L7.60,1.10 L15.09,14.24 L12.08,19.81 Z" />
+        android:pathData="M2.00,2.45 L7.15,2.45 L14.12,15.48 L12.00,21.55 Z" />
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M17.57,1.10 L22.20,1.10 L15.48,13.47 L13.00,9.07 Z" />
-    <!-- The shelf it stands on. -->
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M2.10,20.71 H21.90 A1.10,1.10 0 0 1 21.90,22.91 H2.10 A1.10,1.10 0 0 1 2.10,20.71 Z" />
+        android:pathData="M16.85,2.45 L22.00,2.45 L15.33,14.58 L13.21,10.79 Z" />
 </vector>

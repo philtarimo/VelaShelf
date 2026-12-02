@@ -1,60 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- VelaShelf mark: the V on its shelf. Generated with the banner and Play icon from one drawing. -->
+<!-- VelaShelf mark: the bold faceted V in white, its right stroke a little softer, on a faint
+     shadow. Drawn from the same shapes as the banner and the Play Store icon. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="1254"
     android:viewportHeight="1254">
-    <path android:pathData="M283.9,245.2 L479.1,245.2 L731.1,687.3 L629.6,874.8 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="283.9" android:startY="245.2" android:endX="440.4" android:endY="874.8">
-                <item android:offset="0" android:color="#FF74E6FF" />
-                <item android:offset="0.45" android:color="#FF2E8BFF" />
-                <item android:offset="1" android:color="#FF1745E6" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <path android:pathData="M283.9,245.2 L380.2,322.6 L665.7,812.8 L629.6,874.8 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="283.9" android:startY="245.2" android:endX="398.2" android:endY="874.8">
-                <item android:offset="0" android:color="#FF14B4F0" />
-                <item android:offset="1" android:color="#FF0B2FA8" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <path android:pathData="M814.5,245.2 L970.1,245.2 L744,661.5 L660.5,513.6 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="846.3" android:startY="245.2" android:endX="722.5" android:endY="661.5">
-                <item android:offset="0" android:color="#FFF8A2FF" />
-                <item android:offset="0.5" android:color="#FFB15CFF" />
-                <item android:offset="1" android:color="#FF6A2CF0" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <path android:pathData="M970.1,245.2 L897.9,322.6 L725.9,630.5 L744,661.5 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="872.1" android:startY="245.2" android:endX="774.9" android:endY="661.5">
-                <item android:offset="0" android:color="#FFC45BF5" />
-                <item android:offset="1" android:color="#FF4A1CC0" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <path android:pathData="M294,905 H960 A37,37 0 0 1 960,979 H294 A37,37 0 0 1 294,905 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="257" android:startY="0" android:endX="997" android:endY="0">
-                <item android:offset="0" android:color="#FF3FA9FF" />
-                <item android:offset="0.55" android:color="#FF4B6BFF" />
-                <item android:offset="1" android:color="#FF9B4DFF" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <path android:pathData="M294,905 H960 A37,37 0 0 1 960,979 H294 A37,37 0 0 1 294,905 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="0" android:startY="905" android:endX="0" android:endY="979">
-                <item android:offset="0" android:color="#73FFFFFF" />
-                <item android:offset="0.5" android:color="#00FFFFFF" />
-            </gradient>
-        </aapt:attr>
-    </path>
+    <path
+        android:fillColor="#FF3A0730"
+        android:fillAlpha="0.16"
+        android:pathData="M406.4,430.4 L520,430.4 L673.8,717.9 L627,851.6 Z" />
+    <path
+        android:fillColor="#FF3A0730"
+        android:fillAlpha="0.12"
+        android:pathData="M734,430.4 L847.6,430.4 L700.5,697.8 L653.7,614.3 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="1"
+        android:pathData="M406.4,416.4 L520,416.4 L673.8,703.9 L627,837.6 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="0.8"
+        android:pathData="M734,416.4 L847.6,416.4 L700.5,683.8 L653.7,600.3 Z" />
 </vector>
