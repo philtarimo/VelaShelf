@@ -288,7 +288,7 @@ data class AmbientPrefs(
     val idleFadeSeconds: Int = 0,
     val showClock: Boolean = true,
     val showWeather: Boolean = true,
-    val style: AmbientStyle = AmbientStyle.DRIFT,
+    val style: AmbientStyle = AmbientStyle.GALLERY,
     val gallerySource: GallerySource = GallerySource.MUSEUM,
     val frame: FrameStyle = FrameStyle.TV,
     /** A pale card around the picture, inside the frame, as in a gallery. */
@@ -299,7 +299,7 @@ data class AmbientPrefs(
 
 enum class AmbientStyle(val title: String, val description: String) {
     DRIFT("Drifting Wallpaper", "Your wallpaper drifting slowly, with a large clock"),
-    GALLERY("Gallery", "A framed picture on the wall, changing every few minutes"),
+    GALLERY("Gallery", "Paintings and photos filling the screen, changing every few minutes"),
 }
 
 enum class GallerySource(val title: String, val description: String) {
@@ -313,12 +313,13 @@ enum class GallerySource(val title: String, val description: String) {
 }
 
 enum class FrameStyle(val title: String, val description: String) {
-    /** No frame drawn: the picture uses the whole screen and the TV's own bezel is the frame. */
-    TV("Your TV's Frame", "The whole screen, with your TV's bezel as the frame"),
-    BLACK("Black", "A black frame on a dark wall"),
-    WHITE("White", "A white frame on a dark wall"),
-    WOOD("Wood", "A wooden frame on a dark wall"),
-    NONE("No Frame", "A smaller picture on a dark wall, without a frame"),
+    /** No frame drawn: the picture fills the screen and the TV's own bezel is the frame. */
+    TV("Your TV's Frame", "No frame drawn: the picture fills the screen, framed by your TV"),
+    BLACK("Black", "A black frame round the edge of the screen"),
+    WHITE("White", "A white frame round the edge of the screen"),
+    WOOD("Wood", "A wooden frame round the edge of the screen"),
+    // "No Frame" (a smaller picture on a dark wall) became the same as Your TV's Frame once every
+    // picture filled the screen; a saved "NONE" reads as TV.
 }
 
 enum class RemoteAction(val title: String) {

@@ -34,6 +34,9 @@ private val Context.launcherDataStore: DataStore<Preferences> by preferencesData
 /** How many apps Jump Back In remembers. */
 private const val MAX_RECENT_APPS = 8
 
+/** How many watched channels On Now remembers. */
+private const val MAX_RECENT_CHANNELS = 10
+
 class SettingsStore(context: Context) {
 
     private val store = context.applicationContext.launcherDataStore
@@ -70,6 +73,8 @@ class SettingsStore(context: Context) {
         const val SHELF_POPULAR = "shelf_popular"
         // The apps this viewer opened last, newest first, comma-separated.
         const val RECENT_APPS = "recent_apps"
+        // The channels this viewer watched last, newest first, one stream URL per line.
+        const val RECENT_CHANNELS = "recent_channels"
 
         // Shared by everyone.
         val ACTIVE_PROFILE = intPreferencesKey("profile_active")
@@ -324,6 +329,16 @@ class SettingsStore(context: Context) {
 
     suspend fun forgetRecentApps() = editViewer { putStr(Keys.RECENT_APPS, null) }
 
+    /** The stream URLs of the channels this viewer watched last, newest first (On Now leads with them). */
+    val recentChannels: Flow<List<String>> = data.map { p ->
+        p.str(Keys.RECENT_CHANNELS)?.lines()?.filter { it.isNotBlank() }.orEmpty()
+    }.distinctUntilChanged()
+
+    suspend fun noteRecentChannel(url: String) = editViewer {
+        val now = str(Keys.RECENT_CHANNELS)?.lines()?.filter { it.isNotBlank() }.orEmpty()
+        putStr(Keys.RECENT_CHANNELS, (listOf(url) + (now - url)).take(MAX_RECENT_CHANNELS).joinToString("\n"))
+    }
+
     // ---- Viewers ----
 
     val profiles: Flow<ProfilesState> = data.map { p ->
@@ -442,7 +457,7 @@ class SettingsStore(context: Context) {
             idleFadeSeconds = p[Keys.IDLE_FADE] ?: 0,
             showClock = p[Keys.AMBIENT_CLOCK] ?: true,
             showWeather = p[Keys.AMBIENT_WEATHER] ?: true,
-            style = p[stringPreferencesKey(Keys.AMBIENT_STYLE)].toEnum(AmbientStyle.DRIFT),
+            style = p[stringPreferencesKey(Keys.AMBIENT_STYLE)].toEnum(AmbientStyle.GALLERY),
             gallerySource = p[stringPreferencesKey(Keys.GALLERY_SOURCE)].toEnum(GallerySource.MUSEUM),
             // A frame saved before "Your TV's Frame" existed (the old Black default) gives way to it once.
             frame = if (p[Keys.GALLERY_FRAME_CHOSEN] == true) p[stringPreferencesKey(Keys.GALLERY_FRAME)].toEnum(FrameStyle.TV) else FrameStyle.TV,

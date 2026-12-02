@@ -289,6 +289,8 @@ fun HomeScreen(
     liveTv: LiveTvState = LiveTvState(),
     /** This viewer's recently opened app ids, newest first (Jump Back In). */
     recentApps: List<String> = emptyList(),
+    /** This viewer's recently watched channels (stream URLs), newest first: On Now leads with them. */
+    recentChannels: List<String> = emptyList(),
     onFocusedIdChange: (String) -> Unit,
     actions: HomeActions,
 ) {
@@ -685,7 +687,9 @@ fun HomeScreen(
             value = System.currentTimeMillis() / 60_000L
         }
     }
-    val onNow = remember(liveTv, previewChannel?.url, minute) { onNowItems(liveTv, previewChannel?.url, minute * 60_000L) }
+    val onNow = remember(liveTv, previewChannel?.url, recentChannels, minute) {
+        onNowItems(liveTv, previewChannel?.url, recentChannels, minute * 60_000L)
+    }
     // Connecting device access is a parent's job, and pointless if this viewer doesn't want shows.
     val offerConnect = rows.appShows && tvContent.needsShell && !restricted
     // Free live-TV apps installed, for when there are no channels of VelaShelf's own.

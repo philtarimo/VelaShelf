@@ -102,17 +102,20 @@ internal const val FEATURED_WIDTH = 2.3f
 private const val ON_NOW_LIMIT = 6
 
 /**
- * The channels for On Now: the one playing behind Home first, then the rest in guide order,
- * those with something listed before those without.
+ * The channels for On Now: the one playing behind Home first, then the others this viewer watched
+ * last, newest first, and only then, to fill the row, the rest in guide order (those with
+ * something listed before those without).
  */
-internal fun onNowItems(live: LiveTvState, playingUrl: String?, time: Long): List<OnNowItem> {
+internal fun onNowItems(live: LiveTvState, playingUrl: String?, watched: List<String>, time: Long): List<OnNowItem> {
     if (live.channels.isEmpty()) return emptyList()
-    val playing = live.channels.firstOrNull { it.url == playingUrl }
+    val byUrl = live.channels.associateBy { it.url }
+    val firsts = (listOfNotNull(playingUrl) + watched).distinct().mapNotNull { byUrl[it] }
+    val taken = firsts.mapTo(HashSet()) { it.url }
     val (listed, unlisted) = live.channels.asSequence()
-        .filter { it.url != playingUrl }
+        .filter { it.url !in taken }
         .take(ON_NOW_LIMIT * 4)
         .partition { live.guide[it.url]?.nowAndNext(time)?.first != null }
-    return (listOfNotNull(playing) + listed + unlisted)
+    return (firsts + listed + unlisted)
         .take(ON_NOW_LIMIT)
         .map { OnNowItem(it, live.guide[it.url]?.nowAndNext(time)?.first, live.logos[it.url]) }
 }

@@ -208,6 +208,7 @@ class MainActivity : ComponentActivity() {
         val weatherPrefs by vm.weatherPrefs.collectAsStateWithLifecycle()
         val rows by vm.rows.collectAsStateWithLifecycle()
         val recentApps by vm.recentApps.collectAsStateWithLifecycle()
+        val recentChannels by vm.recentChannels.collectAsStateWithLifecycle()
         // A channel chosen in On Now, for Live TV to open on instead of the last one watched.
         var tuneUrl by remember { mutableStateOf<String?>(null) }
         val tvContent by vm.tvContent.collectAsStateWithLifecycle()
@@ -435,6 +436,7 @@ class MainActivity : ComponentActivity() {
                                 homePresses = homePresses,
                                 liveTv = liveTv,
                                 recentApps = recentApps,
+                                recentChannels = recentChannels,
                                 state = home,
                                 rows = rows,
                                 tvContent = tvContent,

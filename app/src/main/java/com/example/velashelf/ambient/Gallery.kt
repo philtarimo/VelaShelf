@@ -1,5 +1,6 @@
 package com.example.velashelf.ambient
 
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Shadow
 import android.content.Context
@@ -93,7 +94,9 @@ object MuseumArt {
      */
     suspend fun next(context: Context, collection: GallerySource): GalleryPiece? = withContext(Dispatchers.IO) {
         val dir = folder(context, collection)
-        val kept = dir.listFiles { f -> f.extension == "jpg" }.orEmpty().sortedBy { it.lastModified() }
+        // Pictures kept from before every picture filled the screen may be tall: they go first, so
+        // they don't count towards the set and new wide ones are fetched in their place.
+        val kept = dir.listFiles { f -> f.extension == "jpg" }.orEmpty().filter { keepIfWide(it) }.sortedBy { it.lastModified() }
         val fetchNew = kept.size < KEEP || System.currentTimeMillis() - (kept.lastOrNull()?.lastModified() ?: 0L) > NEW_EVERY_MS
         if (fetchNew) {
             repeat(3) {
@@ -102,6 +105,8 @@ object MuseumArt {
                     .onFailure { Log.w(TAG, "image failed: ${it.message}") }
                     .getOrNull() ?: return@repeat
                 val bitmap = decode(bytes) ?: return@repeat
+                // NASA doesn't say a photo's shape until it's here; a tall one is passed over.
+                if (!isWide(bitmap.width, bitmap.height)) return@repeat
                 val file = keep(dir, bytes, work.title, work.credit)
                 // Oldest first out, so the set slowly renews.
                 (kept + listOfNotNull(file)).dropLast(KEEP).forEach { old ->
@@ -115,7 +120,7 @@ object MuseumArt {
         // From what's on the TV: this collection's pictures, or any collection's when offline and
         // this one has none yet. Never the same picture twice in a row.
         val pool = kept.ifEmpty {
-            File(context.cacheDir, "gallery").walkTopDown().filter { it.isFile && it.extension == "jpg" }.toList()
+            File(context.cacheDir, "gallery").walkTopDown().filter { it.isFile && it.extension == "jpg" && keepIfWide(it) }.toList()
         }
         val file = (pool - setOfNotNull(lastShownFile)).randomOrNull() ?: pool.randomOrNull() ?: return@withContext null
         lastShownFile = file
@@ -163,13 +168,19 @@ object MuseumArt {
     private fun museum(query: String, type: String): List<Work> {
         val url = SEARCH + "?q=" + URLEncoder.encode(query, "UTF-8") +
             "&" + URLEncoder.encode("query[term][is_public_domain]", "UTF-8") + "=true" +
-            "&fields=title,artist_title,date_display,image_id,artwork_type_title" +
+            "&fields=title,artist_title,date_display,image_id,artwork_type_title,thumbnail" +
             "&limit=$PER_PAGE&page=${Random.nextInt(1, 11)}"
         val data = JSONObject(Http.getString(url, timeoutMs = 15000, maxBytes = 2 * 1024 * 1024)).optJSONArray("data") ?: JSONArray()
         return (0 until data.length()).mapNotNull { i ->
             val o = data.optJSONObject(i) ?: return@mapNotNull null
             val imageId = o.optString("image_id").takeIf { it.isNotBlank() && it != "null" } ?: return@mapNotNull null
             if (o.optString("artwork_type_title") != type) return@mapNotNull null
+            // Wide pictures only: every picture fills the screen, and a tall one would lose most
+            // of itself to the crop. The museum reports each work's shape with its thumbnail.
+            val thumb = o.optJSONObject("thumbnail")
+            val w = thumb?.optInt("width") ?: 0
+            val h = thumb?.optInt("height") ?: 0
+            if (w <= 0 || h <= 0 || !isWide(w, h)) return@mapNotNull null
             val artist = o.optString("artist_title").takeIf { it.isNotBlank() && it != "null" }
             val date = o.optString("date_display").takeIf { it.isNotBlank() && it != "null" }
             Work(
@@ -201,6 +212,23 @@ object MuseumArt {
         }
     }
 
+    /** Wide enough to fill a widescreen TV with only a little cropped: 5:4 or wider. */
+    private fun isWide(width: Int, height: Int) = width >= height * 1.25f
+
+    /** True for a wide picture; a tall one is deleted with its title file. */
+    private fun keepIfWide(file: File): Boolean = isWide(file).also { wide ->
+        if (!wide) {
+            file.delete()
+            File(file.path.removeSuffix(".jpg") + ".json").delete()
+        }
+    }
+
+    private fun isWide(file: File): Boolean {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, bounds)
+        return bounds.outWidth > 0 && isWide(bounds.outWidth, bounds.outHeight)
+    }
+
     private fun decode(bytes: ByteArray): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
@@ -226,9 +254,9 @@ object MuseumArt {
 }
 
 /**
- * Gallery: one framed picture on a dark wall, like art hanging in a room, changing every few
- * minutes with a slow cross-fade. The whole picture shifts a little each time, so no edge stays
- * in one place long enough to burn into an OLED screen.
+ * Gallery: a picture filling the screen, framed by the TV or a drawn frame, changing every few
+ * minutes with a slow cross-fade, so nothing stays on screen long enough to burn into an OLED
+ * screen.
  */
 @Composable
 fun GalleryScene(prefs: AmbientPrefs, wallpaper: ImageBitmap?, corner: @Composable (Modifier, Color) -> Unit) {
@@ -242,124 +270,71 @@ fun GalleryScene(prefs: AmbientPrefs, wallpaper: ImageBitmap?, corner: @Composab
         while (true) {
             // "Your Wallpaper" with no picture to frame (a colour or video wallpaper) hangs paintings instead.
             val collection = if (prefs.gallerySource == GallerySource.WALLPAPER) GallerySource.MUSEUM else prefs.gallerySource
-            MuseumArt.next(context, collection)?.let { value = it }
+            val next = MuseumArt.next(context, collection)
+            // Gallery is the default screensaver, so a new TV with no internet yet shows the Home
+            // wallpaper until the first picture arrives, rather than a black screen.
+            value = next ?: value ?: wallpaper?.let { GalleryPiece(it, null, null) }
             // Try again soon if nothing could be shown yet (no network at all).
-            delay(if (value == null) 30.seconds else 4.minutes)
+            delay(if (next == null) 30.seconds else 4.minutes)
         }
     }
-    val nudge by produceState(0 to 0, piece) { value = Random.nextInt(-10, 11) to Random.nextInt(-8, 9) }
-
-    // "Your TV's Frame": the whole screen is the mount, and the TV's bezel the frame. With the mat
-    // the screen is the pale card around the picture; without it the picture fills the screen.
-    val tvFrame = prefs.frame == FrameStyle.TV
-    val onMat = tvFrame && prefs.mat
-    // Text sits on the pale mat (dark ink) or on the wall or picture (light ink).
-    val ink = if (onMat) Color(0xFF3A3833) else Color.White
-
-    Box(
-        Modifier.fillMaxSize().background(
-            when {
-                onMat -> Brush.verticalGradient(0f to MatColour, 1f to MatColour)
-                // A dim wall, slightly lighter at the top, as if lit from above.
-                else -> Brush.verticalGradient(0f to Color(0xFF26252A), 1f to Color(0xFF111114))
-            }
-        ),
-    ) {
-        Crossfade(targetState = piece, animationSpec = tween(2500), label = "gallery") { shown ->
-            if (shown != null) {
-                BoxWithConstraints(Modifier.fillMaxSize()) {
-                    // Without the mat the picture fills the screen, but only if it's close to the
-                    // screen's shape: filling a widescreen TV with a tall portrait would keep just
-                    // a band across its middle. Other shapes show whole, as large as they fit.
-                    val screenAspect = maxWidth / maxHeight
-                    val aspect = shown.image.width.toFloat() / shown.image.height.coerceAtLeast(1)
-                    val fills = tvFrame && !prefs.mat && aspect / screenAspect in 0.8f..1.25f
-                    val screenW = maxWidth
-                    val screenH = maxHeight
-                    // The small shift that keeps edges from burning into OLED screens; a picture
-                    // that covers the whole screen has no edges, and shifting it would bare one.
-                    Box(
-                        Modifier.fillMaxSize().then(if (fills) Modifier else Modifier.offset(nudge.first.dp, nudge.second.dp)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                    when {
-                        tvFrame && !prefs.mat -> Image(
-                            shown.image,
-                            contentDescription = shown.title,
-                            contentScale = if (fills) ContentScale.Crop else ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                        // On the screen-sized mat: as large as fits inside a slim border, which
-                        // leaves room for the clock and caption along the edges.
-                        tvFrame -> MattedPicture(shown, screenW - 140.dp, screenH - 140.dp)
-                        // A drawn frame on the wall, large but clear of the clock and caption.
-                        else -> FramedPicture(shown, prefs, screenW * 0.70f, screenH * 0.72f)
-                    }
-                    if (prefs.caption && shown.title != null) {
-                        Caption(shown, ink, Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 24.dp))
-                    }
-                    }
-                }
-            }
-        }
-        corner(Modifier.align(Alignment.TopStart).padding(start = 48.dp, top = 24.dp), ink)
-    }
-}
-
-private val MatColour = Color(0xFFEAE6DD)
-
-/** The picture on the screen-sized mat: fitted within [maxW] × [maxH], with a fine bevel. */
-@Composable
-private fun MattedPicture(piece: GalleryPiece, maxW: Dp, maxH: Dp) {
-    val aspect = piece.image.width.toFloat() / piece.image.height.coerceAtLeast(1)
-    val w = min(maxW, maxH * aspect)
-    Image(
-        piece.image,
-        contentDescription = piece.title,
-        contentScale = ContentScale.Crop,
-        modifier = Modifier
-            .size(w, w / aspect)
-            .border(1.dp, Color.Black.copy(alpha = 0.22f)),
-    )
-}
-
-/** The picture fitted inside [maxW] × [maxH], counting its mat and frame. */
-@Composable
-private fun FramedPicture(piece: GalleryPiece, prefs: AmbientPrefs, maxW: Dp, maxH: Dp) {
-    val frameWidth = if (prefs.frame == FrameStyle.NONE || prefs.frame == FrameStyle.TV) 0.dp else 16.dp
-    val aspect = piece.image.width.toFloat() / piece.image.height.coerceAtLeast(1)
-    // The mat is a set share of the picture's shorter side, so it looks the same on any shape.
-    val matShare = if (prefs.mat) 0.09f else 0f
-    // Solve for the picture size that, with mat and frame added, fits the space.
-    val byWidth = (maxW - frameWidth * 2) / (1f + 2 * matShare * minOf(1f, 1f / aspect))
-    val byHeight = (maxH - frameWidth * 2) / (1f + 2 * matShare * minOf(1f, aspect)) * aspect
-    val pictureW = min(byWidth, byHeight)
-    val pictureH = pictureW / aspect
-    val mat = min(pictureW, pictureH) * matShare
-
+    // Every picture fills the screen. A drawn frame runs round the screen's edge, and the mat is a
+    // slim pale mount inside it: a print framed to the size of the TV. With "Your TV's Frame" the
+    // bezel is the frame. Only wide pictures are hung (see MuseumArt), so filling crops little.
+    // OLED care: with each picture the frame, the mat's edge, the clock and the caption move a few
+    // pixels, so no line or letter stays in one place for hours with the Gallery on all day.
+    val shift by produceState(0.5f, piece) { value = Random.nextFloat() }
+    val drift = (shift * 16f - 8f).dp
     val frameBrush = when (prefs.frame) {
         FrameStyle.BLACK -> Brush.linearGradient(listOf(Color(0xFF2A2A2D), Color(0xFF0B0B0C)))
         FrameStyle.WHITE -> Brush.linearGradient(listOf(Color(0xFFFAF8F3), Color(0xFFD9D5CC)))
         FrameStyle.WOOD -> Brush.linearGradient(listOf(Color(0xFF8A5A36), Color(0xFF5A3720), Color(0xFF7A4E2E)))
-        FrameStyle.NONE, FrameStyle.TV -> null
+        FrameStyle.TV -> null
     }
-    Box(
-        Modifier
-            .shadow(28.dp, RectangleShape)
-            .then(if (frameBrush != null) Modifier.background(frameBrush).padding(frameWidth) else Modifier)
-            .then(if (prefs.mat) Modifier.background(Color(0xFFEFECE5)).padding(mat) else Modifier),
-    ) {
-        Image(
-            piece.image,
-            contentDescription = piece.title,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .size(pictureW, pictureH)
-                // A fine bevel where the picture meets the mat.
-                .then(if (prefs.mat) Modifier.border(1.dp, Color.Black.copy(alpha = 0.18f)) else Modifier),
-        )
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Crossfade(targetState = piece, animationSpec = tween(2500), label = "gallery") { shown ->
+            if (shown != null) {
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val short = min(maxWidth, maxHeight)
+                    val frameWidth = if (frameBrush != null) short * 0.035f * (0.8f + 0.4f * shift) else 0.dp
+                    val matWidth = if (prefs.mat) short * 0.03f * (1.2f - 0.4f * shift) else 0.dp
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .then(if (frameBrush != null) Modifier.background(frameBrush).padding(frameWidth) else Modifier)
+                            .then(if (prefs.mat) Modifier.background(MatColour).padding(matWidth) else Modifier),
+                    ) {
+                        Image(
+                            shown.image,
+                            contentDescription = shown.title,
+                            contentScale = ContentScale.Crop,
+                            // What's cut, if anything, comes a little more from the bottom than the
+                            // top: skies and faces tend to sit high in a picture.
+                            alignment = BiasAlignment(0f, -0.25f),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                // A fine bevel where the picture meets the mat.
+                                .then(if (prefs.mat) Modifier.border(1.dp, Color.Black.copy(alpha = 0.2f)) else Modifier),
+                        )
+                    }
+                    if (prefs.caption && shown.title != null) {
+                        Caption(
+                            shown,
+                            Color.White,
+                            Modifier.align(Alignment.BottomEnd)
+                                .padding(end = frameWidth + matWidth + 40.dp + drift, bottom = frameWidth + matWidth + 24.dp - drift / 2),
+                        )
+                    }
+                }
+            }
+        }
+        // Clear of a frame and mat at the edge.
+        corner(Modifier.align(Alignment.TopStart).padding(start = 72.dp + drift, top = 48.dp + drift / 2), Color.White)
     }
 }
+
+private val MatColour = Color(0xFFEAE6DD)
 
 @Composable
 private fun Caption(piece: GalleryPiece, ink: Color, modifier: Modifier) {

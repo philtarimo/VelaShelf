@@ -71,6 +71,7 @@ import com.example.velashelf.livetv.LiveTvState
 import com.example.velashelf.remote.RemoteKeyService
 import com.example.velashelf.ui.theme.AccentPicker
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -885,8 +886,20 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         if (!tvPrefs.value.liveTvOpened) store.setLiveTvOpened()
     }
 
-    fun onChannelWatched(channel: Channel) = viewModelScope.launch {
-        store.setLastChannel(channel.number, channel.name, channel.url)
+    /** This viewer's recently watched channels, newest first: On Now leads with them. */
+    val recentChannels: StateFlow<List<String>> = store.recentChannels.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private var watchJob: Job? = null
+
+    fun onChannelWatched(channel: Channel) {
+        viewModelScope.launch { store.setLastChannel(channel.number, channel.name, channel.url) }
+        // Counted as watched after a little while on it, so surfing past channels with ▲▼
+        // doesn't fill the list with ones nobody watched.
+        watchJob?.cancel()
+        watchJob = viewModelScope.launch {
+            delay(15_000)
+            store.noteRecentChannel(channel.url)
+        }
     }
 
     fun addManualIp(ip: String) = viewModelScope.launch {
