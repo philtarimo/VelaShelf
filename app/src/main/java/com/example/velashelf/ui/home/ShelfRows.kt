@@ -1,5 +1,8 @@
 package com.example.velashelf.ui.home
 
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -66,6 +69,26 @@ import kotlinx.coroutines.delay
 /** One channel in the On Now row: what's on it now (when the guide knows) and its logo. */
 internal class OnNowItem(val channel: Channel, val now: Programme?, val logo: String?)
 
+/**
+ * Room around a top-shelf row: enough above for a card to grow when focused, little below, where
+ * the focused card's one-line name sits anyway. Keeps the shelf close to Favorites.
+ */
+internal fun ShelfRowPadding(sidePadding: Dp) = PaddingValues(start = sidePadding, end = sidePadding, top = 10.dp, bottom = 2.dp)
+
+/** The focused card's name in the top shelf: the title, then its detail, on one line. */
+@Composable
+internal fun ShelfLabel(title: String, detail: String?) {
+    Text(
+        buildAnnotatedString {
+            withStyle(SpanStyle(color = TextPrimary)) { append(title) }
+            if (!detail.isNullOrBlank()) withStyle(SpanStyle(color = TextSecondary)) { append("  ·  " + detail) }
+        },
+        style = MaterialTheme.typography.labelLarge,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
 /** How many channels the On Now row shows; a playlist can hold thousands. */
 private const val ON_NOW_LIMIT = 15
 
@@ -122,7 +145,7 @@ internal fun OnNowRow(
     LazyRow(
         state = state,
         modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = sidePadding, vertical = 14.dp),
+        contentPadding = ShelfRowPadding(sidePadding),
         horizontalArrangement = Arrangement.spacedBy(gap),
     ) {
         itemsIndexed(items, key = { _, it -> it.channel.url }) { i, item ->
@@ -203,15 +226,9 @@ private fun LiveCard(item: OnNowItem, time: Long, height: Dp, featured: Boolean,
             }
         }
         // The featured card carries its title on the picture; the others show it when focused.
-        if (!featured) Column(Modifier.padding(top = 10.dp).graphicsLayer { alpha = labelAlpha }) {
-            Text(title, style = MaterialTheme.typography.labelLarge, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                detail.ifBlank { channelName },
-                style = MaterialTheme.typography.labelMedium,
-                color = TextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        if (!featured) Box(Modifier.padding(top = 10.dp).graphicsLayer { alpha = labelAlpha }) {
+            // The badge on the card already names the channel, so the line keeps to the show and its time.
+            ShelfLabel(title, show?.let { minutesLeft(it, time) } ?: channelName.takeIf { show != null })
         }
     }
 }

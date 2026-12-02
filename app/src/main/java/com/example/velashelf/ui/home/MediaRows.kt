@@ -71,21 +71,23 @@ internal fun MediaRow(
     cardHeight: Dp = MediaHeight,
     /** Show the first item as a wide featured card, with its title, episode and progress on it. */
     featureFirst: Boolean = false,
+    /** Compact: less room above and below, and the focused card's name and episode on one line (the top shelf). */
+    compact: Boolean = false,
 ) {
     LazyRow(
         state = state,
         modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = sidePadding, vertical = 14.dp),
+        contentPadding = if (compact) ShelfRowPadding(sidePadding) else PaddingValues(horizontal = sidePadding, vertical = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(gap),
     ) {
         itemsIndexed(items, key = { _, it -> it.id }) { i, item ->
-            MediaCard(item, cardHeight, featured = featureFirst && i == 0, onClick = { onOpen(item) })
+            MediaCard(item, cardHeight, featured = featureFirst && i == 0, oneLine = compact, onClick = { onOpen(item) })
         }
     }
 }
 
 @Composable
-private fun MediaCard(item: MediaItem, height: Dp, featured: Boolean = false, onClick: () -> Unit) {
+private fun MediaCard(item: MediaItem, height: Dp, featured: Boolean = false, oneLine: Boolean = false, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val labelAlpha by animateFloatAsState(if (focused) 1f else 0.0f, label = "mediaLabel")
@@ -130,9 +132,13 @@ private fun MediaCard(item: MediaItem, height: Dp, featured: Boolean = false, on
         }
         // The featured card carries its title on the picture; the others show it when focused.
         if (!featured) Column(Modifier.padding(top = 10.dp).graphicsLayer { alpha = labelAlpha }) {
-            Text(item.title, style = MaterialTheme.typography.labelLarge, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            item.subtitle?.let {
-                Text(it, style = MaterialTheme.typography.labelMedium, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (oneLine) {
+                ShelfLabel(item.title, item.subtitle)
+            } else {
+                Text(item.title, style = MaterialTheme.typography.labelLarge, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                item.subtitle?.let {
+                    Text(it, style = MaterialTheme.typography.labelMedium, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }

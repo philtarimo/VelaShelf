@@ -122,7 +122,7 @@ import kotlin.time.Duration.Companion.seconds
 private val SidePadding = 56.dp
 private val ColumnGap = 28.dp
 private val ShelfCardHeight = 132.dp // a little shorter than the media rows, so the shelf fits above Favorites
-private val ShelfHeight = 236.dp // the heading, cards, their focus room and the name under the focused one
+private val ShelfHeight = 196.dp // the heading, cards, their focus room and the one-line name under the focused one
 private val TrayOverhang = 20.dp // how far the favorites tray extends past the cards
 private val TrayPadding = 12.dp // tray space above and below the cards
 private const val DEFAULT_FOCUS = "__default__"
@@ -840,7 +840,7 @@ fun HomeScreen(
                                             ShelfHeadline(app?.label.orEmpty(), SidePadding)
                                             MediaRow(
                                                 items, rowState("shelf:${content.appId}"), SidePadding, ColumnGap / 2,
-                                                actions.onOpenMedia, ShelfCardHeight, featureFirst = true,
+                                                actions.onOpenMedia, ShelfCardHeight, featureFirst = true, compact = true,
                                             )
                                         }
                                     }
@@ -849,7 +849,7 @@ fun HomeScreen(
                                         LazyRow(
                                             state = rowState("shelf:recents"),
                                             modifier = Modifier.fillMaxWidth(),
-                                            contentPadding = PaddingValues(horizontal = SidePadding, vertical = 14.dp),
+                                            contentPadding = ShelfRowPadding(SidePadding),
                                             horizontalArrangement = Arrangement.spacedBy(ColumnGap / 2),
                                         ) {
                                             items(recents, key = { it.id }) { app ->
