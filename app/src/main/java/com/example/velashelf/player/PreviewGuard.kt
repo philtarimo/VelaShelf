@@ -1,6 +1,9 @@
 package com.example.velashelf.player
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Context
+import android.os.Build
 import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,7 +35,13 @@ object PreviewGuard {
         val p = context.applicationContext.getSharedPreferences("preview_guard", Context.MODE_PRIVATE)
         prefs = p
         val crashed = p.getString(TRYING, null)
-        if (crashed != null) p.edit().putStringSet(BLOCKED, blocked(p) + crashed).remove(TRYING).commit()
+        if (crashed != null) {
+            // Stopped mid-preview. Only a crash counts: an app update, a force stop or the system
+            // freeing memory also end the process there, and shouldn't switch the preview off.
+            val edit = p.edit().remove(TRYING)
+            if (lastExitWasCrash(context)) edit.putStringSet(BLOCKED, blocked(p) + crashed)
+            edit.commit()
+        }
         blockedNow = blocked(p)
     }
 
@@ -57,6 +66,24 @@ object PreviewGuard {
             p.edit().putStringSet(BLOCKED, blocked - url).apply()
             blockedNow = blocked - url
         }
+    }
+
+    /**
+     * Why the app last stopped, from Android 11, which records it. Before that there's no telling,
+     * so any stop mid-preview is taken as a crash, the safe side for a crash loop.
+     */
+    private fun lastExitWasCrash(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < 30) return true
+        val am = context.getSystemService(ActivityManager::class.java) ?: return true
+        val last = runCatching { am.getHistoricalProcessExitReasons(context.packageName, 0, 1).firstOrNull() }
+            .getOrNull() ?: return true
+        return last.reason in setOf(
+            ApplicationExitInfo.REASON_CRASH,
+            ApplicationExitInfo.REASON_CRASH_NATIVE,
+            ApplicationExitInfo.REASON_ANR,
+            ApplicationExitInfo.REASON_SIGNALED,
+            ApplicationExitInfo.REASON_UNKNOWN,
+        )
     }
 
     private fun blocked(p: SharedPreferences): Set<String> = p.getStringSet(BLOCKED, null).orEmpty().toSet()

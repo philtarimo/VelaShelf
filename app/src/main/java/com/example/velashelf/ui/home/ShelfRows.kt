@@ -73,7 +73,7 @@ internal class OnNowItem(val channel: Channel, val now: Programme?, val logo: St
  * Room around a top-shelf row: enough above for a card to grow when focused, little below, where
  * the focused card's one-line name sits, with a little air before Favorites.
  */
-internal fun ShelfRowPadding(sidePadding: Dp) = PaddingValues(start = sidePadding, end = sidePadding, top = 10.dp, bottom = 14.dp)
+internal fun ShelfRowPadding(sidePadding: Dp) = PaddingValues(start = sidePadding, end = sidePadding, top = 14.dp, bottom = 14.dp)
 
 /** The focused card's name in the top shelf: the title, then its detail, on one line. */
 @Composable
@@ -180,23 +180,29 @@ private fun LiveCard(item: OnNowItem, time: Long, height: Dp, featured: Boolean,
             colors = ClickableSurfaceDefaults.colors(containerColor = GlassFill, focusedContainerColor = GlassFillFocused),
         ) {
             Box(Modifier.fillMaxSize()) {
+                // The name shows through until (or unless) a picture loads, except on the featured
+                // card, which has its title along the bottom already.
+                if (!featured) CardText(title, Modifier.align(Alignment.Center))
                 when {
                     // A picture of the show fills the card.
-                    show?.image != null -> {
-                        CardText(title, Modifier.align(Alignment.Center))
-                        RemoteImage(show.image, title, Modifier.fillMaxSize())
-                    }
+                    show?.image != null -> RemoteImage(show.image, title, Modifier.fillMaxSize())
                     // Otherwise the channel's logo, whole, on the glass.
                     item.logo != null -> {
-                        CardText(title, Modifier.align(Alignment.Center))
                         RemoteImage(
                             item.logo,
                             item.channel.name,
-                            Modifier.fillMaxSize().padding(horizontal = 36.dp, vertical = 30.dp),
+                            // On the featured card the title runs along the bottom, so the logo keeps
+                            // to the top right, clear of it.
+                            if (featured) {
+                                Modifier.align(Alignment.TopEnd).fillMaxWidth(0.4f).fillMaxHeight(0.5f)
+                                    .padding(top = 14.dp, end = 16.dp)
+                            } else {
+                                Modifier.fillMaxSize().padding(horizontal = 36.dp, vertical = 30.dp)
+                            },
                             contentScale = ContentScale.Fit,
                         )
                     }
-                    else -> CardText(title, Modifier.align(Alignment.Center))
+                    else -> Unit
                 }
                 // The channel playing behind Home is marked, so the first card reads as "this one".
                 Row(Modifier.align(Alignment.TopStart).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -122,7 +122,7 @@ import kotlin.time.Duration.Companion.seconds
 private val SidePadding = 56.dp
 private val ColumnGap = 28.dp
 private val ShelfCardHeight = 132.dp // a little shorter than the media rows, so the shelf fits above Favorites
-private val ShelfHeight = 218.dp // the heading, cards, their focus room, the one-line name under the focused one and a little air
+private val ShelfHeight = 222.dp // the heading, cards, their focus room, the one-line name under the focused one and a little air
 
 // On a TV's usual 960 dp width these leave the next card peeking about a quarter in at the right
 // edge: plainly part of the row, so it reads as one that scrolls, without looking squeezed.
@@ -690,6 +690,10 @@ fun HomeScreen(
         }
     }
     // Live TV's picture stays on while the viewer is anywhere in On Now, not just on its tile.
+    // A row whose order changed (the app just opened, the channel just watched, now first) starts
+    // again from the left, rather than keeping a scroll that could leave the newest off screen.
+    LaunchedEffect(recents.firstOrNull()?.id) { rowState("shelf:recents").scrollToItem(0) }
+    LaunchedEffect(onNow.firstOrNull()?.channel?.url) { rowState("shelf:onnow").scrollToItem(0) }
     var shelfFocused by remember { mutableStateOf(false) }
     val liveShown = liveTvFocused || (shelfFocused && shelfContent == ShelfContent.OnNow)
 
@@ -791,6 +795,7 @@ fun HomeScreen(
                         liveActive = liveShown,
                         liveStatus = liveStatus,
                         previewPaused = previewPaused,
+                        okWatches = liveTvFocused,
                         modifier = Modifier.bleedHorizontal(SidePadding),
                         statusBar = {
                             StatusBar(

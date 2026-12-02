@@ -165,7 +165,8 @@ object GuideSources {
                         when {
                             src == null -> Unit
                             inProgramme -> if (keep && image == null) image = src
-                            id != null -> if (id !in logoById) logoById[id] = src
+                            // Only for channels in the lineup: a big guide lists thousands.
+                            id != null && id in wanted -> if (id !in logoById) logoById[id] = src
                         }
                     }
                     "title" -> if (inProgramme && keep && title == null) title = parser.nextText().trim()
