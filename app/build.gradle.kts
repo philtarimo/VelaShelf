@@ -19,10 +19,15 @@ android {
         versionName = "1.2"
 
         // TMDB key for "Popular on …" in the top shelf, kept out of git in local.properties as
-        // tmdb.apiKey=… . Without one the feature simply stays hidden.
+        // tmdb.apiKey=… . Without one the feature simply stays hidden. It goes into the app
+        // scrambled (see TmdbKey), so it isn't sitting in the APK as plain text for anyone or any
+        // key-scanning tool to pick up. That deters casual copying, not a determined person: the
+        // real protection is keeping the key on a server.
         val tmdbKey = rootProject.file("local.properties").takeIf { it.exists() }
             ?.readLines()?.firstOrNull { it.startsWith("tmdb.apiKey=") }?.substringAfter("=")?.trim().orEmpty()
-        buildConfigField("String", "TMDB_API_KEY", "\"$tmdbKey\"")
+        val tmdbMask = "VelaShelf/tv-shelf/2026"
+        val tmdbScrambled = tmdbKey.mapIndexed { i, c -> "%02x".format(c.code xor tmdbMask[i % tmdbMask.length].code) }.joinToString("")
+        buildConfigField("String", "TMDB_KEY_X", "\"$tmdbScrambled\"")
     }
 
     buildTypes {

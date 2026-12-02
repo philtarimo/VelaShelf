@@ -927,7 +927,10 @@ fun HomeScreen(
                                         val items = popular[app?.packageName].orEmpty()
                                         Column {
                                             // TMDB's licence asks for its credit, and JustWatch's for which service has what.
-                                            ShelfHeadline("Popular on ${app?.label.orEmpty()}", SidePadding, credit = "TMDB · JustWatch")
+                                            ShelfHeadline(
+                                                "Popular on ${app?.label.orEmpty()}", SidePadding,
+                                                credit = "JustWatch", creditLogo = painterResource(R.drawable.tmdb_logo),
+                                            )
                                             MediaRow(
                                                 items, rowState("shelf:popular:${content.appId}"), SidePadding, ShelfGap,
                                                 // There's no link to the title itself in the data, so OK opens the app.

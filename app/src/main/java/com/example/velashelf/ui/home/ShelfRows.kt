@@ -1,5 +1,6 @@
 package com.example.velashelf.ui.home
 
+import androidx.compose.ui.graphics.painter.Painter
 import com.example.velashelf.ui.theme.TextTertiary
 import androidx.compose.material.icons.filled.Menu
 import com.example.velashelf.ui.components.RemoteImages
@@ -122,7 +123,14 @@ internal fun onNowItems(live: LiveTvState, playingUrl: String?, watched: List<St
 
 /** The 1–2 word heading over the top shelf's row: "On Now", "Jump Back In", or the app's name. */
 @Composable
-internal fun ShelfHeadline(text: String, sidePadding: Dp, modifier: Modifier = Modifier, credit: String? = null) {
+internal fun ShelfHeadline(
+    text: String,
+    sidePadding: Dp,
+    modifier: Modifier = Modifier,
+    credit: String? = null,
+    /** A data source's logo, before [credit] (TMDB asks for its logo as the credit). */
+    creditLogo: Painter? = null,
+) {
     val shadow = Shadow(Color.Black.copy(alpha = 0.35f), Offset(0f, 1f), blurRadius = 8f)
     Row(
         modifier.fillMaxWidth().padding(start = sidePadding + 4.dp, end = sidePadding + 4.dp),
@@ -137,9 +145,19 @@ internal fun ShelfHeadline(text: String, sidePadding: Dp, modifier: Modifier = M
             modifier = Modifier.weight(1f, fill = false),
         )
         // Where the row's data comes from, quietly at the far end.
-        if (credit != null) {
+        if (credit != null || creditLogo != null) {
             Spacer(Modifier.weight(1f))
-            Text(credit, style = MaterialTheme.typography.labelSmall.copy(shadow = shadow), color = TextTertiary, maxLines = 1)
+            if (creditLogo != null) {
+                Image(creditLogo, contentDescription = "TMDB", modifier = Modifier.padding(bottom = 3.dp).height(10.dp))
+            }
+            if (credit != null) {
+                Text(
+                    (if (creditLogo != null) "  ·  " else "") + credit,
+                    style = MaterialTheme.typography.labelSmall.copy(shadow = shadow),
+                    color = TextTertiary,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }

@@ -1,6 +1,6 @@
 package com.example.velashelf.ui.settings
 
-import com.example.velashelf.BuildConfig
+import com.example.velashelf.data.TmdbKey
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -78,7 +78,7 @@ fun HomeRowsScreen(vm: LauncherViewModel) {
                     if (content.needsShell) " Needs Device Access (Start-up & Access)." else "",
             )
             // Only in builds with a TMDB key; without one the feature doesn't exist.
-            if (BuildConfig.TMDB_API_KEY.isNotBlank()) {
+            if (TmdbKey.available) {
                 ToggleRow(
                     "Popular on Your Apps",
                     rows.popularOn,
@@ -99,7 +99,7 @@ fun HomeRowsScreen(vm: LauncherViewModel) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = TextSecondary,
             )
-            if (BuildConfig.TMDB_API_KEY.isNotBlank()) {
+            if (TmdbKey.available) {
                 // The notice TMDB's terms ask for, and the credit for JustWatch's availability data.
                 Text(
                     "Popular titles and images: TMDB. Where to watch: JustWatch. " +
