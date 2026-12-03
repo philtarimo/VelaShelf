@@ -1,5 +1,10 @@
 package com.example.velashelf
 
+import com.example.velashelf.ui.components.LocalFocusTint
+import com.example.velashelf.ui.settings.LocalSettingsAccent
+import com.example.velashelf.ui.settings.settingsAccentFor
+import com.example.velashelf.data.AmbientStyle
+import com.example.velashelf.ui.settings.SystemSettingsScreen
 import com.example.velashelf.ambient.AmbientActivity
 import com.example.velashelf.ambient.GalleryLibrary
 import com.example.velashelf.ui.settings.GalleryBrowseScreen
@@ -123,7 +128,7 @@ import kotlin.time.Duration.Companion.milliseconds
 
 enum class Screen {
     Home, LiveTv, Settings, ManageApps, LiveTvSettings, Appearance, Weather, Forecast,
-    HomeRows, Glances, Viewers, Ambient, GalleryBrowse, RemoteShortcuts, Startup, Backup,
+    HomeRows, Glances, Viewers, Ambient, GalleryBrowse, RemoteShortcuts, Startup, Backup, SystemSettings,
 }
 
 /** Something waiting on the parent PIN, or a message about why it can't happen. */
@@ -440,6 +445,12 @@ class MainActivity : ComponentActivity() {
                         transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
                         label = "screen",
                     ) { target ->
+                        // Each Settings page wears its area's colour: header icon and row highlight.
+                        val accent = settingsAccentFor(target)
+                        CompositionLocalProvider(
+                            LocalSettingsAccent provides accent,
+                            LocalFocusTint provides accent?.tint,
+                        ) {
                         when (target) {
                             Screen.Home -> HomeScreen(
                                 homePresses = homePresses,
@@ -535,8 +546,16 @@ class MainActivity : ComponentActivity() {
                                         "Headlines".takeIf { glancePrefs.headlines },
                                     ).joinToString(" · ").ifBlank { "None on · reminders too" },
                                     rows = rows.visible.joinToString(" · ") { it.title },
+                                    screensaver = listOfNotNull(
+                                        ambientPrefs.style.title,
+                                        ambientPrefs.gallerySource.title.takeIf { ambientPrefs.style == AmbientStyle.GALLERY },
+                                        ambientPrefs.brightness.title,
+                                    ).joinToString(" · "),
                                 ),
                                 onOpen = { push(it) },
+                            )
+
+                            Screen.SystemSettings -> SystemSettingsScreen(
                                 stockLauncher = stock,
                                 onSetStockLauncher = { vm.setStockLauncherEnabled(it) },
                                 onUninstall = { vm.uninstallVelaShelf() },
@@ -614,6 +633,7 @@ class MainActivity : ComponentActivity() {
                                 status = backupStatus,
                             )
                         }
+                        }
                     }
                 }
 
@@ -671,7 +691,7 @@ class MainActivity : ComponentActivity() {
                 val message = when (blocked.block) {
                     LaunchBlock.BEDTIME -> "It's bedtime, so apps won't open until morning."
                     LaunchBlock.TIME_UP -> "Today's screen time is used up. It resets tomorrow."
-                    LaunchBlock.NOT_ON_HOME -> "${blocked.title} isn't on ${profiles.active.name}'s Home. A parent can add it in Add / Manage Apps."
+                    LaunchBlock.NOT_ON_HOME -> "${blocked.title} isn't on ${profiles.active.name}'s Home. A parent can add it in Settings › Apps."
                     else -> "A parent PIN protects app locks and kids viewers. Set one in Viewers & Family."
                 }
                 GlassDialog(

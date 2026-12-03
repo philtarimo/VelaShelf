@@ -88,18 +88,13 @@ fun LiveTvSettingsScreen(
 
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 80.dp, vertical = 56.dp),
+        contentPadding = PaddingValues(horizontal = 64.dp, vertical = 36.dp),
         verticalArrangement = Arrangement.spacedBy(28.dp),
     ) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Live TV Settings", style = MaterialTheme.typography.displaySmall, color = TextPrimary)
-                    Text(
-                        state.status ?: "${state.channels.size} channels",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = TextSecondary,
-                    )
+                    SettingsHeader("Live TV", state.status ?: "${state.channels.size} channels")
                     message?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = TextSecondary) }
                 }
                 GlassButton(

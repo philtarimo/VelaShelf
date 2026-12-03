@@ -128,7 +128,7 @@ fun AmbientScreen(vm: LauncherViewModel, onBrowse: () -> Unit = {}) {
     val context = LocalContext.current
     var noSettings by remember { mutableStateOf(false) }
     SettingsPage(
-        "Ambient",
+        "Screensaver",
         "A calm full-screen view for when the TV is idle: your wallpaper drifting slowly, or a framed picture in the Gallery. Both move a little so nothing burns into the screen.",
     ) { first ->
         SettingsSection("Screensaver") {

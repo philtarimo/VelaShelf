@@ -103,7 +103,7 @@ fun GlassCard(
     )
 }
 
-/** A pill-shaped glass button with tvOS focus behaviour (inverts to white when focused). */
+/** A pill-shaped glass button with tvOS focus behaviour (inverts to white when focused, or takes a Settings page's colour). */
 @Composable
 fun GlassButton(
     text: String,
@@ -113,19 +113,21 @@ fun GlassButton(
     enabled: Boolean = true,
 ) {
     val shape = RoundedCornerShape(50)
+    // On a Settings page, the page's own colour (as for its rows); elsewhere white.
+    val tint = LocalFocusTint.current
     Surface(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier,
         shape = ClickableSurfaceDefaults.shape(shape),
         scale = TvFocus.scale(1.05f),
-        glow = TvFocus.glow(12.dp),
+        glow = if (tint != null) TvFocus.glow(16.dp, tint.copy(alpha = 0.45f)) else TvFocus.glow(12.dp),
         border = ClickableSurfaceDefaults.border(),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = GlassFill,
             contentColor = TextPrimary,
-            focusedContainerColor = FocusSurface,
-            focusedContentColor = OnFocusSurface,
+            focusedContainerColor = if (tint != null) androidx.compose.ui.graphics.lerp(Color(0xFF1B1F2A), tint, 0.45f) else FocusSurface,
+            focusedContentColor = if (tint != null) Color.White else OnFocusSurface,
             disabledContainerColor = GlassFill.copy(alpha = 0.05f),
             disabledContentColor = TextTertiary,
         ),
@@ -158,19 +160,26 @@ fun GlassRow(
     destructive: Boolean = false,
 ) {
     val shape = RoundedCornerShape(14.dp)
+    // On a Settings page the highlight is a deep wash of that page's own colour with white text,
+    // like its tile; elsewhere (menus, dialogs) it stays the plain highlight.
+    val tint = LocalFocusTint.current
     Surface(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier,
         shape = ClickableSurfaceDefaults.shape(shape),
         scale = TvFocus.scale(1.03f),
-        glow = TvFocus.glow(10.dp),
+        glow = if (tint != null) TvFocus.glow(16.dp, tint.copy(alpha = 0.45f)) else TvFocus.glow(10.dp),
         border = ClickableSurfaceDefaults.border(),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Color.Transparent,
             contentColor = if (destructive) Color(0xFFFF6B61) else TextPrimary,
-            focusedContainerColor = FocusSurface,
-            focusedContentColor = if (destructive) Color(0xFFD70015) else Ink,
+            focusedContainerColor = if (tint != null) androidx.compose.ui.graphics.lerp(Color(0xFF1B1F2A), tint, 0.3f) else FocusSurface,
+            focusedContentColor = when {
+                destructive -> if (tint != null) Color(0xFFFF8A80) else Color(0xFFD70015)
+                tint != null -> Color.White
+                else -> Ink
+            },
             disabledContainerColor = Color.Transparent,
             disabledContentColor = TextTertiary,
         ),
@@ -203,6 +212,10 @@ fun GlassRow(
         }
     }
 }
+
+
+/** The colour of the Settings page being shown, for its rows' highlight; null outside Settings. */
+val LocalFocusTint = androidx.compose.runtime.compositionLocalOf<Color?> { null }
 
 /** D-pad friendly single-line text field (BasicTextField wrapped in glass). */
 @Composable

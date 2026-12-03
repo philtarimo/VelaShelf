@@ -59,12 +59,10 @@ fun ManageAppsScreen(
     LaunchedEffect(state.loaded) { if (state.loaded) first.requestFocusSafely() }
     val shown = state.all.count { it.id !in state.hidden }
 
-    Column(Modifier.fillMaxSize().padding(top = 56.dp, start = 80.dp, end = 80.dp)) {
-        Text("Add / Manage Apps", style = MaterialTheme.typography.displaySmall, color = TextPrimary)
-        Text(
+    Column(Modifier.fillMaxSize().padding(top = 36.dp, start = 64.dp, end = 64.dp)) {
+        SettingsHeader(
+            "Apps",
             "$shown of ${state.all.size} apps shown on Home. Press OK to toggle. Long-press a Home tile to add it to Favorites or reorder.",
-            style = MaterialTheme.typography.bodyLarge,
-            color = TextSecondary,
         )
         Spacer(Modifier.height(24.dp))
         LazyVerticalGrid(

@@ -1,5 +1,11 @@
 package com.example.velashelf.ui.settings
 
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -48,15 +54,38 @@ internal fun SettingsPage(
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 80.dp, vertical = 52.dp),
+            .padding(horizontal = 64.dp, vertical = 36.dp),
         verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
-        Column {
-            Text(title, style = MaterialTheme.typography.displaySmall, color = TextPrimary)
-            if (intro != null) Text(intro, style = MaterialTheme.typography.bodyLarge, color = TextSecondary)
-        }
+        SettingsHeader(title, intro)
         content(first)
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+
+/** A Settings area's colour and icon, the same as its tile on the Settings page. */
+class SettingsAccent(val tint: androidx.compose.ui.graphics.Color, val icon: androidx.compose.ui.graphics.vector.ImageVector)
+
+/** The accent of the Settings page being shown; null outside Settings. */
+val LocalSettingsAccent = androidx.compose.runtime.compositionLocalOf<SettingsAccent?> { null }
+
+/** A Settings page's title, with its area's coloured icon (as on its tile) and an intro below. */
+@Composable
+internal fun SettingsHeader(title: String, intro: String? = null, modifier: Modifier = Modifier) {
+    val accent = LocalSettingsAccent.current
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        if (accent != null) {
+            androidx.compose.foundation.layout.Box(
+                Modifier.size(52.dp).clip(androidx.compose.foundation.shape.CircleShape).background(accent.tint.copy(alpha = 0.22f)),
+                contentAlignment = Alignment.Center,
+            ) { androidx.tv.material3.Icon(accent.icon, contentDescription = null, tint = accent.tint, modifier = Modifier.size(28.dp)) }
+            Spacer(Modifier.width(18.dp))
+        }
+        Column {
+            Text(title, style = MaterialTheme.typography.headlineLarge, color = TextPrimary)
+            if (intro != null) Text(intro, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+        }
     }
 }
 

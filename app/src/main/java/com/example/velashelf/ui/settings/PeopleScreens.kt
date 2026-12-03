@@ -178,7 +178,7 @@ fun ViewersScreen(vm: LauncherViewModel) {
                     vm.setKids(profile.id, !profile.kids)
                     if (!profile.kids) {
                         notice = "${profile.name} now only sees the apps you allow, starting with Live TV (or the apps already left on their Home). " +
-                            "Apps installed later stay off until you add them: switch to ${profile.name}, then use Add / Manage Apps." +
+                            "Apps installed later stay off until you add them: switch to ${profile.name}, then use Settings › Apps." +
                             if (family.parentPin == null) " Set a parent PIN too, so they can't simply switch back." else ""
                     }
                 })

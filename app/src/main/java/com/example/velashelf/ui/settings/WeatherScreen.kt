@@ -86,21 +86,17 @@ fun WeatherScreen(
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 80.dp, vertical = 56.dp),
+            .padding(horizontal = 64.dp, vertical = 36.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
-        Column {
-            Text("Weather", style = MaterialTheme.typography.displaySmall, color = TextPrimary)
-            Text(
-                when {
-                    prefs.place == null -> "Off. Choose a city to show its weather on the Home Screen."
-                    current == null -> "${prefs.place} · loading…"
-                    else -> "${prefs.place} · ${current.temperature}$unit ${current.summary}"
-                },
-                style = MaterialTheme.typography.bodyLarge,
-                color = TextSecondary,
-            )
-        }
+        SettingsHeader(
+            "Weather",
+            when {
+                prefs.place == null -> "Off. Choose a city to show its weather on the Home Screen."
+                current == null -> "${prefs.place} · loading…"
+                else -> "${prefs.place} · ${current.temperature}$unit ${current.summary}"
+            },
+        )
 
         Column {
             SectionHeader("City")
