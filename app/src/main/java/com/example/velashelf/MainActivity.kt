@@ -206,6 +206,7 @@ class MainActivity : ComponentActivity() {
         val look by vm.appearance.collectAsStateWithLifecycle()
         val accent by vm.accent.collectAsStateWithLifecycle()
         val stock by vm.stockLauncher.collectAsStateWithLifecycle()
+        val uninstallCancelled by vm.uninstallCancelled.collectAsStateWithLifecycle()
         val photo by vm.wallpaperPhoto.collectAsStateWithLifecycle()
         val weather by vm.weather.collectAsStateWithLifecycle()
         val weatherPrefs by vm.weatherPrefs.collectAsStateWithLifecycle()
@@ -538,6 +539,10 @@ class MainActivity : ComponentActivity() {
                                 onOpen = { push(it) },
                                 stockLauncher = stock,
                                 onSetStockLauncher = { vm.setStockLauncherEnabled(it) },
+                                onUninstall = { vm.uninstallVelaShelf() },
+                                uninstallCancelled = uninstallCancelled,
+                                onUninstallCancelledAnswer = { vm.answerUninstallCancelled(it) },
+                                onResumed = { vm.onSettingsResumed() },
                                 onDefaultHome = { vm.openHomeSettings() },
                                 onSystemSettings = { vm.openSystemSettings() },
                                 onResetLayout = { vm.resetLayout() },

@@ -1,5 +1,6 @@
 package com.example.velashelf.ui.settings
 
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,6 +68,12 @@ fun SettingsScreen(
     onOpen: (Screen) -> Unit,
     stockLauncher: StockLauncherState,
     onSetStockLauncher: (Boolean) -> Unit,
+    /** Uninstall VelaShelf, switching the stock home screen back on first. */
+    onUninstall: () -> Unit = {},
+    /** The uninstall prompt was cancelled after the stock home screen was switched back on. */
+    uninstallCancelled: Boolean = false,
+    onUninstallCancelledAnswer: (switchOffAgain: Boolean) -> Unit = {},
+    onResumed: () -> Unit = {},
     onDefaultHome: () -> Unit,
     onSystemSettings: () -> Unit,
     onResetLayout: () -> Unit,
@@ -76,6 +83,15 @@ fun SettingsScreen(
     var confirmDisable by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { first.requestFocusSafely() }
+    // Coming back from Android's uninstall prompt means it was cancelled.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) onResumed()
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
 
     Row(
         Modifier.fillMaxSize().padding(horizontal = 80.dp, vertical = 56.dp),
@@ -126,7 +142,7 @@ fun SettingsScreen(
                             },
                             subtitle = stockLauncher.error ?: when {
                                 confirmDisable ->
-                                    "If VelaShelf is ever removed, re-enable it from a computer with adb"
+                                    "To remove VelaShelf later, use Uninstall VelaShelf below, so the TV keeps a home screen"
                                 stockLauncher.enabled ->
                                     "On now, so the Home button opens it instead of VelaShelf · $stockPackage"
                                 else -> "Off now, so the Home button always opens VelaShelf · $stockPackage"
@@ -147,6 +163,22 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
+                    if (uninstallCancelled) {
+                        GlassRow(
+                            title = "Switch the Stock Home Screen Off Again",
+                            subtitle = "You cancelled the uninstall. It was switched back on in case VelaShelf was removed",
+                            icon = Icons.Filled.Check,
+                            onClick = { onUninstallCancelledAnswer(true) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        GlassRow(
+                            title = "Keep It On",
+                            subtitle = "The Home button opens the stock home screen",
+                            icon = Icons.Filled.Home,
+                            onClick = { onUninstallCancelledAnswer(false) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                     Entry("Android Settings", "Network, display, sound and accounts", Icons.Filled.Settings, onClick = onSystemSettings)
                     GlassRow(
                         title = if (confirmReset) "Press OK again to reset" else "Reset Home Layout",
@@ -164,6 +196,17 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Entry("About VelaShelf", "Your own streams, credits and data sources", Icons.Filled.Info) { showAbout = true }
+                    GlassRow(
+                        title = "Uninstall VelaShelf",
+                        subtitle = if (stockLauncher.packageName != null && !stockLauncher.enabled)
+                            "Switches the stock home screen back on first, so the TV always has a home screen"
+                        else "Opens Android's uninstall prompt",
+                        icon = Icons.Filled.Delete,
+                        destructive = true,
+                        enabled = !stockLauncher.busy,
+                        onClick = onUninstall,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
         }

@@ -681,6 +681,62 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _stockLauncher.value = stockLauncherControl.setEnabled(pkg, enable)
     }
 
+    /** True after Uninstall VelaShelf turned the stock home screen back on, until the viewer decides. */
+    private val _uninstallCancelled = MutableStateFlow(false)
+    val uninstallCancelled: StateFlow<Boolean> = _uninstallCancelled
+    private var uninstallPending = false
+    private var stockWasOff = false
+
+    /**
+     * Uninstalls VelaShelf safely: Android gives an app no chance to act while it's being removed,
+     * so the stock home screen is switched back on first (if it was off), then Android's own
+     * uninstall prompt opens. The TV keeps a home screen whatever happens next.
+     */
+    fun uninstallVelaShelf() = viewModelScope.launch {
+        // Once at a time: a second press while the first is under way would open two prompts.
+        if (uninstalling) return@launch
+        uninstalling = true
+        try { uninstallSafely() } finally { uninstalling = false }
+    }
+
+    private var uninstalling = false
+
+    private suspend fun uninstallSafely() {
+        val current = _stockLauncher.value
+        val pkg = current.packageName
+        stockWasOff = pkg != null && !current.enabled
+        if (stockWasOff && pkg != null) {
+            _stockLauncher.value = current.copy(busy = true, error = null)
+            val after = stockLauncherControl.setEnabled(pkg, true)
+            _stockLauncher.value = after
+            // If it couldn't be switched back on, don't uninstall into a TV with no home screen.
+            if (!after.enabled) return
+        }
+        uninstallPending = true
+        val opened = appRepo.startSafely(
+            Intent(Intent.ACTION_DELETE, Uri.fromParts("package", getApplication<Application>().packageName, null))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+        // No uninstall prompt on this TV: nothing was removed, so offer to undo the switch now.
+        if (!opened) {
+            uninstallPending = false
+            if (stockWasOff) _uninstallCancelled.value = true
+        }
+    }
+
+    /** Back in VelaShelf after the uninstall prompt: it was cancelled, so offer to undo the switch. */
+    fun onSettingsResumed() {
+        if (!uninstallPending) return
+        uninstallPending = false
+        if (stockWasOff) _uninstallCancelled.value = true
+    }
+
+    /** After a cancelled uninstall: switch the stock home screen off again, or keep it. */
+    fun answerUninstallCancelled(switchOffAgain: Boolean) {
+        _uninstallCancelled.value = false
+        if (switchOffAgain) setStockLauncherEnabled(false)
+    }
+
     // ---- Device shell ----
 
     /** Connects to the device shell (the TV may ask to allow it). Returns an error message or null. */
