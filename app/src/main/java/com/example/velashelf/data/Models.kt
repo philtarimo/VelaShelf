@@ -303,10 +303,10 @@ enum class AmbientStyle(val title: String, val description: String) {
 }
 
 enum class GallerySource(val title: String, val description: String) {
-    MUSEUM("Famous Paintings", "Well-known public-domain paintings from the Art Institute of Chicago"),
-    IMPRESSIONISTS("Impressionists", "Light and colour: Seurat, Sargent, Inness and their circle"),
+    MUSEUM("Famous Paintings", "Highlights of the Art Institute of Chicago, the Met in New York and the Cleveland Museum of Art"),
+    IMPRESSIONISTS("Impressionists", "Light and colour: Monet, Renoir, Pissarro, Sargent and their circle"),
     LANDSCAPES("Landscapes", "Mountains, rivers and open country"),
-    JAPANESE_PRINTS("Japanese Prints", "Woodblock prints by Hokusai, Hiroshige and other masters"),
+    JAPANESE_PRINTS("Japanese Prints", "Woodblock prints by Hokusai, Hiroshige and other masters, from three museums"),
     SPACE("Space", "Nebulas, galaxies and Earth from orbit, from NASA"),
     SEASONAL("Seasonal", "Paintings that follow the time of year: winter snow, spring flowers, summer seas, autumn"),
     FAVOURITES("My Favourites", "Only the pictures you've starred in Browse the Gallery"),
@@ -317,9 +317,10 @@ enum class GallerySource(val title: String, val description: String) {
 enum class FrameStyle(val title: String, val description: String) {
     /** No frame drawn: the picture fills the screen and the TV's own bezel is the frame. */
     TV("Your TV's Frame", "No frame drawn: the picture fills the screen, framed by your TV"),
-    BLACK("Black", "A black frame round the edge of the screen"),
-    WHITE("White", "A white frame round the edge of the screen"),
-    WOOD("Wood", "A wooden frame round the edge of the screen"),
+    BLACK("Black", "Satin black moulding round the edge of the screen"),
+    WHITE("White", "Painted white moulding round the edge of the screen"),
+    WOOD("Walnut", "Dark walnut moulding, mitred at the corners, round the edge of the screen"),
+    OAK("Oak", "Light oak moulding, mitred at the corners, round the edge of the screen"),
     // "No Frame" (a smaller picture on a dark wall) became the same as Your TV's Frame once every
     // picture filled the screen; a saved "NONE" reads as TV.
 }

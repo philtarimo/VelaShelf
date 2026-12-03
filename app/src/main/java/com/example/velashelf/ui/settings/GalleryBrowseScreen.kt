@@ -1,5 +1,6 @@
 package com.example.velashelf.ui.settings
 
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Dialog
 import android.graphics.Bitmap
@@ -115,6 +116,9 @@ fun GalleryBrowseScreen(
         value = GalleryLibrary.items(context, tab)
     }
     val favourites by produceState(emptySet<String>(), changes) { value = GalleryLibrary.favouriteKeys(context) }
+    // Online works whose shape turns out tall once their preview is in: the screensaver won't hang
+    // those in this collection, so Browse doesn't offer them either. (The Met gives no shape up front.)
+    val tallOnline = remember(tab) { mutableStateListOf<String>() }
     var viewing by remember { mutableStateOf<GalleryItem?>(null) }
     // Closing a picture puts the highlight back on its card, not on the first tab.
     val cardFocus = remember { mutableMapOf<String, FocusRequester>() }
@@ -178,7 +182,7 @@ fun GalleryBrowseScreen(
                 }
             }
             Spacer(Modifier.height(16.dp))
-            val list = items
+            val list = items?.filter { it.key !in tallOnline }
             when {
                 list == null -> Message("Finding pictures…")
                 list.isEmpty() -> Message(
@@ -196,7 +200,12 @@ fun GalleryBrowseScreen(
                 ) {
                     items(list, key = { it.key + (it.file?.name ?: "") }) { item ->
                         val id = item.key + (item.file?.name ?: "")
-                        PictureCard(item, item.key in favourites, Modifier.focusRequester(cardFocus.getOrPut(id) { FocusRequester() })) {
+                        PictureCard(
+                            item,
+                            item.key in favourites,
+                            Modifier.focusRequester(cardFocus.getOrPut(id) { FocusRequester() }),
+                            onShape = { image -> if (item.work != null && image.width < image.height * 1.2f) tallOnline.add(item.key) },
+                        ) {
                             lastViewed = id
                             viewing = item
                         }
@@ -256,12 +265,21 @@ private fun Chip(text: String, selected: Boolean, onClick: () -> Unit, modifier:
 }
 
 @Composable
-private fun PictureCard(item: GalleryItem, favourite: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun PictureCard(
+    item: GalleryItem,
+    favourite: Boolean,
+    modifier: Modifier = Modifier,
+    /** Called with the preview once it's loaded, so its shape is known. */
+    onShape: (ImageBitmap) -> Unit = {},
+    onClick: () -> Unit,
+) {
     val context = LocalContext.current
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val labelAlpha by animateFloatAsState(if (focused) 1f else 0f, label = "pictureLabel")
-    val picture by produceState<ImageBitmap?>(null, item.key, item.file) { value = GalleryLibrary.picture(context, item, 480) }
+    val picture by produceState<ImageBitmap?>(null, item.key, item.file) {
+        value = GalleryLibrary.picture(context, item, 480)?.also(onShape)
+    }
     Column {
         Surface(
             onClick = onClick,

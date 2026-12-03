@@ -327,48 +327,6 @@ private fun minutesLeft(show: Programme, time: Long): String? {
     }
 }
 
-/**
- * The last card of Jump Back In while device access isn't connected: a quiet way in to seeing the
- * highlighted app's shows here instead.
- */
-@Composable
-internal fun ConnectShowsCard(height: Dp, busy: Boolean, onConnect: () -> Unit) {
-    val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
-    Surface(
-        // Stays enabled while waiting: a disabled card can't keep the focus, which would jump elsewhere.
-        onClick = { if (!busy) onConnect() },
-        interactionSource = interaction,
-        modifier = Modifier.width(height * 1.5f).height(height),
-        shape = ClickableSurfaceDefaults.shape(TileShape),
-        scale = TvFocus.scale(LocalLook.current.focusZoom.scale),
-        border = tileBorder(),
-        glow = TvFocus.glow(18.dp, FocusGlow.copy(alpha = FocusGlow.alpha * (0.55f + 0.45f * focusPulse(focused)))),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = GlassFill.copy(alpha = GlassFill.alpha * 0.6f),
-            focusedContainerColor = GlassFillFocused,
-            contentColor = TextSecondary,
-            focusedContentColor = TextPrimary,
-        ),
-    ) {
-        Column(
-            Modifier.fillMaxSize().padding(16.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(26.dp))
-            Spacer(Modifier.height(6.dp))
-            Text(
-                if (busy) "Waiting for the TV…" else "See your shows here",
-                style = MaterialTheme.typography.labelLarge,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-            )
-            if (!busy) Text("Connect", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
-        }
-    }
-}
-
 /** The last card of On Now: every channel, in Live TV (the guide is a press away there). */
 @Composable
 private fun AllChannelsCard(height: Dp, onClick: () -> Unit) {

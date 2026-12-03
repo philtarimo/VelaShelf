@@ -49,6 +49,9 @@ import com.example.velashelf.data.GallerySource
 import com.example.velashelf.data.Http
 import com.example.velashelf.ui.theme.ClockFont
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -64,9 +67,9 @@ class GalleryPiece(val image: ImageBitmap, val title: String?, val credit: Strin
 
 /**
  * Pictures for the Gallery's collections, all free to show:
- *  - paintings and prints from the Art Institute of Chicago's open-access collection (CC0, no
- *    account or key). Its search puts the best-known works first, so a random page among the
- *    first few dozen keeps each collection to well-known pieces;
+ *  - paintings and prints from three museums' open-access collections (all CC0, no account or
+ *    key): the Art Institute of Chicago, the Metropolitan Museum of Art and the Cleveland Museum
+ *    of Art, mixed in every collection. Their searches put the best-known works first;
  *  - space photos from NASA's image library (NASA images are public domain).
  */
 object MuseumArt {
@@ -111,13 +114,15 @@ object MuseumArt {
         if (fetchNew) {
             repeat(3) {
                 val work = nextWork(collection) ?: return@repeat
-                val bytes = runCatching { Http.getBytes(work.imageUrl, timeoutMs = 20000, maxBytes = 8 * 1024 * 1024) }
+                // Up to 20 MB: the Met's only TV-sharp image is its original (about 4000 px, 8 MB).
+                val bytes = runCatching { Http.getBytes(work.imageUrl, timeoutMs = 30000, maxBytes = 20 * 1024 * 1024) }
                     .onFailure { Log.w(TAG, "image failed: ${it.message}") }
                     .getOrNull() ?: return@repeat
                 val bitmap = decode(bytes) ?: return@repeat
                 // NASA doesn't say a photo's shape until it's here; a tall one is passed over.
                 if (!isWide(bitmap.width, bitmap.height)) return@repeat
-                val file = keep(dir, bytes, work.title, work.credit)
+                // Kept at TV size: a large original is saved as the smaller picture already decoded.
+                val file = keep(dir, if (bytes.size > 2_500_000) jpeg(bitmap) else bytes, work.title, work.credit)
                 // Oldest first out, so the set slowly renews.
                 (kept + listOfNotNull(file)).dropLast(KEEP).forEach { old ->
                     old.delete()
@@ -137,7 +142,6 @@ object MuseumArt {
         read(file)
     }
 
-    /** Each collection's own folder; Seasonal has one per season, so old seasons drop away. */
     /** For Browse: the pictures of [collection] already kept on the TV, newest first. */
     fun keptFiles(context: Context, collection: GallerySource): List<File> =
         folder(context, collection).listFiles { f -> f.extension == "jpg" }.orEmpty()
@@ -146,16 +150,17 @@ object MuseumArt {
     /** For Browse: more pictures of [collection] online, beyond what's kept. Empty offline. */
     suspend fun online(collection: GallerySource): List<Work> = withContext(Dispatchers.IO) {
         runCatching {
-            if (collection == GallerySource.SPACE) nasa() else museumSearch(collection)?.let { (q, type) -> museum(q, type) }.orEmpty()
+            if (collection == GallerySource.SPACE) nasa() else art(collection)
         }.getOrDefault(emptyList())
     }
 
+    /** Each collection's own folder; Seasonal has one per season, so old seasons drop away. */
     private fun folder(context: Context, collection: GallerySource): File {
         val season = if (collection == GallerySource.SEASONAL) "-" + museumSearch(collection)?.first?.substringBefore(' ') else ""
         return File(File(context.cacheDir, "gallery"), collection.name.lowercase() + season).apply { mkdirs() }
     }
 
-    private fun nextWork(collection: GallerySource): Work? {
+    private suspend fun nextWork(collection: GallerySource): Work? {
         // Seasonal changes its search with the season, so it counts as a new collection then.
         val search = museumSearch(collection)
         val key = "${collection.name}:${search?.first}"
@@ -165,12 +170,104 @@ object MuseumArt {
         }
         if (queue.isEmpty()) {
             val found = runCatching {
-                if (collection == GallerySource.SPACE) nasa() else search?.let { (q, type) -> museum(q, type) }.orEmpty()
+                if (collection == GallerySource.SPACE) nasa() else art(collection)
             }.onFailure { Log.w(TAG, "search failed: ${it.message}") }.getOrDefault(emptyList())
             queue.addAll(found.shuffled())
         }
         return queue.removeFirstOrNull()
     }
+
+    /**
+     * A collection's art from all three museums at once (the Art Institute of Chicago, the
+     * Metropolitan Museum of Art and the Cleveland Museum of Art), mixed so no one museum leads.
+     * Each search is on its own: one museum being down leaves the other two.
+     */
+    private suspend fun art(collection: GallerySource): List<Work> = coroutineScope {
+        val search = museumSearch(collection) ?: return@coroutineScope emptyList()
+        val chicago = async { runCatching { museum(search.first, search.second) }.getOrDefault(emptyList()) }
+        val met = async { runCatching { met(collection, search.first) }.getOrDefault(emptyList()) }
+        val cleveland = async { runCatching { cleveland(collection, search.first, search.second) }.getOrDefault(emptyList()) }
+        val lists = listOf(chicago.await().shuffled(), met.await().shuffled(), cleveland.await().shuffled())
+        // Take turns, one from each museum, so the mix is even.
+        (0 until lists.maxOf { it.size }).flatMap { i -> lists.mapNotNull { it.getOrNull(i) } }
+    }
+
+    /**
+     * The Metropolitan Museum of Art: public-domain works (Open Access, CC0). Its search gives object
+     * numbers; each object is then fetched for its title, artist and images. It doesn't give a
+     * picture's shape, so tall ones are passed over once downloaded.
+     */
+    private suspend fun met(collection: GallerySource, query: String): List<Work> = coroutineScope {
+        val base = "https://collectionapi.metmuseum.org/public/collection/v1.1"
+        val q = when (collection) {
+            GallerySource.JAPANESE_PRINTS -> "ukiyo-e landscape"
+            GallerySource.IMPRESSIONISTS -> "impressionism"
+            else -> query
+        }
+        val filters = when (collection) {
+            GallerySource.MUSEUM -> "&isHighlight=true&medium=Paintings"
+            GallerySource.JAPANESE_PRINTS -> ""
+            else -> "&medium=Paintings"
+        }
+        val url = "$base/search?q=" + URLEncoder.encode(q, "UTF-8") + "&hasImages=true&isPublicDomain=true$filters&limit=80&offset=0"
+        val ids = JSONObject(Http.getString(url, timeoutMs = 15000, maxBytes = 1024 * 1024)).optJSONArray("objectIDs") ?: return@coroutineScope emptyList()
+        val picked = (0 until ids.length()).map { ids.optLong(it) }.filter { it > 0 }.shuffled().take(16)
+        picked.map { id ->
+            async {
+                runCatching {
+                    val o = JSONObject(Http.getString("$base/objects/$id", timeoutMs = 15000, maxBytes = 512 * 1024))
+                    val full = o.optString("primaryImage").takeIf { it.startsWith("http") }
+                    if (!o.optBoolean("isPublicDomain") || full == null) return@runCatching null
+                    val artist = o.optString("artistDisplayName").ifBlank { null }
+                    val date = o.optString("objectDate").ifBlank { null }
+                    Work(
+                        title = o.optString("title").ifBlank { "Untitled" },
+                        credit = listOfNotNull(artist, date).joinToString(", ").ifBlank { null },
+                        imageUrl = full,
+                        previewUrl = o.optString("primaryImageSmall").takeIf { it.startsWith("http") } ?: full,
+                    )
+                }.getOrNull()
+            }
+        }.awaitAll().filterNotNull()
+    }
+
+    /**
+     * The Cleveland Museum of Art: its Open Access works (CC0), which come with each picture's size,
+     * so only wide ones are taken. The large "print" image is used on screen, the web one to browse.
+     */
+    private fun cleveland(collection: GallerySource, query: String, type: String): List<Work> {
+        val highlights = collection == GallerySource.MUSEUM
+        val q = if (collection == GallerySource.JAPANESE_PRINTS) "woodblock" else query
+        val url = "https://openaccess-api.clevelandart.org/api/artworks/?q=" + URLEncoder.encode(q, "UTF-8") +
+            "&cc0=1&has_image=1&type=" + URLEncoder.encode(type, "UTF-8") + (if (highlights) "&highlight=1" else "") +
+            // The first hundred results, picked from at random: many searches have only a few dozen,
+            // so a random page further in would often be empty.
+            "&limit=100&skip=0"
+        val data = JSONObject(Http.getString(url, timeoutMs = 15000, maxBytes = 4 * 1024 * 1024)).optJSONArray("data") ?: return emptyList()
+        return (0 until data.length()).mapNotNull { i ->
+            val o = data.optJSONObject(i) ?: return@mapNotNull null
+            val images = o.optJSONObject("images") ?: return@mapNotNull null
+            val web = images.optJSONObject("web") ?: return@mapNotNull null
+            val w = web.optString("width").toIntOrNull() ?: web.optInt("width")
+            val h = web.optString("height").toIntOrNull() ?: web.optInt("height")
+            if (w <= 0 || h <= 0 || !isWide(w, h)) return@mapNotNull null
+            val webUrl = web.optString("url").takeIf { it.startsWith("http") } ?: return@mapNotNull null
+            val printUrl = images.optJSONObject("print")?.optString("url")?.takeIf { it.startsWith("http") }
+            // "Jan Gossaert (Flemish, c. 1475–1532)" → "Jan Gossaert".
+            val artist = o.optJSONArray("creators")?.optJSONObject(0)?.optString("description")?.substringBefore(" (")?.ifBlank { null }
+            val date = o.optString("creation_date").ifBlank { null }
+            Work(
+                title = o.optString("title").ifBlank { "Untitled" },
+                credit = listOfNotNull(artist, date).joinToString(", ").ifBlank { null },
+                imageUrl = printUrl ?: webUrl,
+                previewUrl = webUrl,
+            )
+        }
+    }
+
+    /** A decoded picture as a JPEG, to keep a large original at the size it's shown. */
+    private fun jpeg(bitmap: Bitmap): ByteArray =
+        java.io.ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
 
     /** The museum search and the kind of work to keep, for a collection. */
     private fun museumSearch(collection: GallerySource): Pair<String, String>? = when (collection) {
@@ -311,24 +408,20 @@ fun GalleryScene(prefs: AmbientPrefs, wallpaper: ImageBitmap?, corner: @Composab
     // pixels, so no line or letter stays in one place for hours with the Gallery on all day.
     val shift by produceState(0.5f, piece) { value = Random.nextFloat() }
     val drift = (shift * 16f - 8f).dp
-    val frameBrush = when (prefs.frame) {
-        FrameStyle.BLACK -> Brush.linearGradient(listOf(Color(0xFF2A2A2D), Color(0xFF0B0B0C)))
-        FrameStyle.WHITE -> Brush.linearGradient(listOf(Color(0xFFFAF8F3), Color(0xFFD9D5CC)))
-        FrameStyle.WOOD -> Brush.linearGradient(listOf(Color(0xFF8A5A36), Color(0xFF5A3720), Color(0xFF7A4E2E)))
-        FrameStyle.TV -> null
-    }
+    val framed = prefs.frame != FrameStyle.TV
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         Crossfade(targetState = piece, animationSpec = tween(2500), label = "gallery") { shown ->
             if (shown != null) {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     val short = min(maxWidth, maxHeight)
-                    val frameWidth = if (frameBrush != null) short * 0.035f * (0.8f + 0.4f * shift) else 0.dp
+                    // About a real frame's proportion to its picture; it varies a little with each picture (OLED care).
+                    val frameWidth = if (framed) short * 0.05f * (0.85f + 0.3f * shift) else 0.dp
                     val matWidth = if (prefs.mat) short * 0.03f * (1.2f - 0.4f * shift) else 0.dp
                     Box(
                         Modifier
                             .fillMaxSize()
-                            .then(if (frameBrush != null) Modifier.background(frameBrush).padding(frameWidth) else Modifier)
+                            .padding(frameWidth)
                             .then(if (prefs.mat) Modifier.background(MatColour).padding(matWidth) else Modifier),
                     ) {
                         val tall = shown.image.width < shown.image.height * 1.2f
@@ -355,6 +448,8 @@ fun GalleryScene(prefs: AmbientPrefs, wallpaper: ImageBitmap?, corner: @Composab
                                 .then(if (prefs.mat) Modifier.border(1.dp, Color.Black.copy(alpha = 0.2f)) else Modifier),
                         )
                     }
+                    // The frame itself: mitred moulding with grain and depth, over the edge of the mat.
+                    FrameArt(prefs.frame, frameWidth, Modifier.fillMaxSize())
                     if (prefs.caption && shown.title != null) {
                         Caption(
                             shown,

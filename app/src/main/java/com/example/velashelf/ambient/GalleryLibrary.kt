@@ -88,9 +88,12 @@ object GalleryLibrary {
     suspend fun addFavourite(context: Context, item: GalleryItem): Boolean = withContext(Dispatchers.IO) {
         // A file can be gone by now (removed from My Favourites a moment ago): then it's not saved.
         val bytes = item.file?.let { runCatching { it.readBytes() }.getOrNull() }
-            ?: item.work?.let { runCatching { Http.getBytes(it.imageUrl, timeoutMs = 20000, maxBytes = 12 * 1024 * 1024) }.getOrNull() }
+            // Up to 20 MB: the Met's sharp images are originals of 8 MB and more.
+            ?: item.work?.let { runCatching { Http.getBytes(it.imageUrl, timeoutMs = 30000, maxBytes = 20 * 1024 * 1024) }.getOrNull() }
             ?: return@withContext false
-        save(favourites(context), bytes, item.title, item.credit, item.key)
+        // Kept at TV size, like photos: a museum original would otherwise take 8 MB or more.
+        val kept = if (bytes.size > 2_500_000) tvJpeg(bytes) ?: return@withContext false else bytes
+        save(favourites(context), kept, item.title, item.credit, item.key)
         true
     }
 
@@ -115,13 +118,20 @@ object GalleryLibrary {
      * scaled to at most [MAX_SIDE] on its long side, and saved as JPEG. False if it isn't a picture.
      */
     suspend fun importPhoto(context: Context, bytes: ByteArray): Boolean = withContext(Dispatchers.IO) {
+        val jpeg = tvJpeg(bytes) ?: return@withContext false
+        save(photos(context), jpeg, null, null, null)
+        true
+    }
+
+    /** [bytes] as a JPEG turned the right way up and at most [MAX_SIDE] on its long side; null if not a picture. */
+    private fun tvJpeg(bytes: ByteArray): ByteArray? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext false
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         var sample = 1
         while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_SIDE) sample *= 2
         var bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
-            ?: return@withContext false
+            ?: return null
         // Phones store which way up a photo was taken separately from its pixels.
         val turn = runCatching {
             when (ExifInterface(bytes.inputStream()).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
@@ -139,8 +149,7 @@ object GalleryLibrary {
         }
         val out = ByteArrayOutputStream()
         bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
-        save(photos(context), out.toByteArray(), null, null, null)
-        true
+        return out.toByteArray()
     }
 
     /** Adds the photos picked on the TV; returns how many were pictures. */
@@ -178,6 +187,18 @@ object GalleryLibrary {
             }
         }
         val work = item.work ?: return null
-        return RemoteImages.load(context, if (maxWidth <= 640) work.previewUrl else work.imageUrl, maxWidth)
+        if (maxWidth <= 640) return RemoteImages.load(context, work.previewUrl, maxWidth)
+        // The full picture can be a museum original of 8 MB and more, beyond the general image
+        // loader's limit; it's fetched here and shrunk to the screen as it's decoded.
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val bytes = Http.getBytes(work.imageUrl, timeoutMs = 30000, maxBytes = 20 * 1024 * 1024)
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                var sample = 1
+                while (bounds.outWidth / (sample * 2) >= maxWidth) sample *= 2
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+            }.getOrNull()
+        }
     }
 }

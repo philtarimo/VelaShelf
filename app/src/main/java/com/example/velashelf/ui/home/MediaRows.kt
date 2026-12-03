@@ -208,25 +208,3 @@ internal fun InputsRow(inputs: List<TvInput>, state: LazyListState, sidePadding:
     }
 }
 
-/**
- * One quiet line in the top shelf until device access is connected, so the picture behind keeps
- * the space: "See YouTube's shows here  [Connect]".
- */
-@Composable
-internal fun ConnectShowsLine(sidePadding: Dp, appName: String, onConnect: () -> Unit, busy: Boolean, modifier: Modifier = Modifier) {
-    Row(
-        modifier.padding(start = sidePadding + 4.dp, end = sidePadding, bottom = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            "See $appName's shows here",
-            style = MaterialTheme.typography.bodyLarge,
-            color = TextSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        Spacer(Modifier.width(18.dp))
-        GlassButton(if (busy) "Waiting for the TV…" else "Connect", onClick = onConnect, icon = Icons.Filled.PlayArrow, enabled = !busy)
-    }
-}

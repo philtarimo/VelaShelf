@@ -205,14 +205,12 @@ private sealed interface ShelfContent {
     /** What.s popular on the app.s streaming service, from TMDB, when it has no shows of its own. */
     data class Popular(val appId: String) : ShelfContent
 
-    /** Jump Back In: the apps opened last, with a card to connect device access when that's useful. */
-    data class Recents(val connect: Boolean) : ShelfContent
+    /** Jump Back In: the apps opened last. */
+    data object Recents : ShelfContent
 
     /** No channels: the free live-TV apps installed (Pluto TV, Tubi, Plex…) instead. */
     data object LiveApps : ShelfContent
 
-    /** No shows, no recent apps and no channels: just the line about connecting device access. */
-    data object Connect : ShelfContent
 }
 
 /** One item of the Home grid, in display order. */
@@ -691,8 +689,6 @@ fun HomeScreen(
     val onNow = remember(liveTv, previewChannel?.url, recentChannels, minute) {
         onNowItems(liveTv, previewChannel?.url, recentChannels, minute * 60_000L)
     }
-    // Connecting device access is a parent's job, and pointless if this viewer doesn't want shows.
-    val offerConnect = rows.appShows && tvContent.needsShell && !restricted
     // Free live-TV apps installed, for when there are no channels of VelaShelf's own.
     val context = LocalContext.current
     // Only apps on this viewer's Home (folders included): hidden apps stay hidden, and a kids
@@ -700,11 +696,13 @@ fun HomeScreen(
     val liveApps = remember(allTiles) { LiveTvApps.find(context, allTiles + allTiles.flatMap { it.folderApps }) }
     // Other apps fall back to channels only when Live TV itself is on this viewer's Home.
     val liveOnHome = allTiles.any { it.isLiveTv }
-    // "Popular on …" for the streaming apps among the favorites, fetched ahead so the shelf can
-    // switch to it at once. Not for kids viewers: what's trending isn't chosen for them.
+    // "Popular on …" for the streaming apps on Home (favourites first), fetched ahead so the shelf
+    // can switch to it at once; an app with nothing of its own can show another's. Not for kids
+    // viewers: what's trending isn't chosen for them.
     val popularWanted = rows.popularOn && !restricted
-    val popularPackages = remember(state.dock, popularWanted) {
-        if (!popularWanted) emptyList() else state.dock.map { it.packageName }.filter { PopularOn.supports(it) }.distinct()
+    val popularPackages = remember(allTiles, popularWanted) {
+        if (!popularWanted) emptyList()
+        else (allTiles + allTiles.flatMap { it.folderApps }).map { it.packageName }.filter { PopularOn.supports(it) }.distinct()
     }
     val popular by produceState(emptyMap<String, List<MediaItem>>(), popularPackages) {
         while (popularPackages.isNotEmpty()) {
@@ -715,10 +713,12 @@ fun HomeScreen(
     }
     val shelfContent: ShelfContent = run {
         // For any other app, the first of: its own shows, what's popular on it, the apps opened
-        // last, what's on TV now, the live-TV apps installed, and only with none of those the line
-        // about connecting.
+        // last, what's on TV now, what's popular on another of the viewer's streaming apps, and the
+        // live-TV apps installed. Never a "Connect" prompt: device access lives in Settings.
         val app = shelfApp
         val ownShelf = app != null && !app.isFolder
+        val otherPopular = popularPackages.firstOrNull { it != app?.packageName && popular[it] != null }
+            ?.let { pkg -> allTiles.firstOrNull { it.packageName == pkg } ?: allTiles.flatMap { it.folderApps }.firstOrNull { it.packageName == pkg } }
         when {
             app?.isLiveTv == true -> when {
                 onNow.isNotEmpty() -> ShelfContent.OnNow
@@ -727,16 +727,16 @@ fun HomeScreen(
             }
             ownShelf && rows.appShows && !tvContent.needsShell && shelfItemsFor(app).isNotEmpty() -> ShelfContent.Shows(app!!.id)
             ownShelf && popular[app!!.packageName] != null -> ShelfContent.Popular(app.id)
-            recents.isNotEmpty() -> ShelfContent.Recents(offerConnect)
+            recents.isNotEmpty() -> ShelfContent.Recents
             liveOnHome && onNow.isNotEmpty() -> ShelfContent.OnNow
+            otherPopular != null -> ShelfContent.Popular(otherPopular.id)
             liveApps.isNotEmpty() -> ShelfContent.LiveApps
-            ownShelf && offerConnect -> ShelfContent.Connect
             else -> ShelfContent.None
         }
     }
     /** A top-shelf row of app tiles under a heading: Jump Back In, or the live-TV apps. */
     @Composable
-    fun AppShelfRow(stateKey: String, headline: String, apps: List<LauncherApp>, connect: Boolean) {
+    fun AppShelfRow(stateKey: String, headline: String, apps: List<LauncherApp>) {
         Column {
             ShelfHeadline(headline, SidePadding)
             LazyRow(
@@ -756,9 +756,6 @@ fun HomeScreen(
                         modifier = Modifier.width(RecentTileHeight * 16f / 9f),
                         locked = app.id in lockedApps,
                     )
-                }
-                if (connect) item(key = "connect") {
-                    ConnectShowsCard(RecentTileHeight, shellBusy, actions.onConnectShell)
                 }
             }
         }
@@ -941,7 +938,7 @@ fun HomeScreen(
                                             )
                                         }
                                     }
-                                    ShelfContent.LiveApps -> AppShelfRow("shelf:liveapps", "Live TV Apps", liveApps, connect = false)
+                                    ShelfContent.LiveApps -> AppShelfRow("shelf:liveapps", "Live TV Apps", liveApps)
                                     is ShelfContent.Shows -> {
                                         val app = (state.dock + state.grid).firstOrNull { it.id == content.appId }
                                         // Worked out per side of the fade, so the app fading out keeps its own shows.
@@ -954,10 +951,7 @@ fun HomeScreen(
                                             )
                                         }
                                     }
-                                    is ShelfContent.Recents -> AppShelfRow("shelf:recents", "Jump Back In", recents, content.connect)
-                                    ShelfContent.Connect -> shelfApp?.let { app ->
-                                        ConnectShowsLine(SidePadding, app.label, actions.onConnectShell, shellBusy)
-                                    }
+                                    ShelfContent.Recents -> AppShelfRow("shelf:recents", "Jump Back In", recents)
                                 }
                             }
                         }
