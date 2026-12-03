@@ -77,6 +77,8 @@ dependencies {
     implementation(libs.libvlc.all)
     implementation(libs.dadb)
     implementation(libs.androidx.exifinterface)
+    // QR code for "Add photos from your phone" in the Gallery.
+    implementation(libs.zxing.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.test.manifest)

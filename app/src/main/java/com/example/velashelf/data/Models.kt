@@ -309,6 +309,8 @@ enum class GallerySource(val title: String, val description: String) {
     JAPANESE_PRINTS("Japanese Prints", "Woodblock prints by Hokusai, Hiroshige and other masters"),
     SPACE("Space", "Nebulas, galaxies and Earth from orbit, from NASA"),
     SEASONAL("Seasonal", "Paintings that follow the time of year: winter snow, spring flowers, summer seas, autumn"),
+    FAVOURITES("My Favourites", "Only the pictures you've starred in Browse the Gallery"),
+    PHOTOS("My Photos", "Your own photos, added from this TV or sent from your phone"),
     WALLPAPER("Your Wallpaper", "The picture you chose for Home"),
 }
 

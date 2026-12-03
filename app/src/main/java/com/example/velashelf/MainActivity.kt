@@ -1,5 +1,8 @@
 package com.example.velashelf
 
+import com.example.velashelf.ambient.AmbientActivity
+import com.example.velashelf.ambient.GalleryLibrary
+import com.example.velashelf.ui.settings.GalleryBrowseScreen
 import androidx.compose.runtime.mutableIntStateOf
 import com.example.velashelf.ui.components.FocusClicks
 import com.example.velashelf.ui.components.FocusMotion
@@ -120,7 +123,7 @@ import kotlin.time.Duration.Companion.milliseconds
 
 enum class Screen {
     Home, LiveTv, Settings, ManageApps, LiveTvSettings, Appearance, Weather, Forecast,
-    HomeRows, Glances, Viewers, Ambient, RemoteShortcuts, Startup, Backup,
+    HomeRows, Glances, Viewers, Ambient, GalleryBrowse, RemoteShortcuts, Startup, Backup,
 }
 
 /** Something waiting on the parent PIN, or a message about why it can't happen. */
@@ -313,6 +316,11 @@ class MainActivity : ComponentActivity() {
         }
         val pickVideoDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { useVideo(it) }
         val pickVideo = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { useVideo(it) }
+        // Photos for the Gallery's My Photos, picked on the TV (a USB stick, Downloads, Drive…).
+        val photoScope = rememberCoroutineScope()
+        val pickGalleryPhotos = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+            if (uris.isNotEmpty()) photoScope.launch { GalleryLibrary.importUris(this@MainActivity, uris) }
+        }
         val pickArt = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
             val id = artFor
             artFor = null
@@ -587,7 +595,12 @@ class MainActivity : ComponentActivity() {
                                 },
                             )
                             Screen.Viewers -> ViewersScreen(vm)
-                            Screen.Ambient -> AmbientScreen(vm)
+                            Screen.Ambient -> AmbientScreen(vm, onBrowse = { push(Screen.GalleryBrowse) })
+                            Screen.GalleryBrowse -> GalleryBrowseScreen(
+                                vm,
+                                onAddFromTv = { tryLaunch { pickGalleryPhotos.launch("image/*") } },
+                                onPreview = { startActivity(Intent(this@MainActivity, AmbientActivity::class.java)) },
+                            )
                             Screen.RemoteShortcuts -> RemoteShortcutsScreen(vm)
                             Screen.Startup -> StartupScreen(vm)
                             Screen.Backup -> BackupScreen(

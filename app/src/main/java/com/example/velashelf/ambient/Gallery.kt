@@ -1,5 +1,7 @@
 package com.example.velashelf.ambient
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Shadow
@@ -73,7 +75,8 @@ object MuseumArt {
     private const val NASA = "https://images-api.nasa.gov/search"
     private const val PER_PAGE = 40
 
-    private class Work(val title: String, val credit: String?, val imageUrl: String)
+    /** A picture found online: its full image for the screensaver, a small one for browsing. */
+    class Work(val title: String, val credit: String?, val imageUrl: String, val previewUrl: String)
 
     private val queue = ArrayDeque<Work>()
     private var queueFor: String? = null
@@ -93,6 +96,13 @@ object MuseumArt {
      * also keeps working offline from what it has.
      */
     suspend fun next(context: Context, collection: GallerySource): GalleryPiece? = withContext(Dispatchers.IO) {
+        // Your favourites and your own photos: only what's saved, nothing fetched, never cleared.
+        GalleryLibrary.folderFor(context, collection)?.let { own ->
+            val pool = GalleryLibrary.pictures(own)
+            val file = (pool - setOfNotNull(lastShownFile)).randomOrNull() ?: pool.randomOrNull() ?: return@withContext null
+            lastShownFile = file
+            return@withContext read(file)
+        }
         val dir = folder(context, collection)
         // Pictures kept from before every picture filled the screen may be tall: they go first, so
         // they don't count towards the set and new wide ones are fetched in their place.
@@ -128,6 +138,18 @@ object MuseumArt {
     }
 
     /** Each collection's own folder; Seasonal has one per season, so old seasons drop away. */
+    /** For Browse: the pictures of [collection] already kept on the TV, newest first. */
+    fun keptFiles(context: Context, collection: GallerySource): List<File> =
+        folder(context, collection).listFiles { f -> f.extension == "jpg" }.orEmpty()
+            .filter { keepIfWide(it) }.sortedByDescending { it.lastModified() }
+
+    /** For Browse: more pictures of [collection] online, beyond what's kept. Empty offline. */
+    suspend fun online(collection: GallerySource): List<Work> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (collection == GallerySource.SPACE) nasa() else museumSearch(collection)?.let { (q, type) -> museum(q, type) }.orEmpty()
+        }.getOrDefault(emptyList())
+    }
+
     private fun folder(context: Context, collection: GallerySource): File {
         val season = if (collection == GallerySource.SEASONAL) "-" + museumSearch(collection)?.first?.substringBefore(' ') else ""
         return File(File(context.cacheDir, "gallery"), collection.name.lowercase() + season).apply { mkdirs() }
@@ -162,7 +184,7 @@ object MuseumArt {
             5, 6, 7 -> "summer sea"
             else -> "autumn"
         } to "Painting"
-        GallerySource.SPACE, GallerySource.WALLPAPER -> null
+        GallerySource.SPACE, GallerySource.WALLPAPER, GallerySource.FAVOURITES, GallerySource.PHOTOS -> null
     }
 
     private fun museum(query: String, type: String): List<Work> {
@@ -188,6 +210,8 @@ object MuseumArt {
                 credit = listOfNotNull(artist, date).joinToString(", ").ifBlank { null },
                 // IIIF at 1686 px wide, the museum's larger standard size: sharp on a 1080p TV.
                 imageUrl = "https://www.artic.edu/iiif/2/$imageId/full/1686,/0/default.jpg",
+                // 400 px: one of the sizes the museum serves (it refuses others, such as 480).
+                previewUrl = "https://www.artic.edu/iiif/2/$imageId/full/400,/0/default.jpg",
             )
         }
     }
@@ -202,12 +226,14 @@ object MuseumArt {
             val data = item.optJSONArray("data")?.optJSONObject(0) ?: return@mapNotNull null
             val links = item.optJSONArray("links") ?: return@mapNotNull null
             // The 1280-px "medium" copy: sharp enough on a TV, and light to download.
-            val image = (0 until links.length()).mapNotNull { links.optJSONObject(it)?.optString("href") }
-                .firstOrNull { it.endsWith("~medium.jpg") } ?: return@mapNotNull null
+            val hrefs = (0 until links.length()).mapNotNull { links.optJSONObject(it)?.optString("href") }
+            val image = hrefs.firstOrNull { it.endsWith("~medium.jpg") } ?: return@mapNotNull null
+            val preview = hrefs.firstOrNull { it.endsWith("~small.jpg") || it.endsWith("~thumb.jpg") } ?: image
             Work(
                 title = data.optString("title").ifBlank { "Space" },
                 credit = data.optString("secondary_creator").ifBlank { "NASA" },
                 imageUrl = image,
+                previewUrl = preview,
             )
         }
     }
@@ -305,13 +331,24 @@ fun GalleryScene(prefs: AmbientPrefs, wallpaper: ImageBitmap?, corner: @Composab
                             .then(if (frameBrush != null) Modifier.background(frameBrush).padding(frameWidth) else Modifier)
                             .then(if (prefs.mat) Modifier.background(MatColour).padding(matWidth) else Modifier),
                     ) {
+                        val tall = shown.image.width < shown.image.height * 1.2f
+                        if (tall) {
+                            // Your own photos can be tall, and filling a widescreen would cut most
+                            // of one away. It shows whole, over a soft, enlarged copy of itself.
+                            Image(
+                                shown.image,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize().blur(48.dp).graphicsLayer { alpha = 0.55f },
+                            )
+                        }
                         Image(
                             shown.image,
                             contentDescription = shown.title,
-                            contentScale = ContentScale.Crop,
+                            contentScale = if (tall) ContentScale.Fit else ContentScale.Crop,
                             // What's cut, if anything, comes a little more from the bottom than the
                             // top: skies and faces tend to sit high in a picture.
-                            alignment = BiasAlignment(0f, -0.25f),
+                            alignment = if (tall) Alignment.Center else BiasAlignment(0f, -0.25f),
                             modifier = Modifier
                                 .fillMaxSize()
                                 // A fine bevel where the picture meets the mat.

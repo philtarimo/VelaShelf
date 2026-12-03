@@ -12,6 +12,7 @@ libvlc = "3.7.8"
 materialIconsCore = "1.7.8"
 dadb = "2.0.0"
 exifinterface = "1.4.2"
+zxing = "3.5.3"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -35,6 +36,7 @@ androidx-datastore-preferences = { group = "androidx.datastore", name = "datasto
 libvlc-all = { group = "org.videolan.android", name = "libvlc-all", version.ref = "libvlc" }
 dadb = { group = "dev.mobile", name = "dadb", version.ref = "dadb" }
 androidx-exifinterface = { group = "androidx.exifinterface", name = "exifinterface", version.ref = "exifinterface" }
+zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

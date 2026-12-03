@@ -1,5 +1,6 @@
 package com.example.velashelf.ui.settings
 
+import androidx.compose.material.icons.filled.Star
 import com.example.velashelf.data.TmdbProxy
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
@@ -121,7 +122,7 @@ private val FADE_CHOICES = listOf(0, 30, 60, 120, 300)
 
 /** The screensaver and Home's idle fade. */
 @Composable
-fun AmbientScreen(vm: LauncherViewModel) {
+fun AmbientScreen(vm: LauncherViewModel, onBrowse: () -> Unit = {}) {
     val prefs by vm.ambient.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var noSettings by remember { mutableStateOf(false) }
@@ -149,6 +150,12 @@ fun AmbientScreen(vm: LauncherViewModel) {
                 "Style", AmbientStyle.entries, prefs.style, { it.title },
                 { s -> vm.setAmbient(prefs.copy(style = s)) },
                 describe = { it.description },
+            )
+            ActionRow(
+                "Browse the Gallery",
+                onBrowse,
+                subtitle = "See every collection's pictures, star your favourites, and add your own photos",
+                icon = Icons.Filled.Star,
             )
             if (prefs.style == AmbientStyle.GALLERY) {
                 OptionRow(
