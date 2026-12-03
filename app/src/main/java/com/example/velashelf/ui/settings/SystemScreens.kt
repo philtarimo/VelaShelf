@@ -1,5 +1,6 @@
 package com.example.velashelf.ui.settings
 
+import com.example.velashelf.data.ScreensaverBrightness
 import androidx.compose.material.icons.filled.Star
 import com.example.velashelf.data.TmdbProxy
 import android.content.Intent
@@ -149,6 +150,11 @@ fun AmbientScreen(vm: LauncherViewModel, onBrowse: () -> Unit = {}) {
             OptionRow(
                 "Style", AmbientStyle.entries, prefs.style, { it.title },
                 { s -> vm.setAmbient(prefs.copy(style = s)) },
+                describe = { it.description },
+            )
+            OptionRow(
+                "Screensaver Brightness", ScreensaverBrightness.entries, prefs.brightness, { it.title },
+                { b -> vm.setAmbient(prefs.copy(brightness = b)) },
                 describe = { it.description },
             )
             ActionRow(

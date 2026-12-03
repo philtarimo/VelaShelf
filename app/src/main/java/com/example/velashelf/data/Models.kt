@@ -295,7 +295,15 @@ data class AmbientPrefs(
     val mat: Boolean = false,
     /** Title and artist in a corner. */
     val caption: Boolean = true,
+    /** How bright the screen is while the screensaver shows; the TV's own setting is untouched. */
+    val brightness: ScreensaverBrightness = ScreensaverBrightness.NIGHT,
 )
+
+enum class ScreensaverBrightness(val title: String, val description: String) {
+    NORMAL("Normal", "The screen stays as bright as you've set it"),
+    DIM("Dim", "Dimmer whenever the screensaver shows"),
+    NIGHT("Dim at Night", "Dimmer from 8 pm to 5 am, as bright as you've set it by day"),
+}
 
 enum class AmbientStyle(val title: String, val description: String) {
     DRIFT("Drifting Wallpaper", "Your wallpaper drifting slowly, with a large clock"),

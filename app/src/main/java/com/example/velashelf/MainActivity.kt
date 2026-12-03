@@ -710,37 +710,7 @@ class MainActivity : ComponentActivity() {
                 ) { videoProblem = false }
             }
 
-            // Weather is off until a city is picked; suggest it once, a moment after Home settles,
-            // and never to a kids viewer (Settings may be locked for them anyway).
-            var offerWeather by remember { mutableStateOf(false) }
-            val canOfferWeather = screen == Screen.Home && home.loaded && !kids &&
-                weatherPrefs.place == null && !weatherPrefs.offered &&
-                gate == null && pinFor == null && !choosingProfile
-            LaunchedEffect(canOfferWeather) {
-                if (!canOfferWeather) return@LaunchedEffect
-                delay(2.seconds)
-                offerWeather = true
-            }
-            if (offerWeather && canOfferWeather) {
-                val decline = {
-                    offerWeather = false
-                    vm.markWeatherOffered()
-                }
-                GlassDialog(
-                    title = "Show the Weather?",
-                    onDismiss = { decline() },
-                    message = "VelaShelf can show the temperature on Home. Pick your city to turn it on. " +
-                        "You can change this any time in Settings › Weather.",
-                ) {
-                    androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
-                        GlassButton("Pick a City", onClick = {
-                            decline()
-                            openSettings(Screen.Weather)
-                        })
-                        GlassButton("No Thanks", onClick = { decline() })
-                    }
-                }
-            }
+            // Weather isn't offered at start-up: it stays off until a city is picked in Settings › Weather.
         }
     }
 

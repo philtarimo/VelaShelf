@@ -1,5 +1,10 @@
 package com.example.velashelf.ambient
 
+import kotlinx.coroutines.flow.map
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.animateFloatAsState
+import com.example.velashelf.data.ScreensaverBrightness
+import com.example.velashelf.data.DaySegment
 import com.example.velashelf.ui.components.FlowWallpaper
 import android.os.Bundle
 import android.service.dreams.DreamService
@@ -75,6 +80,31 @@ fun AmbientScene() {
     val store = remember { SettingsStore(context) }
     val look by store.appearance.collectAsState(AppearancePrefs())
     val prefs by store.ambient.collectAsState(AmbientPrefs())
+
+    // Screensaver brightness. Only this window is dimmed, and only while it shows: the TV's own
+    // brightness setting is never changed, so it's exactly as it was the moment the screensaver ends.
+    val night by produceState(DaySegment.now() == DaySegment.NIGHT) {
+        while (true) {
+            delay(1.minutes)
+            value = DaySegment.now() == DaySegment.NIGHT
+        }
+    }
+    // The saved choice itself, null until it has loaded: the defaults above would otherwise dim the
+    // first moment at night for someone who chose Normal.
+    val saved by remember(store) { store.ambient.map { it.brightness } }.collectAsState(null)
+    val dim = when (saved) {
+        null, ScreensaverBrightness.NORMAL -> false
+        ScreensaverBrightness.DIM -> true
+        ScreensaverBrightness.NIGHT -> night
+    }
+    val window = (context as? android.app.Activity)?.window ?: (context as? android.service.dreams.DreamService)?.window
+    LaunchedEffect(dim, window) {
+        window?.let { w ->
+            w.attributes = w.attributes.apply {
+                screenBrightness = if (dim) DIM_BRIGHTNESS else android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            }
+        }
+    }
     val weatherPrefs by store.weather.collectAsState(WeatherPrefs())
     val image by produceState<ImageBitmap?>(null, look.wallpaper, look.photoStamp) {
         value = if (look.wallpaper.hasImage) WallpaperStore(context).load(look.wallpaper, 0)?.asImageBitmap() else null
@@ -88,7 +118,10 @@ fun AmbientScene() {
         }
     }
     if (prefs.style == AmbientStyle.GALLERY) {
-        GalleryScene(prefs, image) { modifier, ink -> GalleryCorner(prefs.showClock, weather, modifier, ink) }
+        Box(Modifier.fillMaxSize()) {
+            GalleryScene(prefs, image) { modifier, ink -> GalleryCorner(prefs.showClock, weather, modifier, ink) }
+            DimLayer(dim)
+        }
         return
     }
 
@@ -142,7 +175,21 @@ fun AmbientScene() {
                 }
             }
         }
+        DimLayer(dim)
     }
+}
+
+/** The screen's brightness while dimmed, of the TV's range: low, but the picture still reads. */
+private const val DIM_BRIGHTNESS = 0.25f
+
+/**
+ * A soft dark layer over the screensaver while it's dimmed: many TVs ignore an app's brightness
+ * request (the backlight is the TV's own), and this works on every one. It fades in and out.
+ */
+@Composable
+private fun DimLayer(dim: Boolean) {
+    val alpha by animateFloatAsState(if (dim) 0.45f else 0f, tween(3000), label = "dim")
+    if (alpha > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = alpha)))
 }
 
 /** Gallery's quiet corner: a small time and the weather, so the picture keeps the stage. */
