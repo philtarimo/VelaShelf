@@ -78,6 +78,8 @@ internal fun MediaRow(
     openHint: String? = null,
     /** Told which card is highlighted, as the viewer moves along the row. */
     onFocusedItem: ((MediaItem) -> Unit)? = null,
+    /** A long press on a card (a series or film's own page). */
+    onLongPress: ((MediaItem) -> Unit)? = null,
 ) {
     LazyRow(
         state = state,
@@ -89,13 +91,14 @@ internal fun MediaRow(
             MediaCard(
                 item, cardHeight, featured = featureFirst && i == 0, oneLine = compact, openHint = openHint,
                 onFocused = onFocusedItem?.let { { it(item) } }, onClick = { onOpen(item) },
+                onLongClick = onLongPress?.let { { it(item) } },
             )
         }
     }
 }
 
 @Composable
-private fun MediaCard(item: MediaItem, height: Dp, featured: Boolean = false, oneLine: Boolean = false, openHint: String? = null, onFocused: (() -> Unit)? = null, onClick: () -> Unit) {
+private fun MediaCard(item: MediaItem, height: Dp, featured: Boolean = false, oneLine: Boolean = false, openHint: String? = null, onFocused: (() -> Unit)? = null, onClick: () -> Unit, onLongClick: (() -> Unit)? = null) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     if (onFocused != null) LaunchedEffect(focused) { if (focused) onFocused() }
@@ -107,6 +110,7 @@ private fun MediaCard(item: MediaItem, height: Dp, featured: Boolean = false, on
     Column(Modifier.width(width)) {
         Surface(
             onClick = onClick,
+            onLongClick = onLongClick,
             interactionSource = interaction,
             modifier = Modifier.fillMaxWidth().height(height),
             shape = ClickableSurfaceDefaults.shape(TileShape),

@@ -48,6 +48,13 @@ object PopularOn {
     private class Entry(val at: Long, val items: List<MediaItem>)
     private val cache = ConcurrentHashMap<String, Entry>()
 
+    /** The packages (TV and phone builds) of the services TMDB lists as [providerIds]. */
+    fun packagesFor(providerIds: Collection<Int>): Set<String> = providerByPackage
+        .filterValues { ids -> ids.split('|').any { it.toIntOrNull() in providerIds } }.keys
+
+    /** Whether VelaShelf knows which TMDB service this app is (for search and the watchlist). */
+    fun knows(packageName: String): Boolean = packageName in providerByPackage
+
     /** Whether "Popular on …" can be shown for this app at all. */
     fun supports(packageName: String): Boolean =
         TmdbProxy.available && packageName in providerByPackage
@@ -86,21 +93,10 @@ object PopularOn {
             ?: return emptyList()
         val series = kind == "tv"
         return (0 until results.length()).mapNotNull { i ->
-            val o = results.optJSONObject(i) ?: return@mapNotNull null
-            val title = o.optString(if (series) "name" else "title").ifBlank { return@mapNotNull null }
-            // A wide still suits the shelf; a poster if that's all there is.
-            val backdrop = o.optString("backdrop_path").takeIf { it.startsWith("/") }
-            val poster = o.optString("poster_path").takeIf { it.startsWith("/") }
-            val year = o.optString(if (series) "first_air_date" else "release_date").take(4).takeIf { it.length == 4 }
-            MediaItem(
-                id = "tmdb:$kind:${o.optLong("id")}",
-                packageName = "",
-                title = title,
-                subtitle = listOfNotNull(if (series) "Series" else "Film", year).joinToString(" · "),
-                imageUri = backdrop?.let { "https://image.tmdb.org/t/p/w780$it" } ?: poster?.let { "https://image.tmdb.org/t/p/w500$it" },
-                intentUri = null,
-                aspect = if (backdrop != null) 16f / 9f else 2f / 3f,
-            ).takeIf { it.imageUri != null }
+            val title = results.optJSONObject(i)?.let { Titles.parse(it, series) }?.takeIf { it.image != null } ?: return@mapNotNull null
+            // Kept, so the card can open the title's own page with its summary.
+            Titles.remember(title)
+            title.toMediaItem()
         }
     }
 }

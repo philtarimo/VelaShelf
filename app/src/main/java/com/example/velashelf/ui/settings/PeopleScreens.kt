@@ -325,6 +325,8 @@ fun RemoteShortcutsScreen(vm: LauncherViewModel) {
                 when (it) {
                     RemoteAction.QUICK_SHELF -> "A strip of your Favorites over whatever's playing"
                     RemoteAction.AMBIENT -> "The clock-and-wallpaper screen"
+                    RemoteAction.SEARCH -> "Apps, channels, series and films"
+                    RemoteAction.CONTROL_CENTER -> "Sleep timer, screensaver, inputs and TV settings"
                     else -> null
                 }
             },

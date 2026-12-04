@@ -361,6 +361,8 @@ enum class RemoteAction(val title: String) {
     QUICK_SHELF("Quick Shelf"),
     AMBIENT("Ambient screen"),
     SETTINGS("VelaShelf Settings"),
+    SEARCH("Search"),
+    CONTROL_CENTER("Control Center"),
 }
 
 /** A remote button mapped to an action. [target] is the package for [RemoteAction.OPEN_APP]. */

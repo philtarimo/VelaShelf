@@ -74,6 +74,13 @@ import androidx.tv.material3.Text
 import com.example.velashelf.data.LaunchBlock
 import com.example.velashelf.data.LauncherApp
 import com.example.velashelf.data.MediaItem
+import com.example.velashelf.livetv.LiveTvState
+import com.example.velashelf.data.Title
+import com.example.velashelf.data.Titles
+import com.example.velashelf.data.TmdbProxy
+import com.example.velashelf.ui.home.ControlPanel
+import com.example.velashelf.ui.search.SearchScreen
+import com.example.velashelf.ui.titles.TitleScreen
 import com.example.velashelf.data.Profile
 import com.example.velashelf.data.SettingsStore
 import com.example.velashelf.data.Wallpaper
@@ -130,6 +137,7 @@ import kotlin.time.Duration.Companion.milliseconds
 enum class Screen {
     Home, LiveTv, Settings, ManageApps, LiveTvSettings, Appearance, Weather, Forecast,
     HomeRows, Glances, Viewers, Ambient, GalleryBrowse, RemoteShortcuts, Startup, Backup, SystemSettings, MyPhotos,
+    Search, Title,
 }
 
 /** Something waiting on the parent PIN, or a message about why it can't happen. */
@@ -170,6 +178,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Before anything can start a preview: notices if the last one took the app down.
         PreviewGuard.init(this)
+        com.example.velashelf.control.SleepTimer.init(this)
 
         ContextCompat.registerReceiver(
             this,
@@ -255,6 +264,10 @@ class MainActivity : ComponentActivity() {
         var shellError by remember { mutableStateOf<String?>(null) }
         var artFor by remember { mutableStateOf<String?>(null) }
         var backupStatus by remember { mutableStateOf<String?>(null) }
+        // The series or film whose page is open (Screen.Title), and whether the control panel is up.
+        var titleShown by remember { mutableStateOf<Title?>(null) }
+        var controlCenter by remember { mutableStateOf(false) }
+        val watchlist by vm.watchlist.collectAsStateWithLifecycle()
         val kids = profiles.active.kids
         // Settings need the PIN for a kids viewer, or when the parent chose to lock them.
         val settingsLocked = family.parentPin != null && (kids || family.lockSettings)
@@ -286,6 +299,17 @@ class MainActivity : ComponentActivity() {
         fun launch(app: LauncherApp) = explain(vm.launch(app), app.label) { vm.launchUnlocked(app) }
 
         fun openMedia(item: MediaItem) = explain(vm.openMedia(item), item.title) { vm.openMediaNow(item) }
+
+        fun openTitlePage(title: Title) {
+            titleShown = title
+            backStack.removeAll { it == Screen.Title }
+            push(Screen.Title)
+        }
+
+        fun openSearch() {
+            backStack.removeAll { it == Screen.Search || it == Screen.Title }
+            push(Screen.Search)
+        }
 
         /** Live TV follows the same rules as apps: PIN lock, kids bedtime and daily limit. */
         fun openLiveTv(replaceStack: Boolean = false, channelUrl: String? = null) {
@@ -371,6 +395,14 @@ class MainActivity : ComponentActivity() {
                     OPEN_SETTINGS -> {
                         backStack.removeAll { it != Screen.Home }
                         openSettings()
+                    }
+                    OPEN_SEARCH -> {
+                        backStack.removeAll { it != Screen.Home }
+                        openSearch()
+                    }
+                    OPEN_CONTROL_CENTER -> {
+                        backStack.removeAll { it != Screen.Home }
+                        controlCenter = true
                     }
                 }
                 EXTRA_LAUNCH -> home.all.firstOrNull { it.id == value }?.let { app ->
@@ -458,6 +490,7 @@ class MainActivity : ComponentActivity() {
                                 liveTv = liveTv,
                                 recentApps = recentApps,
                                 recentChannels = recentChannels,
+                                watchlist = if (kids) emptyList() else watchlist,
                                 state = home,
                                 rows = rows,
                                 tvContent = tvContent,
@@ -481,7 +514,15 @@ class MainActivity : ComponentActivity() {
                                 actions = HomeActions(
                                     onLaunch = { launch(it) },
                                     onOpenLiveTv = { openLiveTv() },
-                                    onOpenSettings = { openSettings() },
+                                    // The gear opens the control panel; Settings is at its foot.
+                                    onOpenSettings = { controlCenter = true },
+                                    onSearch = { openSearch() },
+                                    onOpenTitle = { item -> Titles.find(item.id)?.let { openTitlePage(it) } },
+                                    onPlayTitle = { item, app ->
+                                        val title = Titles.find(item.id)
+                                        if (title == null) launch(app)
+                                        else explain(vm.openTitle(title, app), app.label) { vm.openTitleNow(title, app) }
+                                    },
                                     onManageApps = { openSettings(Screen.ManageApps) },
                                     onTogglePin = { vm.togglePin(it) },
                                     onReorder = { ids -> vm.reorder(ids) },
@@ -532,6 +573,32 @@ class MainActivity : ComponentActivity() {
                                 onOpenSettings = { openSettings(Screen.LiveTvSettings) },
                                 onRescan = { vm.refreshChannels(rescan = true) },
                             )
+
+                            Screen.Search -> {
+                                // Only what this viewer has on Home (a kids viewer: what a parent allowed).
+                                val visible = (home.dock + home.grid).flatMap { if (it.isFolder) it.folderApps else listOf(it) }.distinctBy { it.id }
+                                SearchScreen(
+                                    apps = visible,
+                                    liveTv = if (visible.any { it.isLiveTv }) liveTv else LiveTvState(),
+                                    titlesOn = !kids && TmdbProxy.available,
+                                    watchlist = if (kids) emptyList() else watchlist,
+                                    lockedApps = if (family.parentPin != null) family.lockedApps else emptySet(),
+                                    loadArtwork = vm::artwork,
+                                    onLaunch = { app -> if (app.isLiveTv) openLiveTv() else launch(app) },
+                                    onWatchChannel = { channel -> openLiveTv(channelUrl = channel.url) },
+                                    onOpenTitle = { openTitlePage(it) },
+                                )
+                            }
+
+                            Screen.Title -> titleShown?.let { title ->
+                                TitleScreen(
+                                    title = title,
+                                    saved = watchlist.any { it.title.key == title.key },
+                                    findApps = vm::appsFor,
+                                    onOpen = { app -> explain(vm.openTitle(title, app), app.label) { vm.openTitleNow(title, app) } },
+                                    onToggleSaved = { packages -> vm.toggleWatchlist(title, packages) },
+                                )
+                            }
 
                             Screen.Settings -> SettingsScreen(
                                 summaries = SettingsSummaries(
@@ -668,6 +735,18 @@ class MainActivity : ComponentActivity() {
 
             // ---- Dialogs ----
 
+            if (controlCenter) {
+                ControlPanel(
+                    restricted = kids,
+                    inputs = tvContent.inputs,
+                    onDismiss = { controlCenter = false },
+                    onScreensaver = { startActivity(Intent(this@MainActivity, AmbientActivity::class.java)) },
+                    onInput = { input -> explain(vm.openInput(input), input.label) { vm.openInputNow(input) } },
+                    onSystemPage = { page -> if (settingsLocked) withPin("TV Settings are locked") { vm.openSystemPage(page) } else vm.openSystemPage(page) },
+                    onSettings = { openSettings() },
+                )
+            }
+
             if (choosingProfile) {
                 val manage = Profile(-1, "Manage Viewers…", 0)
                 ChoiceDialog(
@@ -748,6 +827,13 @@ class MainActivity : ComponentActivity() {
      */
     private fun noteKey(event: KeyEvent): Boolean {
         lastInput = System.currentTimeMillis()
+        // The remote's Search button on Home opens VelaShelf's search (on TVs that pass it to apps
+        // rather than straight to their assistant).
+        if (event.keyCode == KeyEvent.KEYCODE_SEARCH && backStack.lastOrNull() == Screen.Home) {
+            idle = false
+            if (event.action == KeyEvent.ACTION_UP) pendingRequest = EXTRA_OPEN to OPEN_SEARCH
+            return true
+        }
         if (!idle) return false
         if (event.action == KeyEvent.ACTION_UP) idle = false
         return true
@@ -795,5 +881,7 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_LAUNCH = "com.example.velashelf.LAUNCH"
         const val OPEN_LIVE_TV = "live_tv"
         const val OPEN_SETTINGS = "settings"
+        const val OPEN_SEARCH = "search"
+        const val OPEN_CONTROL_CENTER = "control_center"
     }
 }

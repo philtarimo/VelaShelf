@@ -109,6 +109,9 @@
         <receiver
             android:name=".glance.ReminderReceiver"
             android:exported="false" />
+        <receiver
+            android:name=".control.SleepTimerReceiver"
+            android:exported="false" />
     </application>
 
 </manifest>

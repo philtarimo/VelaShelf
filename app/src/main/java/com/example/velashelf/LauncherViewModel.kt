@@ -37,6 +37,11 @@ import com.example.velashelf.data.LauncherApp
 import com.example.velashelf.data.LayoutPrefs
 import com.example.velashelf.data.MAX_PROFILES
 import com.example.velashelf.data.MediaItem
+import com.example.velashelf.data.DeepLinks
+import com.example.velashelf.data.PopularOn
+import com.example.velashelf.data.Title
+import com.example.velashelf.data.Titles
+import com.example.velashelf.data.WatchItem
 import com.example.velashelf.data.OnlineWallpapers
 import com.example.velashelf.data.PinHash
 import com.example.velashelf.data.Profile
@@ -253,6 +258,48 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    // ---- Titles: search, watchlist, opening a title in its app ----
+
+    val watchlist: StateFlow<List<WatchItem>> = store.watchlist.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** Saves [title] to this viewer's watchlist, or takes it off if it's there. */
+    fun toggleWatchlist(title: Title, packages: Set<String>) = viewModelScope.launch {
+        store.updateWatchlist { list ->
+            if (list.any { it.title.key == title.key }) list.filter { it.title.key != title.key }
+            else listOf(WatchItem(title, packages, System.currentTimeMillis())) + list
+        }
+    }
+
+    /**
+     * The apps on this TV, as this viewer sees them, that stream [title] in the viewer's country;
+     * null if that couldn't be looked up (offline, or no TMDB in this build).
+     */
+    suspend fun appsFor(title: Title): List<LauncherApp>? {
+        val ids = Titles.providerIds(title) ?: return null
+        val packages = PopularOn.packagesFor(ids)
+        val state = homeState.value
+        return state.all.filter { it.packageName in packages && it.id !in state.hidden }.distinctBy { it.packageName }
+    }
+
+    /** Opens [title] in [app]: the app's own search for it where the app takes one, else the app. */
+    fun openTitle(title: Title, app: LauncherApp): LaunchBlock {
+        val block = checkLaunch(app)
+        if (block == LaunchBlock.NONE) openTitleNow(title, app)
+        return block
+    }
+
+    /** As [openTitle], after the parent PIN. */
+    fun openTitleNow(title: Title, app: LauncherApp) {
+        unlocked += app.id
+        val opened = DeepLinks.candidates(context.packageManager, app.packageName, title.name).any { appRepo.startSafely(it) }
+        if (opened) {
+            noteLaunch()
+            noteRecent(app.id)
+        } else {
+            launchNow(app)
+        }
+    }
+
     /** Switches to an HDMI / TV input; a kids viewer is held to bedtime and the daily limit. */
     fun openInput(input: TvInput): LaunchBlock {
         val family = family.value
@@ -453,6 +500,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun openScreensaverSettings(): Boolean = appRepo.startSafely(Intent(Settings.ACTION_DREAM_SETTINGS))
+
+    /** One of the TV's own settings pages, from the control panel; the TV's main settings if it lacks that page. */
+    fun openSystemPage(page: com.example.velashelf.ui.home.SystemPage) {
+        val action = when (page) {
+            com.example.velashelf.ui.home.SystemPage.WIFI -> Settings.ACTION_WIFI_SETTINGS
+            com.example.velashelf.ui.home.SystemPage.BLUETOOTH -> Settings.ACTION_BLUETOOTH_SETTINGS
+            com.example.velashelf.ui.home.SystemPage.PICTURE -> Settings.ACTION_DISPLAY_SETTINGS
+            com.example.velashelf.ui.home.SystemPage.SOUND -> Settings.ACTION_SOUND_SETTINGS
+            com.example.velashelf.ui.home.SystemPage.ALL -> Settings.ACTION_SETTINGS
+        }
+        if (!appRepo.startSafely(Intent(action))) appRepo.startSafely(Intent(Settings.ACTION_SETTINGS))
+    }
 
     // ---- The TV's screensaver ----
 

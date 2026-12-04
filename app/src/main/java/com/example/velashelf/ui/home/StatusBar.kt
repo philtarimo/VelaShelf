@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -84,6 +85,7 @@ internal val ProfileColors = listOf(
 @Composable
 fun StatusBar(
     onSettings: () -> Unit,
+    onSearch: () -> Unit = {},
     modifier: Modifier = Modifier,
     showClock: Boolean = true,
     /** Hold the clock's place even while it's hidden (for a clock that fades in and out). */
@@ -128,6 +130,7 @@ fun StatusBar(
                     modifier = Modifier.padding(horizontal = 4.dp).graphicsLayer { alpha = clockAlpha },
                 )
             }
+            RoundButton(Icons.Filled.Search, "Search", onSearch)
             if (profile != null) {
                 Surface(
                     onClick = onProfile,
@@ -172,6 +175,27 @@ fun StatusBar(
             }
         }
         GlanceRow(glances, Modifier.padding(top = 14.dp))
+    }
+}
+
+/** A small glass circle with an icon, like the gear. */
+@Composable
+private fun RoundButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.size(48.dp),
+        shape = ClickableSurfaceDefaults.shape(CircleShape),
+        scale = TvFocus.scale(1.12f),
+        glow = TvFocus.glow(14.dp),
+        border = TvFocus.border(CircleShape),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = GlassFill,
+            contentColor = TextSecondary,
+            focusedContainerColor = FocusSurface,
+            focusedContentColor = OnFocusSurface,
+        ),
+    ) {
+        Icon(icon, contentDescription = label, modifier = Modifier.align(Alignment.Center).padding(2.dp).size(26.dp))
     }
 }
 

@@ -66,6 +66,7 @@ class SettingsStore(context: Context) {
         const val DIM = "look_dim"
         const val HOME_CLOCK = "look_home_clock"
         const val BACKDROP = "look_backdrop"
+        const val WATCHLIST = "watchlist"
         const val CLICK_SOUNDS = "look_click_sounds"
         const val ROWS_ORDER = "rows_order"
         const val ROWS_HIDDEN = "rows_hidden"
@@ -291,6 +292,38 @@ class SettingsStore(context: Context) {
             putStr(Keys.BACKDROP, new.backdrop.name)
             putBool(Keys.CLICK_SOUNDS, new.clickSounds)
         }
+    }
+
+    // ---- Watchlist (per viewer) ----
+
+    val watchlist: Flow<List<WatchItem>> = data.map { p -> p.str(Keys.WATCHLIST).toList().mapNotNull(::watchItemOf) }.distinctUntilChanged()
+
+    /** Changes this viewer's watchlist in one transaction; newest first, at most 200 titles. */
+    suspend fun updateWatchlist(transform: (List<WatchItem>) -> List<WatchItem>) = editViewer {
+        val now = str(Keys.WATCHLIST).toList().mapNotNull(::watchItemOf)
+        putStr(Keys.WATCHLIST, transform(now).take(200).map(::watchLine).encode())
+    }
+
+    private fun watchLine(w: WatchItem): String = with(w.title) {
+        listOf(
+            if (series) "tv" else "movie", tmdbId.toString(), name, year.orEmpty(), backdrop.orEmpty(), poster.orEmpty(),
+            w.packages.joinToString(","), w.added.toString(), overview.orEmpty().take(600),
+        ).joinToString("\t") { it.clean() }
+    }
+
+    private fun watchItemOf(line: String): WatchItem? {
+        val f = line.split('\t')
+        if (f.size < 9) return null
+        val title = Title(
+            tmdbId = f[1].toLongOrNull() ?: return null,
+            series = f[0] == "tv",
+            name = f[2].ifBlank { return null },
+            year = f[3].ifBlank { null },
+            overview = f[8].ifBlank { null },
+            backdrop = f[4].ifBlank { null },
+            poster = f[5].ifBlank { null },
+        )
+        return WatchItem(title, f[6].split(',').filter { it.isNotBlank() }.toSet(), f[7].toLongOrNull() ?: 0L)
     }
 
     // ---- Home rows ----

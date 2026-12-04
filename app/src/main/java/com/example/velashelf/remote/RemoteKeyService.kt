@@ -62,6 +62,8 @@ class RemoteKeyService : AccessibilityService() {
             RemoteAction.HOME -> openHome(null, null)
             RemoteAction.LIVE_TV -> openHome(MainActivity.EXTRA_OPEN, MainActivity.OPEN_LIVE_TV)
             RemoteAction.SETTINGS -> openHome(MainActivity.EXTRA_OPEN, MainActivity.OPEN_SETTINGS)
+            RemoteAction.SEARCH -> openHome(MainActivity.EXTRA_OPEN, MainActivity.OPEN_SEARCH)
+            RemoteAction.CONTROL_CENTER -> openHome(MainActivity.EXTRA_OPEN, MainActivity.OPEN_CONTROL_CENTER)
         }
     }
 

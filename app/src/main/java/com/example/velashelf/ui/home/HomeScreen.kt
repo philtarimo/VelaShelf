@@ -3,6 +3,8 @@ package com.example.velashelf.ui.home
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.platform.LocalContext
 import com.example.velashelf.data.PopularOn
+import com.example.velashelf.data.Titles
+import com.example.velashelf.data.WatchItem
 import com.example.velashelf.data.LiveTvApps
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.produceState
@@ -244,6 +246,11 @@ class HomeActions(
     val onLaunch: (LauncherApp) -> Unit,
     val onOpenLiveTv: () -> Unit,
     val onOpenSettings: () -> Unit,
+    val onSearch: () -> Unit,
+    /** Opens a series or film's own page (a long press on one in the top shelf). */
+    val onOpenTitle: (MediaItem) -> Unit,
+    /** Opens a series or film in one of the viewer's apps (its search for it, where the app takes one). */
+    val onPlayTitle: (MediaItem, LauncherApp) -> Unit,
     val onManageApps: () -> Unit,
     val onTogglePin: (String) -> Unit,
     /** Saves a whole row's new order (the end of Move mode). */
@@ -295,6 +302,8 @@ fun HomeScreen(
     recentApps: List<String> = emptyList(),
     /** This viewer's recently watched channels (stream URLs), newest first: On Now leads with them. */
     recentChannels: List<String> = emptyList(),
+    /** This viewer's saved series and films (empty for kids viewers). */
+    watchlist: List<WatchItem> = emptyList(),
     onFocusedIdChange: (String) -> Unit,
     actions: HomeActions,
 ) {
@@ -736,6 +745,10 @@ fun HomeScreen(
         }
         value = emptyMap()
     }
+    // Saved titles lead the row of the apps that carry them; known to [Titles] so a card can open its page.
+    val saved = remember(watchlist) { watchlist.onEach { Titles.remember(it.title) } }
+    fun savedFor(packageName: String?): List<MediaItem> =
+        if (packageName == null) emptyList() else saved.filter { packageName in it.packages }.map { it.title.toMediaItem(packageName) }
     val shelfContent: ShelfContent = run {
         // For any other app, the first of: its own shows, what's popular on it, the apps opened
         // last, what's on TV now, what's popular on another of the viewer's streaming apps, and the
@@ -751,7 +764,7 @@ fun HomeScreen(
                 else -> ShelfContent.None
             }
             ownShelf && rows.appShows && !tvContent.needsShell && shelfItemsFor(app).isNotEmpty() -> ShelfContent.Shows(app!!.id)
-            ownShelf && popular[app!!.packageName] != null -> ShelfContent.Popular(app.id)
+            ownShelf && (popular[app!!.packageName] != null || savedFor(app.packageName).isNotEmpty()) -> ShelfContent.Popular(app.id)
             recents.isNotEmpty() -> ShelfContent.Recents
             liveOnHome && onNow.isNotEmpty() -> ShelfContent.OnNow
             otherPopular != null -> ShelfContent.Popular(otherPopular.id)
@@ -910,6 +923,7 @@ fun HomeScreen(
                         statusBar = {
                             StatusBar(
                                 onSettings = actions.onOpenSettings,
+                                onSearch = actions.onSearch,
                                 settingsFocus = settingsFocus,
                                 weather = weather,
                                 onWeather = actions.onWeather,
@@ -958,20 +972,29 @@ fun HomeScreen(
                                     }
                                     is ShelfContent.Popular -> {
                                         val app = (state.dock + state.grid).firstOrNull { it.id == content.appId }
-                                        val items = popular[app?.packageName].orEmpty()
+                                        val mine = savedFor(app?.packageName)
+                                        val trending = popular[app?.packageName].orEmpty()
+                                        val items = (mine + trending).distinctBy { it.id }
+                                        val label = app?.label.orEmpty()
                                         Column {
                                             // TMDB's licence asks for its credit, and JustWatch's for which service has what.
                                             ShelfHeadline(
-                                                "Popular on ${app?.label.orEmpty()}", SidePadding,
+                                                when {
+                                                    mine.isEmpty() -> "Popular on $label"
+                                                    trending.isEmpty() -> "Your Watchlist on $label"
+                                                    else -> "Your Watchlist · Popular on $label"
+                                                },
+                                                SidePadding,
                                                 credit = "JustWatch", creditLogo = painterResource(R.drawable.tmdb_logo),
                                             )
                                             MediaRow(
                                                 items, rowState("shelf:popular:${content.appId}"), SidePadding, ShelfGap,
-                                                // There's no link to the title itself in the data, so OK opens the app.
-                                                { if (app != null) onTileClick(app) },
+                                                // OK finds the title in the app; holding OK opens its own page.
+                                                { item -> if (app != null) actions.onPlayTitle(item, app) },
                                                 ShelfCardHeight, featureFirst = true, compact = true,
-                                                openHint = "Press OK to open ${app?.label.orEmpty()}",
+                                                openHint = "OK to open in $label · hold for more",
                                                 onFocusedItem = { shelfItem = it },
+                                                onLongPress = actions.onOpenTitle,
                                             )
                                         }
                                     }
