@@ -82,7 +82,7 @@ data class LayoutPrefs(
 enum class AppsLayout(val title: String, val description: String) {
     GRID("Grid", "Five cards per row, lined up with Favorites"),
     LARGE("Large Cards", "Three big cards per row"),
-    COMPACT("Compact", "Eight small cards per row"),
+    COMPACT("Compact", "Six smaller cards per row, Favorites too"),
     SHELVES("Shelves", "TV apps and mobile apps in separate scrolling rows"),
     CAROUSEL("Carousel", "One scrolling row of large cards"),
 }

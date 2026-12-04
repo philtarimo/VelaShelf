@@ -325,10 +325,12 @@ fun HomeScreen(
     val delta = look.boxSize.columnDelta
     val columns = when (appsLayout) {
         AppsLayout.LARGE -> 3
-        AppsLayout.COMPACT -> 8
+        AppsLayout.COMPACT -> 6
         else -> 5
     }.plus(delta).coerceAtLeast(2)
-    val favoriteColumns = (5 + delta).coerceAtLeast(3)
+    // Favorites share the apps' columns where the two are close (Grid, Compact), so every box
+    // lines up with the one below it. Large Cards keeps bigger apps under them on purpose.
+    val favoriteColumns = (if (appsLayout == AppsLayout.COMPACT) 6 else 5).plus(delta).coerceAtLeast(3)
     // Move mode: the app being moved and the row's order as it's being rearranged. Home shows
     // that order straight away; it's only saved when the viewer presses OK.
     var moving by remember { mutableStateOf<MoveState?>(null) }
@@ -1089,7 +1091,7 @@ fun HomeScreen(
 
                     Entry.Manage -> ManageAppsTile(
                         onClick = actions.onManageApps,
-                        compact = columns >= 8,
+                        compact = columns >= 6,
                         modifier = releaseOnFocus.padding(vertical = 12.dp),
                     )
 
