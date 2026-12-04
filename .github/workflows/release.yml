@@ -1,0 +1,99 @@
+# Builds, signs and publishes a VelaShelf release when a version tag is pushed:
+#
+#   git tag v1.4 && git push origin v1.4
+#
+# The tag must match versionName in app/build.gradle.kts. Software Update on every TV reads the
+# latest release made here, so this is the only way a release should be published.
+#
+# Repository secrets it needs (Settings › Secrets and variables › Actions):
+#   VELASHELF_KEYSTORE_BASE64   the release .jks, base64-encoded
+#   VELASHELF_STORE_PASSWORD    its password
+#   VELASHELF_KEY_ALIAS         the key's alias
+#   VELASHELF_KEY_PASSWORD      the key's password
+#   TMDB_PROXY_URL              optional: "Popular on …" stays hidden without it
+#   TMDB_PROXY_APP_KEY          optional: the proxy's app password
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the earlier tags, for the release notes
+
+      - name: Tag matches the app's version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          grep -qF "versionName = \"$version\"" app/build.gradle.kts || {
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match versionName in app/build.gradle.kts"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Release key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.VELASHELF_KEYSTORE_BASE64 }}
+        run: |
+          # Without the key Gradle would quietly sign with a throwaway debug key, and no TV could
+          # install the result over its VelaShelf. Stop instead.
+          if [ -z "$KEYSTORE_BASE64" ]; then echo "::error::The VELASHELF_KEYSTORE_BASE64 secret is missing"; exit 1; fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "VELASHELF_STORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
+      - name: Proxy settings
+        env:
+          TMDB_PROXY_URL: ${{ secrets.TMDB_PROXY_URL }}
+          TMDB_PROXY_APP_KEY: ${{ secrets.TMDB_PROXY_APP_KEY }}
+        run: printf 'tmdbProxy.url=%s\ntmdbProxy.appKey=%s\n' "$TMDB_PROXY_URL" "$TMDB_PROXY_APP_KEY" > local.properties
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Test and build
+        env:
+          VELASHELF_STORE_PASSWORD: ${{ secrets.VELASHELF_STORE_PASSWORD }}
+          VELASHELF_KEY_ALIAS: ${{ secrets.VELASHELF_KEY_ALIAS }}
+          VELASHELF_KEY_PASSWORD: ${{ secrets.VELASHELF_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          out=app/build/outputs/apk/release
+          files=()
+          # 32-bit ARM first: VelaShelf 1.3 takes the first APK it finds, and 32-bit ARM runs on
+          # every ARM TV that still runs 32-bit apps. 64-bit-only TVs need arm64-v8a, which newer
+          # versions pick for themselves, so keep publishing every type.
+          for abi in armeabi-v7a arm64-v8a x86_64 x86; do
+            cp "$out/app-$abi-release.apk" "VelaShelf-$VERSION-$abi.apk"
+            files+=("VelaShelf-$VERSION-$abi.apk")
+          done
+          # Software Update shows these notes on the TV as plain text, so no markdown or links:
+          # the tag's own message when it was made with one (git tag -a v1.4 -m "…"), else the
+          # commit titles since the last release.
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          notes=""
+          if [ "$(git cat-file -t "$GITHUB_REF_NAME")" = tag ]; then
+            notes="$(git tag -l --format='%(contents:subject)%0a%0a%(contents:body)' "$GITHUB_REF_NAME" | sed '/BEGIN PGP SIGNATURE/,$d')"
+          fi
+          if [ -z "${notes//[[:space:]]/}" ]; then
+            previous="$(git describe --tags --abbrev=0 --match 'v*' "$GITHUB_REF_NAME^" 2>/dev/null || true)"
+            # -n rather than a pipe into head, which would end git log early (and fail the step
+            # under pipefail). One title per line, no bullets: the TV shows the first line as is.
+            notes="$(git log -n 20 --no-merges --format='%s' ${previous:+"$previous.."}"$GITHUB_REF_NAME")"
+          fi
+          printf '%s\n' "$notes" > notes.txt
+          gh release create "$GITHUB_REF_NAME" "${files[@]}" --verify-tag --title "VelaShelf $VERSION" --notes-file notes.txt
+          rm -f "$RUNNER_TEMP/release.jks"

@@ -40,19 +40,53 @@ android {
         buildConfigField("String", "UPDATE_REPO", "\"$updateRepo\"")
     }
 
+    // Release key. Android installs an update only over an app signed with the same key, so every
+    // release must use this one: lose it and every TV has to uninstall VelaShelf to update. It comes
+    // from local.properties on this PC (release.storeFile / storePassword / keyAlias / keyPassword),
+    // or from VELASHELF_STORE_FILE / _STORE_PASSWORD / _KEY_ALIAS / _KEY_PASSWORD in CI. Neither is
+    // in git. Without one, release builds fall back to the debug key, fine for trying them out only.
+    // Debug builds keep the debug key, so a debug and a release build won't install over each other
+    // on the same TV: switching means uninstalling (and losing that TV's setup) first.
+    val local = rootProject.file("local.properties").takeIf { it.exists() }?.readLines().orEmpty()
+    fun signingValue(property: String, env: String) =
+        System.getenv(env)?.takeIf { it.isNotBlank() }
+            ?: local.firstOrNull { it.startsWith("$property=") }?.substringAfter("=")?.trim()?.takeIf { it.isNotBlank() }
+    val releaseStore = signingValue("release.storeFile", "VELASHELF_STORE_FILE")
+    signingConfigs {
+        if (releaseStore != null) create("release") {
+            // A relative path counts from the project folder, where local.properties is.
+            storeFile = rootProject.file(releaseStore)
+            storePassword = signingValue("release.storePassword", "VELASHELF_STORE_PASSWORD")
+            keyAlias = signingValue("release.keyAlias", "VELASHELF_KEY_ALIAS")
+            keyPassword = signingValue("release.keyPassword", "VELASHELF_KEY_PASSWORD")
+        }
+    }
+
     buildTypes {
         release {
             optimization {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
             }
-            // Signed with this PC's debug key so it installs over the debug build without wiping
-            // settings. Fine for sideloading; the Play Store would need a dedicated upload key.
-            signingConfig = signingConfigs.getByName("debug")
-            // TV sticks and boxes are ARM; dropping the x86 video libraries halves the APK.
-            ndk {
-                abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+            signingConfig = if (releaseStore != null) signingConfigs.getByName("release") else {
+                // Only when a release build was asked for, so it isn't lost among every debug build.
+                if (gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }) {
+                    logger.warn("VelaShelf: no release key configured; signing the release build with the debug key. No TV with a released VelaShelf will install it.")
+                }
+                signingConfigs.getByName("debug")
             }
+        }
+    }
+
+    // One APK per processor type instead of one carrying all of them: the video library alone is
+    // ~40 MB per type. Software Update picks the right one for each TV (Updater.pickApk). x86 is
+    // here for the emulator and the odd Intel box.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            isUniversalApk = false
         }
     }
     compileOptions {
