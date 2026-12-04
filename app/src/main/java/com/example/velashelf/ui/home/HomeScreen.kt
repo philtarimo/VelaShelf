@@ -123,6 +123,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.seconds
 
+private const val PreviewTries = 3 // the last channel watched and two more
+private const val DeadPreviewMemoryMs = 15 * 60_000L // then the last channel is tried again
+
+private fun Channel.asPreview() = PreviewChannel(number, name, url)
+
 private val SidePadding = 56.dp
 private val ColumnGap = 28.dp
 private val ShelfCardHeight = 132.dp // a little shorter than the media rows, so the shelf fits above Favorites
@@ -510,8 +515,24 @@ fun HomeScreen(
     // Live TV highlighted: its live picture shows behind the top of Home.
     var liveTvFocused by remember { mutableStateOf(false) }
     var liveStatus by remember { mutableStateOf(PlaybackStatus.Idle) }
+    // Channels that wouldn't play behind Home lately, and when. The picture moves on from them.
+    var deadPreviews by remember { mutableStateOf(emptyMap<String, Long>()) }
+    // The channel behind Home: the last one watched, or, while that one has no signal, the next of
+    // the viewer's recent channels, then the guide's first. Only a few are tried, so a dead aerial
+    // doesn't send the tuner through every channel; after that the line says "Signal unavailable".
+    val livePreview: PreviewChannel? = run {
+        val now = System.currentTimeMillis()
+        val dead = deadPreviews.filterValues { now - it < DeadPreviewMemoryMs }.keys
+        val byUrl = liveTv.channels.associateBy { it.url }
+        val tries = (sequenceOf(previewChannel) + recentChannels.asSequence().map { byUrl[it]?.asPreview() } + liveTv.channels.asSequence().map { it.asPreview() })
+            .filterNotNull()
+            .distinctBy { it.url }
+            .take(PreviewTries)
+            .toList()
+        tries.firstOrNull { it.url !in dead } ?: tries.lastOrNull()
+    }
     // Observed, so it clears as soon as the channel has played properly full screen.
-    val previewPaused = previewChannel?.url?.let { PreviewGuard.isBlocked(it) } == true
+    val previewPaused = livePreview?.url?.let { PreviewGuard.isBlocked(it) } == true
     var statusFocused by remember { mutableStateOf(false) }
 
     // Top shelf: the last highlighted favorite's own shows (part-way ones first, then its picks).
@@ -620,7 +641,11 @@ fun HomeScreen(
     fun onTileClick(app: LauncherApp) {
         when {
             app.isFolder -> openFolderId = app.id
-            app.isLiveTv -> actions.onOpenLiveTv()
+            // OK watches the channel the line names, which is another one while the last has no signal.
+            app.isLiveTv -> livePreview?.takeIf { it.url != previewChannel?.url }
+                ?.let { stand -> liveTv.channels.firstOrNull { it.url == stand.url } }
+                ?.let(actions.onWatchChannel)
+                ?: actions.onOpenLiveTv()
             else -> actions.onLaunch(app)
         }
     }
@@ -686,8 +711,8 @@ fun HomeScreen(
             value = System.currentTimeMillis() / 60_000L
         }
     }
-    val onNow = remember(liveTv, previewChannel?.url, recentChannels, minute) {
-        onNowItems(liveTv, previewChannel?.url, recentChannels, minute * 60_000L)
+    val onNow = remember(liveTv, livePreview?.url, recentChannels, minute) {
+        onNowItems(liveTv, livePreview?.url, recentChannels, minute * 60_000L)
     }
     // Free live-TV apps installed, for when there are no channels of VelaShelf's own.
     val context = LocalContext.current
@@ -839,10 +864,14 @@ fun HomeScreen(
                 shelfItemsFor(app).firstOrNull()?.imageUri ?: popular[app.packageName]?.firstOrNull()?.imageUri
             },
             loadArtwork = loadArtwork,
-            channel = previewChannel,
+            channel = livePreview,
             // Not while Home has faded to the wallpaper: nobody would see it.
             liveActive = liveShown && !idle && !previewPaused,
-            onLiveStatus = { liveStatus = it },
+            onLiveStatus = { status ->
+                liveStatus = status
+                // No signal: next time round (straight away) the picture moves on to another channel.
+                if (status == PlaybackStatus.Error) livePreview?.let { deadPreviews = deadPreviews + (it.url to System.currentTimeMillis()) }
+            },
             liveModifier = Modifier.fillMaxWidth().height(maxHeight * 0.62f),
         )
 
@@ -872,7 +901,7 @@ fun HomeScreen(
                     Entry.Hero -> HomeHeader(
                         headingClock = look.homeClock == HomeClock.HEADING,
                         // Only with a Live TV tile on Home; otherwise its line would just leave a gap.
-                        channel = previewChannel?.takeIf { allTiles.any { it.isLiveTv } },
+                        channel = livePreview?.takeIf { allTiles.any { it.isLiveTv } },
                         liveActive = liveShown,
                         liveStatus = liveStatus,
                         previewPaused = previewPaused,
@@ -921,7 +950,7 @@ fun HomeScreen(
                                         OnNowRow(
                                             onNow,
                                             // Marked LIVE only while it really is playing behind Home.
-                                            previewChannel?.url?.takeIf { liveShown && liveStatus == PlaybackStatus.Playing },
+                                            livePreview?.url?.takeIf { liveShown && liveStatus == PlaybackStatus.Playing },
                                             rowState("shelf:onnow"), SidePadding, ShelfGap,
                                             ShelfCardHeight, actions.onWatchChannel,
                                             onAllChannels = actions.onOpenLiveTv,
