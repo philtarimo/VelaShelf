@@ -6,6 +6,7 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import com.example.velashelf.ui.components.FocusMotion
+import com.example.velashelf.ui.components.focusStroke
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -94,7 +95,7 @@ private val NeutralGlass = Color(0xFF8A9BB8)
 @Composable
 internal fun tileBorder() = ClickableSurfaceDefaults.border(
     border = Border(BorderStroke(1.dp, LightEdge), shape = TileShape),
-    focusedBorder = Border(BorderStroke(2.dp, FocusSurface.copy(alpha = 0.9f)), shape = TileShape),
+    focusedBorder = Border(focusStroke(), shape = TileShape),
 )
 
 /**

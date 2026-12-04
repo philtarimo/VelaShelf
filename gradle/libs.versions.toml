@@ -13,6 +13,9 @@ materialIconsCore = "1.7.8"
 dadb = "2.0.0"
 exifinterface = "1.4.2"
 zxing = "3.5.3"
+junit = "4.13.2"
+json = "20240303"
+coroutinesTest = "1.10.2"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -37,6 +40,9 @@ libvlc-all = { group = "org.videolan.android", name = "libvlc-all", version.ref 
 dadb = { group = "dev.mobile", name = "dadb", version.ref = "dadb" }
 androidx-exifinterface = { group = "androidx.exifinterface", name = "exifinterface", version.ref = "exifinterface" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
+junit = { group = "junit", name = "junit", version.ref = "junit" }
+json = { group = "org.json", name = "json", version.ref = "json" }
+kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutinesTest" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

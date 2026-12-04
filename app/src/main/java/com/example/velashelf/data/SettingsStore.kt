@@ -37,9 +37,9 @@ private const val MAX_RECENT_APPS = 8
 /** How many watched channels On Now remembers. */
 private const val MAX_RECENT_CHANNELS = 10
 
-class SettingsStore(context: Context) {
+class SettingsStore internal constructor(private val store: DataStore<Preferences>) {
 
-    private val store = context.applicationContext.launcherDataStore
+    constructor(context: Context) : this(context.applicationContext.launcherDataStore)
 
     private object Keys {
         // Per viewer (see scoped()).
@@ -68,6 +68,9 @@ class SettingsStore(context: Context) {
         const val BACKDROP = "look_backdrop"
         const val WATCHLIST = "watchlist"
         const val CLICK_SOUNDS = "look_click_sounds"
+        const val LARGER_TEXT = "look_larger_text"
+        const val REDUCE_MOTION = "look_reduce_motion"
+        const val BOLD_FOCUS = "look_bold_focus"
         const val ROWS_ORDER = "rows_order"
         const val ROWS_HIDDEN = "rows_hidden"
         const val SHELF_APP_SHOWS = "shelf_app_shows"
@@ -99,6 +102,7 @@ class SettingsStore(context: Context) {
         val WEATHER_LON = doublePreferencesKey("weather_lon")
         val WEATHER_F = booleanPreferencesKey("weather_fahrenheit")
         val WEATHER_OFFERED = booleanPreferencesKey("weather_offered")
+        val SETUP_DONE = booleanPreferencesKey("setup_done")
 
         val PARENT_PIN = stringPreferencesKey("family_pin")
         val LOCKED_APPS = stringSetPreferencesKey("family_locked_apps")
@@ -264,6 +268,9 @@ class SettingsStore(context: Context) {
             homeClock = p.str(Keys.HOME_CLOCK).toEnum(HomeClock.CORNER),
             backdrop = p.str(Keys.BACKDROP).toEnum(BackdropMode.EVERYTHING),
             clickSounds = p.bool(Keys.CLICK_SOUNDS) ?: false,
+            largerText = p.bool(Keys.LARGER_TEXT) ?: false,
+            reduceMotion = p.bool(Keys.REDUCE_MOTION) ?: false,
+            boldFocus = p.bool(Keys.BOLD_FOCUS) ?: false,
         )
 
     /**
@@ -291,6 +298,9 @@ class SettingsStore(context: Context) {
             putStr(Keys.HOME_CLOCK, new.homeClock.name)
             putStr(Keys.BACKDROP, new.backdrop.name)
             putBool(Keys.CLICK_SOUNDS, new.clickSounds)
+            putBool(Keys.LARGER_TEXT, new.largerText)
+            putBool(Keys.REDUCE_MOTION, new.reduceMotion)
+            putBool(Keys.BOLD_FOCUS, new.boldFocus)
         }
     }
 
@@ -639,6 +649,11 @@ class SettingsStore(context: Context) {
     }.distinctUntilChanged()
 
     suspend fun markWeatherOffered() = store.edit { it[Keys.WEATHER_OFFERED] = true }
+
+    /** Whether the first-run setup was finished or skipped. */
+    suspend fun setupDone(): Boolean = data.first()[Keys.SETUP_DONE] ?: false
+
+    suspend fun markSetupDone() = store.edit { it[Keys.SETUP_DONE] = true }
 
     suspend fun setWeatherPlace(place: WeatherPlace) = store.edit { p ->
         p[Keys.WEATHER_PLACE] = place.name

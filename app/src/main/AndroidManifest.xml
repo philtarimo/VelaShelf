@@ -9,6 +9,8 @@
         tools:ignore="QueryAllPackagesPermission" />
     <!-- Uninstall from the long-press menu. -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- Software Update, when Device Access isn't connected (Android asks the viewer to confirm). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Reminder notifications. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Connection glance: whether Bluetooth is on and how many devices are connected. -->
@@ -32,6 +34,7 @@
         android:required="false" />
 
     <application
+        android:name=".VelaShelfApp"
         android:allowBackup="true"
         android:banner="@drawable/app_banner"
         android:icon="@mipmap/ic_launcher"
@@ -111,6 +114,9 @@
             android:exported="false" />
         <receiver
             android:name=".control.SleepTimerReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".update.UpdateReceiver"
             android:exported="false" />
     </application>
 

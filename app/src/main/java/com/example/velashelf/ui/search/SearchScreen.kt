@@ -23,7 +23,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 
 import com.example.velashelf.ui.components.ExtraIcons
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberUpdatedState
+import com.example.velashelf.phone.PhoneKeyboard
+import com.example.velashelf.ui.components.PhoneLinkDialog
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +39,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -46,6 +58,7 @@ import com.example.velashelf.data.LauncherApp
 import com.example.velashelf.data.Title
 import com.example.velashelf.data.Titles
 import com.example.velashelf.data.WatchItem
+import com.example.velashelf.data.toMediaItem
 import com.example.velashelf.livetv.Channel
 import com.example.velashelf.livetv.LiveTvState
 import com.example.velashelf.livetv.nowAndNext
@@ -92,7 +105,17 @@ fun SearchScreen(
     val q = query.trim()
 
     val field = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
     LaunchedEffect(Unit) { field.requestFocusSafely() }
+
+    // Typing from a phone: its page is served only once asked for, until Search closes.
+    var phone by remember { mutableStateOf<PhoneKeyboard?>(null) }
+    var phoneDialog by remember { mutableStateOf(false) }
+    val latestQuery by rememberUpdatedState(query)
+    DisposableEffect(phone) {
+        val running = phone
+        onDispose { running?.stop() }
+    }
 
     // Spoken searches, where the TV has a speech recogniser (Google TV does; many others don't).
     val speech = remember {
@@ -154,11 +177,47 @@ fun SearchScreen(
                 onValueChange = { query = it.take(64) },
                 placeholder = if (titlesOn) "Apps, channels, series and films" else "Apps and channels",
                 focusRequester = field,
-                modifier = Modifier.weight(1f).focusProperties { if (top != null) down = firstResult },
+                modifier = Modifier.weight(1f).focusProperties { if (top != null) down = firstResult }
+                    // Right goes on to Speak and Phone; the on-screen keyboard has its own arrows for
+                    // moving along the text.
+                    .onPreviewKeyEvent { event ->
+                        event.type == KeyEventType.KeyDown && event.key == Key.DirectionRight && focusManager.moveFocus(FocusDirection.Right)
+                    },
             )
             if (canSpeak) {
                 Spacer(Modifier.width(16.dp))
                 GlassButton("Speak", onClick = { runCatching { listen.launch(speech) } }, icon = ExtraIcons.Mic)
+            }
+            Spacer(Modifier.width(16.dp))
+            GlassButton(
+                "Phone",
+                onClick = {
+                    if (phone == null) phone = PhoneKeyboard { latestQuery }.also { it.start() }
+                    phoneDialog = true
+                },
+                icon = ExtraIcons.Phone,
+            )
+        }
+
+        phone?.let { keyboard ->
+            val typed by keyboard.text.collectAsState()
+            val connected by keyboard.connected.collectAsState()
+            // The first letters from the phone close the code, so the results show as they type.
+            LaunchedEffect(typed) {
+                typed?.let {
+                    query = it
+                    phoneDialog = false
+                }
+            }
+            if (phoneDialog) {
+                PhoneLinkDialog(
+                    title = "Type from Your Phone",
+                    steps = "1. Scan the code with your phone's camera.\n2. Type on the phone and it appears here as you go.",
+                    address = keyboard.address,
+                    status = if (connected) "Phone connected. Start typing." else "Waiting for your phone… It must be on the same Wi-Fi as the TV.",
+                    done = connected,
+                    onClose = { phoneDialog = false },
+                )
             }
         }
 
@@ -172,7 +231,7 @@ fun SearchScreen(
                     Column {
                         ShelfHeadline("Your Watchlist", Side)
                         MediaRow(
-                            watchlist.map { it.title.toMediaItem() }, rememberLazyListState(), Side, 24.dp,
+                            watchlist.map { it.toMediaItem() }, rememberLazyListState(), Side, 24.dp,
                             { item -> watchlist.firstOrNull { it.title.key == item.id }?.let { onOpenTitle(it.title) } },
                             cardHeight = 150.dp, compact = true, firstFocus = firstResult,
                         )

@@ -1,0 +1,12 @@
+# VelaShelf's baseline profile: Android compiles the code listed here ahead of time when the app
+# is installed, instead of interpreting it the first times it runs, so Home opens and scrolls
+# smoothly from the first launch, on cheap TV sticks too. Compose and the other libraries bring
+# their own profiles; these lines add VelaShelf's own code.
+#
+# It's applied to release builds (debug builds ignore profiles). ProfileInstaller, which comes with
+# Compose, installs it for sideloaded APKs, which don't get profiles from the Play Store.
+#
+# Every class and method of the app is listed: VelaShelf is small enough that compiling all of it
+# costs little, and it covers whatever screen a viewer starts on.
+HSPLcom/example/velashelf/**->**(**)**
+Lcom/example/velashelf/**;

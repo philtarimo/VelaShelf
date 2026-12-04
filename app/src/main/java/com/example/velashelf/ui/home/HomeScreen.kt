@@ -5,6 +5,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.example.velashelf.data.PopularOn
 import com.example.velashelf.data.Titles
 import com.example.velashelf.data.WatchItem
+import com.example.velashelf.data.toMediaItem
 import com.example.velashelf.data.LiveTvApps
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.produceState
@@ -748,7 +749,7 @@ fun HomeScreen(
     // Saved titles lead the row of the apps that carry them; known to [Titles] so a card can open its page.
     val saved = remember(watchlist) { watchlist.onEach { Titles.remember(it.title) } }
     fun savedFor(packageName: String?): List<MediaItem> =
-        if (packageName == null) emptyList() else saved.filter { packageName in it.packages }.map { it.title.toMediaItem(packageName) }
+        if (packageName == null) emptyList() else saved.filter { packageName in it.packages }.map { it.toMediaItem(packageName) }
     val shelfContent: ShelfContent = run {
         // For any other app, the first of: its own shows, what's popular on it, the apps opened
         // last, what's on TV now, what's popular on another of the viewer's streaming apps, and the

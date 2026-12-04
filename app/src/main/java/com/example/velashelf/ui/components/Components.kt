@@ -81,7 +81,7 @@ object TvFocus {
     @Composable
     fun border(shape: androidx.compose.ui.graphics.Shape = TileShape) = ClickableSurfaceDefaults.border(
         border = Border(BorderStroke(1.dp, GlassStroke), shape = shape),
-        focusedBorder = Border(BorderStroke(2.dp, FocusSurface.copy(alpha = 0.9f)), shape = shape),
+        focusedBorder = Border(focusStroke(), shape = shape),
     )
 
     @Composable
@@ -125,7 +125,7 @@ fun GlassButton(
         shape = ClickableSurfaceDefaults.shape(shape),
         scale = TvFocus.scale(1.05f),
         glow = if (tint != null) TvFocus.glow(16.dp, tint.copy(alpha = 0.45f)) else TvFocus.glow(12.dp),
-        border = ClickableSurfaceDefaults.border(),
+        border = if (Access.boldFocus) ClickableSurfaceDefaults.border(focusedBorder = Border(focusStroke(), shape = shape)) else ClickableSurfaceDefaults.border(),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = GlassFill,
             contentColor = TextPrimary,
@@ -176,7 +176,7 @@ fun GlassRow(
         shape = ClickableSurfaceDefaults.shape(shape),
         scale = TvFocus.scale(1.03f),
         glow = if (tint != null) TvFocus.glow(16.dp, tint.copy(alpha = 0.45f)) else TvFocus.glow(10.dp),
-        border = ClickableSurfaceDefaults.border(),
+        border = if (Access.boldFocus) ClickableSurfaceDefaults.border(focusedBorder = Border(focusStroke(), shape = shape)) else ClickableSurfaceDefaults.border(),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Color.Transparent,
             contentColor = if (destructive) Color(0xFFFF6B61) else TextPrimary,
@@ -268,7 +268,7 @@ fun TvTextField(
             }
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .background(if (focused) GlassFillFocused else GlassFill, shape)
-            .border(if (focused) 2.dp else 1.dp, if (focused) FocusSurface else GlassStroke, shape)
+            .border(if (focused) focusStroke() else BorderStroke(1.dp, GlassStroke), shape)
             .padding(horizontal = 18.dp, vertical = 14.dp),
         decorationBox = { inner ->
             Box(contentAlignment = Alignment.CenterStart) {

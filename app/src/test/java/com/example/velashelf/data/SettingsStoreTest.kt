@@ -1,0 +1,119 @@
+package com.example.velashelf.data
+
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.json.JSONException
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+/**
+ * Save & Restore and the watchlist both write VelaShelf's own formats; a quiet break in either
+ * loses someone's setup, so these pin them down.
+ */
+class SettingsStoreTest {
+
+    @get:Rule val folder = TemporaryFolder()
+
+    private val scopes = mutableListOf<CoroutineScope>()
+
+    private fun newStore(name: String): Pair<SettingsStore, androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>> {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO).also { scopes += it }
+        val data = PreferenceDataStoreFactory.create(scope = scope) { File(folder.root, "$name.preferences_pb") }
+        return SettingsStore(data) to data
+    }
+
+    @After fun tearDown() = scopes.forEach { it.cancel() }
+
+    @Test fun backupRoundTripKeepsEveryType() = runBlocking {
+        val (source, sourceData) = newStore("source")
+        sourceData.edit {
+            it[stringPreferencesKey("look_wallpaper")] = "AURORA"
+            it[booleanPreferencesKey("look_click_sounds")] = true
+            it[intPreferencesKey("look_dim")] = 30
+            it[longPreferencesKey("look_photo_stamp")] = 1_733_000_000_000L
+            it[doublePreferencesKey("weather_lat")] = 47.6
+            it[stringSetPreferencesKey("tv_favorite_channels")] = setOf("http://a/1", "http://a/2")
+        }
+        val json = source.exportJson()
+
+        val (target, targetData) = newStore("target")
+        targetData.edit { it[stringPreferencesKey("look_wallpaper")] = "MIDNIGHT" }
+        target.importJson(json)
+
+        assertEquals(sourceData.data.first().asMap(), targetData.data.first().asMap())
+    }
+
+    @Test fun backupLeavesOutThisTvsPinAndRestoreKeepsIt() = runBlocking {
+        val (source, sourceData) = newStore("source")
+        sourceData.edit {
+            it[stringPreferencesKey("family_pin")] = "1234"
+            it[stringPreferencesKey("look_wallpaper")] = "AURORA"
+        }
+        val json = source.exportJson()
+        assertFalse(JSONObject(json).getJSONObject("prefs").has("family_pin"))
+
+        val (target, targetData) = newStore("target")
+        targetData.edit { it[stringPreferencesKey("family_pin")] = "9999" }
+        target.importJson(json)
+        val restored = targetData.data.first()
+        assertEquals("9999", restored[stringPreferencesKey("family_pin")])
+        assertEquals("AURORA", restored[stringPreferencesKey("look_wallpaper")])
+    }
+
+    @Test fun restoreRefusesFilesThatArentBackups() = runBlocking<Unit> {
+        val (store, data) = newStore("store")
+        data.edit { it[stringPreferencesKey("look_wallpaper")] = "AURORA" }
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { store.importJson("""{"app":"Other","prefs":{}}""") } }
+        assertThrows(JSONException::class.java) { runBlocking { store.importJson("not a backup") } }
+        // A refused file changes nothing.
+        assertEquals("AURORA", data.data.first()[stringPreferencesKey("look_wallpaper")])
+    }
+
+    @Test fun watchlistSurvivesAwkwardTitles() = runBlocking {
+        val (store, _) = newStore("store")
+        val title = Title(
+            tmdbId = 95396, series = true, name = "Severance\tTab", year = "2022",
+            overview = "Line one\nline two", backdrop = "https://image.tmdb.org/b.jpg", poster = null,
+        )
+        store.updateWatchlist { listOf(WatchItem(title, setOf("com.apple.atve.androidtv.appletv", "com.netflix.ninja"), 42L)) }
+
+        val saved = store.watchlist.first().single()
+        assertEquals(95396L, saved.title.tmdbId)
+        assertTrue(saved.title.series)
+        // Tabs and line breaks would break the stored line, so they become spaces.
+        assertEquals("Severance Tab", saved.title.name)
+        assertEquals("Line one line two", saved.title.overview)
+        assertNull(saved.title.poster)
+        assertEquals(setOf("com.apple.atve.androidtv.appletv", "com.netflix.ninja"), saved.packages)
+        assertEquals(42L, saved.added)
+    }
+
+    @Test fun watchlistKeepsTheNewest200() = runBlocking {
+        val (store, _) = newStore("store")
+        store.updateWatchlist { (1..250).map { WatchItem(Title(it.toLong(), false, "Film $it"), emptySet(), it.toLong()) } }
+        val saved = store.watchlist.first()
+        assertEquals(200, saved.size)
+        assertEquals(1L, saved.first().title.tmdbId)
+    }
+}

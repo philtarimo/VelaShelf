@@ -218,6 +218,12 @@ data class AppearancePrefs(
     val backdrop: BackdropMode = BackdropMode.EVERYTHING,
     /** A soft tick when moving and selecting with the remote. */
     val clickSounds: Boolean = false,
+    /** Accessibility: bigger text everywhere. */
+    val largerText: Boolean = false,
+    /** Accessibility: no zooms, slides or fades. */
+    val reduceMotion: Boolean = false,
+    /** Accessibility: a thick outline on whatever is selected. */
+    val boldFocus: Boolean = false,
 )
 
 /** The rows Home can show, in the order the user picked. */

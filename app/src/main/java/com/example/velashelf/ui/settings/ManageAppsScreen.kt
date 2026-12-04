@@ -20,6 +20,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import com.example.velashelf.phone.PhoneApps
+import com.example.velashelf.ui.components.ExtraIcons
+import com.example.velashelf.ui.components.GlassButton
+import com.example.velashelf.ui.components.PhoneLinkDialog
+import com.example.velashelf.update.ApkInstaller
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -58,13 +68,45 @@ fun ManageAppsScreen(
     val first = remember { FocusRequester() }
     LaunchedEffect(state.loaded) { if (state.loaded) first.requestFocusSafely() }
     val shown = state.all.count { it.id !in state.hidden }
+    val context = LocalContext.current
+    var phone by remember { mutableStateOf<PhoneApps?>(null) }
+    DisposableEffect(phone) {
+        val running = phone
+        onDispose { running?.stop() }
+    }
+    phone?.let { link ->
+        val status by link.status.collectAsState()
+        val answer by ApkInstaller.answer.collectAsState()
+        val (line, done) = when (val s = status) {
+            PhoneApps.Status.Waiting -> "Waiting for your phone… It must be on the same Wi-Fi as the TV." to false
+            PhoneApps.Status.Connected -> "Phone connected. Choose an app on it." to true
+            is PhoneApps.Status.Receiving -> "Receiving ${s.name}… ${s.percent}%" to true
+            is PhoneApps.Status.Confirming -> when {
+                answer?.job != ApkInstaller.JOB_PHONE -> "Confirm on the TV to install ${s.app}." to true
+                answer?.installed == true -> "${s.app} is installed. It's on Home with your other apps." to true
+                answer?.cancelled == true -> "${s.app} wasn't installed." to false
+                else -> "${s.app} wasn't installed${answer?.message?.let { ": $it" } ?: "."}" to false
+            }
+            is PhoneApps.Status.Failed -> s.message to false
+        }
+        PhoneLinkDialog(
+            title = "Install an App from Your Phone",
+            steps = "1. Scan the code with your phone's camera.\n2. Choose an Android app (.apk) on the phone. The TV asks before installing it.",
+            address = link.address,
+            status = line,
+            done = done,
+            onClose = { phone = null },
+        )
+    }
 
     Column(Modifier.fillMaxSize().padding(top = 36.dp, start = 64.dp, end = 64.dp)) {
         SettingsHeader(
             "Apps",
             "$shown of ${state.all.size} apps shown on Home. Press OK to toggle. Long-press a Home tile to add it to Favorites or reorder.",
         )
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(16.dp))
+        GlassButton("Install an App from Your Phone…", onClick = { phone = PhoneApps(context.applicationContext).also { it.start() } }, icon = ExtraIcons.Phone)
+        Spacer(Modifier.height(16.dp))
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
             horizontalArrangement = Arrangement.spacedBy(16.dp),

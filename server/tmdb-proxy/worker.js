@@ -7,7 +7,7 @@
 //   TMDB_TOKEN  secret     TMDB's "API Read Access Token" (the long one)
 //   APP_KEY     secret     the password VelaShelf sends in the X-App-Key header
 //   POPULAR     plain text optional; "off" turns "Popular on …" off for everyone at once
-//   SEARCH      plain text optional; "off" turns title search (and where to watch) off for everyone
+//   SEARCH      plain text optional; "off" turns title search (with where to watch and New Episode) off for everyone
 //
 // It only passes on what VelaShelf uses, with the few settings VelaShelf sends, so the token can't
 // be used for anything else:
@@ -15,18 +15,20 @@
 //   /3/search/multi                            series and films matching what the viewer typed
 //   /3/tv/{id}/watch/providers, /3/movie/{id}/watch/providers
 //                                              which services carry a title (data from JustWatch)
+//   /3/tv/{id}                                 a saved series' latest episode, for "New Episode"
 
 const ROUTES = [
   { re: /^\/3\/discover\/(tv|movie)$/, kind: "popular", params: ["with_watch_providers", "watch_region", "sort_by", "language", "page"], needs: "with_watch_providers" },
   { re: /^\/3\/search\/multi$/, kind: "search", params: ["query", "language", "page"], needs: "query" },
   { re: /^\/3\/(tv|movie)\/\d{1,10}\/watch\/providers$/, kind: "search", params: [] },
+  { re: /^\/3\/tv\/\d{1,10}$/, kind: "episodes", params: [] },
 ];
 
 // Answers are kept and shared by every TV this worker serves, so TMDB sees a handful of requests
 // however many people use VelaShelf. (Cloudflare's Cache API doesn't run on *.workers.dev
 // addresses, so they're kept in the worker's own memory.) Searches change less often than you'd
 // think, but are many and varied, so they're kept for less time.
-const KEEP_MS = { popular: 6 * 60 * 60 * 1000, search: 60 * 60 * 1000 };
+const KEEP_MS = { popular: 6 * 60 * 60 * 1000, search: 60 * 60 * 1000, episodes: 3 * 60 * 60 * 1000 };
 const MAX_KEPT = 1500;
 const kept = new Map();
 
@@ -51,7 +53,7 @@ export default {
 
     // The off switches: an empty answer, which the app simply doesn't show.
     if (route.kind === "popular" && (env.POPULAR || "").toLowerCase() === "off") return json('{"results":[]}');
-    if (route.kind === "search" && (env.SEARCH || "").toLowerCase() === "off") return json('{"results":[]}');
+    if (route.kind !== "popular" && (env.SEARCH || "").toLowerCase() === "off") return json('{"results":[]}');
 
     const tmdb = new URL("https://api.themoviedb.org" + url.pathname);
     for (const name of route.params) {

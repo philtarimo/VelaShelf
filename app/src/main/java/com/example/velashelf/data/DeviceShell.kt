@@ -64,6 +64,19 @@ class DeviceShell(private val context: Context) {
         }
     }
 
+    /**
+     * Installs [apk] without a prompt, if already [approved]; false otherwise or on failure.
+     * Installing VelaShelf over itself ends this process once it's done.
+     */
+    suspend fun install(apk: File): Boolean = withContext(Dispatchers.IO) {
+        if (!approved) return@withContext false
+        lock.withLock {
+            runCatching { connect(8_000).use { it.install(apk) is dadb.InstallResult.Success } }
+                .onFailure { Log.w(TAG, "install failed", it) }
+                .getOrDefault(false)
+        }
+    }
+
     private fun connect(promptTimeoutMs: Int): Dadb {
         // Kept out of Android's cloud / device-transfer backups: this key grants shell access.
         val privateKey = File(context.noBackupFilesDir, "adbkey")

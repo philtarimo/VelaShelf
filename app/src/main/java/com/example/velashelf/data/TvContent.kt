@@ -21,6 +21,8 @@ data class MediaItem(
     /** How far through it the viewer is, 0-1, when known. */
     val progress: Float? = null,
     val aspect: Float = 16f / 9f,
+    /** A short tag over the picture, such as "New Episode". */
+    val badge: String? = null,
 )
 
 /** A row of suggestions one app published (an Android TV "preview channel"). */

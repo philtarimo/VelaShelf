@@ -47,6 +47,10 @@ import com.example.velashelf.ui.components.GlassButton
 import com.example.velashelf.ui.components.GlassRow
 import com.example.velashelf.ui.theme.TextSecondary
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.DisposableEffect
+import com.example.velashelf.phone.PhoneBackup
+import com.example.velashelf.ui.components.ExtraIcons
+import com.example.velashelf.ui.components.PhoneLinkDialog
 
 /** Which rows Home shows, and in what order. */
 @Composable
@@ -373,20 +377,39 @@ fun StartupScreen(vm: LauncherViewModel) {
 
 /** Save every setting to a file, or bring them back from one. */
 @Composable
-fun BackupScreen(onSave: () -> Boolean, onRestore: () -> Boolean, status: String?) {
+fun BackupScreen(
+    onSave: () -> Boolean,
+    onRestore: () -> Boolean,
+    status: String?,
+    exportJson: suspend () -> String,
+    importJson: suspend (String) -> String?,
+) {
     var missing by remember { mutableStateOf(false) }
+    var phone by remember { mutableStateOf<PhoneBackup?>(null) }
+    DisposableEffect(phone) {
+        val running = phone
+        onDispose { running?.stop() }
+    }
     SettingsPage(
         "Save & Restore",
         "Keep a copy of VelaShelf's setup (viewers, layouts, looks, glances, shortcuts and Live TV sources) " +
-            "on a USB drive or in cloud storage, and restore it here or on another TV.",
+            "on your phone, a USB drive or in cloud storage, and restore it here or on another TV.",
     ) { first ->
-        SettingsSection("Backup") {
+        SettingsSection("With Your Phone") {
+            ActionRow(
+                "Save to or Restore from Your Phone…",
+                { phone = PhoneBackup(exportJson, importJson).also { it.start() } },
+                subtitle = "Scan a code; no file manager or USB drive needed",
+                icon = ExtraIcons.Phone,
+                modifier = Modifier.focusRequester(first),
+            )
+        }
+        SettingsSection("With a File") {
             ActionRow(
                 "Save Settings to a File…",
                 { missing = !onSave() },
                 subtitle = "Pictures you chose (wallpaper, app artwork) aren't included",
                 icon = Icons.Filled.Check,
-                modifier = Modifier.focusRequester(first),
             )
             ActionRow(
                 "Restore from a File…",
@@ -396,7 +419,20 @@ fun BackupScreen(onSave: () -> Boolean, onRestore: () -> Boolean, status: String
                 destructive = true,
             )
         }
-        val message = if (missing) "No file manager was found on this TV. Install one (for example from the Play Store) and try again." else status
+        val message = if (missing) "No file manager was found on this TV. Install one, or use Your Phone above." else status
         if (message != null) Text(message, style = MaterialTheme.typography.bodyLarge, color = TextSecondary)
+    }
+
+    phone?.let { link ->
+        val said by link.status.collectAsState()
+        PhoneLinkDialog(
+            title = "Save & Restore with Your Phone",
+            steps = "1. Scan the code with your phone's camera.\n2. Save a backup to the phone, or choose one to restore here.\n" +
+                "To copy this setup to another TV, save it here, then open this page on the other TV and restore.",
+            address = link.address,
+            status = said ?: "Waiting for your phone… It must be on the same Wi-Fi as the TV.",
+            done = said != null,
+            onClose = { phone = null },
+        )
     }
 }

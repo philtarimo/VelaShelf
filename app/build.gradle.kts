@@ -15,8 +15,8 @@ android {
         applicationId = "com.example.velashelf"
         minSdk = 24
         targetSdk = 37
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
 
         // "Popular on …" in the top shelf asks VelaShelf's own TMDB proxy (server/tmdb-proxy), which
         // holds the TMDB token, so the app carries no TMDB key. The proxy's address and the password
@@ -31,6 +31,13 @@ android {
         val proxyKey = localValue("tmdbProxy.appKey").mapIndexed { i, c -> "%02x".format(c.code xor proxyMask[i % proxyMask.length].code) }.joinToString("")
         buildConfigField("String", "TMDB_PROXY_URL", "\"${localValue("tmdbProxy.url").trimEnd('/')}\"")
         buildConfigField("String", "TMDB_PROXY_KEY_X", "\"$proxyKey\"")
+
+        // Software Update looks for a newer APK in this GitHub repository's releases, which must be
+        // public (a private one would need a token in the APK). Override in local.properties with
+        //   update.repo=owner/name
+        // or set it blank to hide Software Update.
+        val updateRepo = local.firstOrNull { it.startsWith("update.repo=") }?.substringAfter("=")?.trim() ?: "philtarimo/VelaShelf"
+        buildConfigField("String", "UPDATE_REPO", "\"$updateRepo\"")
     }
 
     buildTypes {
@@ -56,6 +63,10 @@ android {
         compose = true
         buildConfig = true
     }
+    testOptions {
+        // Android calls the code under test makes in passing (logging) do nothing in unit tests.
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 dependencies {
@@ -79,6 +90,10 @@ dependencies {
     implementation(libs.androidx.exifinterface)
     // QR code for "Add photos from your phone" in the Gallery.
     implementation(libs.zxing.core)
+    testImplementation(libs.junit)
+    // Android's own org.json is only a stub in unit tests; the backup format needs the real one.
+    testImplementation(libs.json)
+    testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.test.manifest)

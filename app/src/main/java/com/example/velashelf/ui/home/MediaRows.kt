@@ -137,6 +137,19 @@ private fun MediaCard(item: MediaItem, height: Dp, featured: Boolean = false, on
                 )
                 RemoteImage(item.imageUri, item.title, Modifier.fillMaxSize())
                 if (featured) FeaturedOverlay(item, openHint, Modifier.align(Alignment.BottomStart))
+                item.badge?.let { badge ->
+                    Text(
+                        badge.uppercase(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(10.dp)
+                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+                            .background(Accent)
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
                 val progress = item.progress
                 if (progress != null) {
                     Box(

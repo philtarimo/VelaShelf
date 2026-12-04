@@ -3,7 +3,21 @@ package com.example.velashelf.ui.home
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
+import androidx.tv.material3.Icon
+import androidx.tv.material3.LocalContentColor
+import com.example.velashelf.glance.NowPlaying
+import com.example.velashelf.ui.theme.TextTertiary
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,6 +77,11 @@ enum class SystemPage { WIFI, BLUETOOTH, PICTURE, SOUND, ALL }
 fun ControlPanel(
     restricted: Boolean,
     inputs: List<TvInput>,
+    nowPlaying: NowPlaying?,
+    appName: (String) -> String?,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
     onDismiss: () -> Unit,
     onScreensaver: () -> Unit,
     onInput: (TvInput) -> Unit,
@@ -107,12 +126,50 @@ fun ControlPanel(
                     color = TextPrimary,
                     modifier = Modifier.padding(start = 20.dp, bottom = 16.dp),
                 )
+                if (nowPlaying != null) {
+                    val app = appName(nowPlaying.packageName)
+                    GlassRow(
+                        nowPlaying.title,
+                        onClick = onPlayPause,
+                        subtitle = listOfNotNull(nowPlaying.artist?.takeIf { it.isNotBlank() }, app).joinToString(" · ").ifEmpty { null },
+                        leading = {
+                            val art = nowPlaying.art
+                            if (art != null) {
+                                Image(art, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)))
+                            } else {
+                                Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(24.dp))
+                            }
+                        },
+                        trailing = {
+                            Text(
+                                if (nowPlaying.playing) "Playing" else "Paused",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = LocalContentColor.current.copy(alpha = 0.7f),
+                            )
+                        },
+                        // Nothing sits beside the row, so Left and Right are free to skip.
+                        modifier = Modifier.fillMaxWidth().focusRequester(first).onPreviewKeyEvent { event ->
+                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            when (event.key) {
+                                Key.DirectionLeft -> { onPrevious(); true }
+                                Key.DirectionRight -> { onNext(); true }
+                                else -> false
+                            }
+                        },
+                    )
+                    Text(
+                        "OK to play or pause · Left and Right to skip",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextTertiary,
+                        modifier = Modifier.padding(start = 20.dp, top = 2.dp, bottom = 12.dp),
+                    )
+                }
                 GlassRow(
                     "Sleep Timer",
                     onClick = { SleepTimer.next(context) },
                     subtitle = if (endsAt == null) "Off · press OK to set" else SleepTimer.describe(now) + " · OK for more, or off",
                     icon = ExtraIcons.Moon,
-                    modifier = Modifier.fillMaxWidth().focusRequester(first),
+                    modifier = Modifier.fillMaxWidth().then(if (nowPlaying == null) Modifier.focusRequester(first) else Modifier),
                 )
                 GlassRow(
                     "Screensaver",

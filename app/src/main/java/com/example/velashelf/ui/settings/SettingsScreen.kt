@@ -38,6 +38,16 @@ import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import com.example.velashelf.CrashLog
+import com.example.velashelf.phone.PhoneText
+import com.example.velashelf.ui.components.ExtraIcons
+import com.example.velashelf.ui.components.PhoneLinkDialog
+import com.example.velashelf.update.UpdateState
+import com.example.velashelf.update.Updater
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -129,6 +139,9 @@ private var lastTile = 0
  */
 @Composable
 fun SettingsScreen(summaries: SettingsSummaries, onOpen: (Screen) -> Unit) {
+    val context = LocalContext.current
+    val update by Updater.get(context).state.collectAsState()
+    val crashed = remember { CrashLog.last(context) != null }
     val groups = listOf(
         "Make It Yours" to listOf(
             Tile("Apps", "Choose which apps appear on Home", Screen.ManageApps),
@@ -145,8 +158,16 @@ fun SettingsScreen(summaries: SettingsSummaries, onOpen: (Screen) -> Unit) {
         "TV & System" to listOf(
             Tile("Live TV", summaries.channels, Screen.LiveTvSettings),
             Tile("Start-up & Access", "Start-up app, and device access for your shows", Screen.Startup),
-            Tile("Save & Restore", "Back up this setup to a file", Screen.Backup),
-            Tile("System", "Default home app, Android settings, reset, about", Screen.SystemSettings),
+            Tile("Save & Restore", "Back up this setup to a file or your phone", Screen.Backup),
+            Tile(
+                "System",
+                when {
+                    update is UpdateState.Available -> "VelaShelf ${(update as UpdateState.Available).release.version} is ready to install"
+                    crashed -> "VelaShelf closed unexpectedly · details here"
+                    else -> "Default home app, updates, reset, about"
+                },
+                Screen.SystemSettings,
+            ),
         ),
     )
     val requesters = remember { List(12) { FocusRequester() } }
@@ -246,7 +267,16 @@ fun SystemSettingsScreen(
     onDefaultHome: () -> Unit,
     onSystemSettings: () -> Unit,
     onResetLayout: () -> Unit,
+    onRunSetup: () -> Unit = {},
 ) {
+    val context = LocalContext.current
+    var crash by remember { mutableStateOf(CrashLog.last(context)) }
+    var crashHere by remember { mutableStateOf(false) }
+    var crashPhone by remember { mutableStateOf<PhoneText?>(null) }
+    DisposableEffect(crashPhone) {
+        val running = crashPhone
+        onDispose { running?.stop() }
+    }
     var confirmReset by remember { mutableStateOf(false) }
     var confirmDisable by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
@@ -259,6 +289,35 @@ fun SystemSettingsScreen(
     }
 
     SettingsPage("System", "How VelaShelf sits on this TV, and the occasional careful step.") { first ->
+        crash?.let { last ->
+            SettingsSection("VelaShelf Closed Unexpectedly") {
+                val whenText = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(last.at))
+                GlassRow(
+                    title = "Show the Details on Your Phone",
+                    subtitle = "$whenText · ${last.summary}" + if (last.count > 1) " · ${last.count} times so far" else "",
+                    icon = ExtraIcons.Phone,
+                    onClick = { crashPhone = PhoneText("VelaShelf crash report", "velashelf-crash.txt") { last.text }.also { it.start() } },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                GlassRow(
+                    title = "Show the Details Here",
+                    subtitle = "What went wrong, for whoever is fixing it",
+                    icon = Icons.Filled.Info,
+                    onClick = { crashHere = true },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                GlassRow(
+                    title = "Clear",
+                    subtitle = "Forget this report",
+                    icon = Icons.Filled.Check,
+                    onClick = {
+                        CrashLog.clear(context)
+                        crash = null
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
         if (uninstallCancelled) {
             SettingsSection("The Uninstall Was Cancelled") {
                 GlassRow(
@@ -317,6 +376,7 @@ fun SystemSettingsScreen(
             }
         }
         SettingsSection("This TV") {
+            SoftwareUpdateRow()
             GlassRow(
                 title = "Android Settings",
                 subtitle = "Network, display, sound and accounts",
@@ -329,6 +389,13 @@ fun SystemSettingsScreen(
                 subtitle = "Your own streams, credits and data sources",
                 icon = Icons.Filled.Info,
                 onClick = { showAbout = true },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            GlassRow(
+                title = "Run Setup Again",
+                subtitle = "Name, favorites, weather, home app and Device Access, one page each",
+                icon = Icons.Filled.Home,
+                onClick = onRunSetup,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -363,6 +430,60 @@ fun SystemSettingsScreen(
     }
 
     if (showAbout) AboutDialog { showAbout = false }
+    crash?.let { last ->
+        if (crashHere) NoticeDialog("What Went Wrong", last.text.lineSequence().take(18).joinToString("\n")) { crashHere = false }
+    }
+    crashPhone?.let { link ->
+        val opened by link.opened.collectAsState()
+        PhoneLinkDialog(
+            title = "Crash Report on Your Phone",
+            steps = "1. Scan the code with your phone's camera.\n2. Copy or save the report, and send it to whoever is fixing VelaShelf.",
+            address = link.address,
+            status = if (opened) "Open on your phone." else "Waiting for your phone… It must be on the same Wi-Fi as the TV.",
+            done = opened,
+            onClose = { crashPhone = null },
+        )
+    }
+}
+
+/**
+ * VelaShelf's version, and a newer one when there is: OK checks, then downloads and installs.
+ * Hidden in builds without an update source.
+ */
+@Composable
+private fun SoftwareUpdateRow() {
+    val updater = Updater.get(LocalContext.current)
+    if (!updater.enabled) return
+    val state by updater.state.collectAsState()
+    val scope = rememberCoroutineScope()
+    // Opening System checks quietly, so it says whether there's an update without being asked.
+    LaunchedEffect(Unit) { if (state == UpdateState.Unknown) updater.check(quiet = true) }
+    val current = updater.currentVersion
+    val (title, subtitle) = when (val s = state) {
+        UpdateState.Unknown -> "Software Update" to "VelaShelf $current · OK to check for a newer version"
+        UpdateState.Checking -> "Software Update" to "Checking…"
+        UpdateState.UpToDate -> "Software Update" to "VelaShelf $current is up to date"
+        is UpdateState.Available -> "Install VelaShelf ${s.release.version}" to
+            listOfNotNull("You have $current", s.release.size.takeIf { it > 0 }?.let { "${it / (1024 * 1024)} MB" }, s.release.notes?.lineSequence()?.firstOrNull()?.take(80))
+                .joinToString(" · ")
+        is UpdateState.Downloading -> "Downloading VelaShelf ${s.release.version}" to "${s.percent}%"
+        UpdateState.Installing -> "Installing…" to "VelaShelf restarts by itself, or Android asks you to confirm"
+        is UpdateState.Failed -> (if (s.release != null) "Try the Update Again" else "Software Update") to s.message
+    }
+    GlassRow(
+        title = title,
+        subtitle = subtitle,
+        icon = Icons.Filled.Refresh,
+        enabled = state !is UpdateState.Downloading && state != UpdateState.Installing && state != UpdateState.Checking,
+        onClick = {
+            when (val s = state) {
+                is UpdateState.Available -> updater.installInBackground(s.release)
+                is UpdateState.Failed -> s.release?.let { updater.installInBackground(it) } ?: scope.launch { updater.check() }
+                else -> scope.launch { updater.check() }
+            }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 /** VelaShelf's position on streams, plus credits for the free services it uses. */

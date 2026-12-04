@@ -111,6 +111,32 @@ object Titles {
         }
     }
 
+    /** A series' most recent episode to have aired. */
+    data class Episode(val season: Int, val number: Int, val aired: Long)
+
+    private class Latest(val at: Long, val episode: Episode?)
+    private val latest = ConcurrentHashMap<Long, Latest>()
+
+    /** The latest episode of [title] to have aired, or null for a film, when unknown or offline. */
+    suspend fun latestEpisode(title: Title): Episode? {
+        if (!title.series) return null
+        latest[title.tmdbId]?.takeIf { System.currentTimeMillis() - it.at < 3 * 60 * 60_000L }?.let { return it.episode }
+        if (!TmdbProxy.available) return null
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val last = JSONObject(get("/3/tv/${title.tmdbId}")).optJSONObject("last_episode_to_air")
+                val aired = last?.optString("air_date")?.let { day ->
+                    runCatching {
+                        java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.parse(day)?.time
+                    }.getOrNull()
+                }
+                val episode = if (last != null && aired != null) Episode(last.optInt("season_number"), last.optInt("episode_number"), aired) else null
+                latest[title.tmdbId] = Latest(System.currentTimeMillis(), episode)
+                episode
+            }.onFailure { Log.d(TAG, "latest episode failed: ${it.message}") }.getOrNull()
+        }
+    }
+
     internal fun parse(o: JSONObject, series: Boolean): Title? {
         val name = o.optString(if (series) "name" else "title").ifBlank { return null }
         return Title(
@@ -129,4 +155,27 @@ object Titles {
 }
 
 /** A title the viewer saved, with the services that carried it then (as installed packages). */
-data class WatchItem(val title: Title, val packages: Set<String>, val added: Long)
+data class WatchItem(
+    val title: Title,
+    val packages: Set<String>,
+    val added: Long,
+    /** "S2 E5" when an episode came out lately, since it was saved; never stored. */
+    val newEpisode: String? = null,
+)
+
+/** The saved title as a card, tagged when it has a new episode. */
+fun WatchItem.toMediaItem(packageName: String = "") = title.toMediaItem(packageName).let { card ->
+    if (newEpisode == null) card else card.copy(badge = "New Episode", subtitle = "$newEpisode · just out")
+}
+
+/** How long an episode counts as new. */
+private const val NEW_FOR_MS = 14 * 24 * 60 * 60_000L
+
+/** [episode] as a "New Episode" note for [item], or null if it isn't new to this viewer. */
+fun newEpisodeNote(item: WatchItem, episode: Titles.Episode?, now: Long = System.currentTimeMillis()): String? {
+    episode ?: return null
+    // Air dates are whole days: one that aired on the day it was saved counts.
+    val savedDay = item.added - item.added % (24 * 60 * 60_000L)
+    val isNew = episode.aired >= savedDay && episode.aired <= now && now - episode.aired < NEW_FOR_MS
+    return if (isNew) "S${episode.season} E${episode.number}" else null
+}

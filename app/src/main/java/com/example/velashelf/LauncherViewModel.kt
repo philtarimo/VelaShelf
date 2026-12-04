@@ -42,6 +42,7 @@ import com.example.velashelf.data.PopularOn
 import com.example.velashelf.data.Title
 import com.example.velashelf.data.Titles
 import com.example.velashelf.data.WatchItem
+import com.example.velashelf.data.newEpisodeNote
 import com.example.velashelf.data.OnlineWallpapers
 import com.example.velashelf.data.PinHash
 import com.example.velashelf.data.Profile
@@ -91,6 +92,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -110,6 +112,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val stockLauncherControl = StockLauncher(application, store, shell)
     private val tvContentRepo = TvContentRepository(application, shell)
     val nowPlayingSource = NowPlayingSource(application)
+
+    /** While Control Center is open, Now Playing runs whatever its Home switch says. */
+    val controlCenterOpen = MutableStateFlow(false)
+
+    /** The name of the app with [packageName], for "Playing in Spotify". */
+    fun appName(packageName: String): String? = homeState.value.all.firstOrNull { it.packageName == packageName }?.label
     private val onlinePrefs = application.getSharedPreferences("wallpaper_online", Context.MODE_PRIVATE)
 
     /** True while Home (the activity) is in front; background polling pauses otherwise. */
@@ -205,6 +213,29 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     /** The one-time weather suggestion was shown (whatever the answer), so it isn't shown again. */
     fun markWeatherOffered() = viewModelScope.launch { store.markWeatherOffered() }
 
+    // ---- First-run setup ----
+
+    /**
+     * True on a fresh install that hasn't been through setup. An update of an older VelaShelf
+     * (installed earlier, then replaced) is already set up, so it never sees it.
+     */
+    suspend fun setupNeeded(): Boolean {
+        if (store.setupDone()) return false
+        val info = runCatching { context.packageManager.getPackageInfo(context.packageName, 0) }.getOrNull() ?: return false
+        return info.firstInstallTime == info.lastUpdateTime
+    }
+
+    fun markSetupDone() = viewModelScope.launch {
+        store.markSetupDone()
+        store.markWeatherOffered()
+    }
+
+    /** True when the TV's Home button opens VelaShelf. */
+    fun isDefaultHome(): Boolean = runCatching {
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        context.packageManager.resolveActivity(home, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName == context.packageName
+    }.getOrDefault(false)
+
     fun setWeatherPlace(place: WeatherPlace) = viewModelScope.launch { store.setWeatherPlace(place) }
 
     fun clearWeatherPlace() = viewModelScope.launch { store.clearWeatherPlace() }
@@ -260,7 +291,29 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     // ---- Titles: search, watchlist, opening a title in its app ----
 
-    val watchlist: StateFlow<List<WatchItem>> = store.watchlist.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    /** Each saved series' latest episode, by title key; refreshed every few hours. */
+    private val latestEpisodes = MutableStateFlow<Map<String, Titles.Episode>>(emptyMap())
+
+    /** This viewer's saved titles; those with a new episode come first and say so. */
+    val watchlist: StateFlow<List<WatchItem>> = combine(store.watchlist, latestEpisodes) { list, episodes ->
+        list.map { it.copy(newEpisode = newEpisodeNote(it, episodes[it.title.key])) }.sortedByDescending { it.newEpisode != null }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    init {
+        // A quiet look for a newer VelaShelf, at most once a day; Settings says if there is one.
+        viewModelScope.launch { com.example.velashelf.update.Updater.get(application).checkDaily() }
+    }
+
+    init {
+        viewModelScope.launch {
+            store.watchlist.map { list -> list.map { it.title }.filter { it.series } }.distinctUntilChanged().collectLatest { series ->
+                while (true) {
+                    latestEpisodes.value = series.mapNotNull { title -> Titles.latestEpisode(title)?.let { title.key to it } }.toMap()
+                    delay(3.hours)
+                }
+            }
+        }
+    }
 
     /** Saves [title] to this viewer's watchlist, or takes it off if it's there. */
     fun toggleWatchlist(title: Title, packages: Set<String>) = viewModelScope.launch {
@@ -964,7 +1017,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private suspend fun runGlances() {
         // Now Playing follows its switch; the others poll while Home is visible.
         viewModelScope.launch {
-            combine(glances, homeVisible) { g, visible -> g.nowPlaying && visible }.distinctUntilChanged().collect { on ->
+            combine(glances, homeVisible, controlCenterOpen) { g, visible, panel -> (g.nowPlaying && visible) || panel }.distinctUntilChanged().collect { on ->
                 if (on) nowPlayingSource.start() else nowPlayingSource.stop()
             }
         }
@@ -1037,11 +1090,21 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     suspend fun importSettings(uri: Uri): String? = withContext(Dispatchers.IO) {
         runCatching {
             val json = context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: error("Can't read the file")
+            importSettingsJson(json)
+        }.getOrElse { it.message ?: "That file couldn't be restored." }
+    }
+
+    /** Every setting as a backup, for Save & Restore with a phone. */
+    suspend fun exportSettingsJson(): String = store.exportJson()
+
+    /** Restores a backup; returns an error message, or null when it worked. */
+    suspend fun importSettingsJson(json: String): String? = withContext(Dispatchers.IO) {
+        runCatching {
             store.importJson(json)
             // A backup from before the allowed-apps list gives its kids viewers one now.
             store.profiles.first().profiles.filter { it.kids }.forEach { startAllowList(it.id) }
             null
-        }.getOrElse { it.message ?: "That file couldn't be restored." }
+        }.getOrElse { if (it is org.json.JSONException) "That isn't a VelaShelf backup." else it.message ?: "That file couldn't be restored." }
     }
 
     // ---- Live TV ----

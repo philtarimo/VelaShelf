@@ -49,6 +49,14 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Recomposer
+import androidx.compose.ui.platform.AndroidUiDispatcher
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CoroutineStart
+import com.example.velashelf.ui.components.Access
+import com.example.velashelf.ui.components.ReducedMotion
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -107,6 +115,7 @@ import com.example.velashelf.ui.livetv.LiveTvScreen
 import com.example.velashelf.ui.settings.AmbientScreen
 import com.example.velashelf.ui.settings.AppearanceScreen
 import com.example.velashelf.ui.settings.BackupScreen
+import com.example.velashelf.ui.settings.SetupScreen
 import com.example.velashelf.ui.settings.ForecastScreen
 import com.example.velashelf.ui.settings.GlancesScreen
 import com.example.velashelf.ui.settings.HomeRowsScreen
@@ -137,7 +146,7 @@ import kotlin.time.Duration.Companion.milliseconds
 enum class Screen {
     Home, LiveTv, Settings, ManageApps, LiveTvSettings, Appearance, Weather, Forecast,
     HomeRows, Glances, Viewers, Ambient, GalleryBrowse, RemoteShortcuts, Startup, Backup, SystemSettings, MyPhotos,
-    Search, Title,
+    Search, Title, Setup,
 }
 
 /** Something waiting on the parent PIN, or a message about why it can't happen. */
@@ -208,8 +217,28 @@ class MainActivity : ComponentActivity() {
         // settings file is tiny; the timeout only guards against a stuck disk.
         runBlocking { withTimeoutOrNull(400.milliseconds) { SettingsStore(this@MainActivity).appearance.first() } }?.let { look ->
             ThemeState.palette = if (look.themeMode.isLight()) DaylightPalette else NightPalette
+            ReducedMotion.on = look.reduceMotion
+            Access.boldFocus = look.boldFocus
         }
-        setContent { Root() }
+        // The window's own recomposer, carrying ReducedMotion, so Reduce Motion reaches every
+        // animation (dialogs included) without each one having to ask.
+        val recomposer = Recomposer(AndroidUiDispatcher.CurrentThread + ReducedMotion)
+        lifecycleScope.launch(AndroidUiDispatcher.CurrentThread + ReducedMotion, start = CoroutineStart.UNDISPATCHED) {
+            recomposer.runRecomposeAndApplyChanges()
+        }
+        setContent(parent = recomposer) {
+            val look by viewModel.appearance.collectAsStateWithLifecycle()
+            LaunchedEffect(look.reduceMotion, look.boldFocus) {
+                ReducedMotion.on = look.reduceMotion
+                Access.boldFocus = look.boldFocus
+            }
+            // Larger Text: the same scale Android's own font size setting uses, on top of it.
+            val density = LocalDensity.current
+            val scaled = remember(density, look.largerText) {
+                if (look.largerText) Density(density.density, density.fontScale * 1.2f) else density
+            }
+            CompositionLocalProvider(LocalDensity provides scaled) { Root() }
+        }
     }
 
     @Composable
@@ -305,6 +334,9 @@ class MainActivity : ComponentActivity() {
             backStack.removeAll { it == Screen.Title }
             push(Screen.Title)
         }
+
+        // A fresh install opens on setup, once.
+        LaunchedEffect(Unit) { if (vm.setupNeeded()) push(Screen.Setup) }
 
         fun openSearch() {
             backStack.removeAll { it == Screen.Search || it == Screen.Title }
@@ -634,7 +666,13 @@ class MainActivity : ComponentActivity() {
                                 onDefaultHome = { vm.openHomeSettings() },
                                 onSystemSettings = { vm.openSystemSettings() },
                                 onResetLayout = { vm.resetLayout() },
+                                onRunSetup = { push(Screen.Setup) },
                             )
+
+                            Screen.Setup -> SetupScreen(vm, onFinish = {
+                                backStack.clear()
+                                backStack.add(Screen.Home)
+                            })
 
                             Screen.ManageApps -> ManageAppsScreen(
                                 state = home,
@@ -706,6 +744,8 @@ class MainActivity : ComponentActivity() {
                                 onSave = { tryLaunch { saveBackup.launch("VelaShelf-backup.json") } },
                                 onRestore = { tryLaunch { openBackup.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) } },
                                 status = backupStatus,
+                                exportJson = vm::exportSettingsJson,
+                                importJson = vm::importSettingsJson,
                             )
                         }
                         }
@@ -735,10 +775,16 @@ class MainActivity : ComponentActivity() {
 
             // ---- Dialogs ----
 
+            LaunchedEffect(controlCenter) { vm.controlCenterOpen.value = controlCenter }
             if (controlCenter) {
                 ControlPanel(
                     restricted = kids,
                     inputs = tvContent.inputs,
+                    nowPlaying = nowPlaying,
+                    appName = vm::appName,
+                    onPlayPause = { vm.nowPlayingSource.playPause() },
+                    onNext = { vm.nowPlayingSource.next() },
+                    onPrevious = { vm.nowPlayingSource.previous() },
                     onDismiss = { controlCenter = false },
                     onScreensaver = { startActivity(Intent(this@MainActivity, AmbientActivity::class.java)) },
                     onInput = { input -> explain(vm.openInput(input), input.label) { vm.openInputNow(input) } },

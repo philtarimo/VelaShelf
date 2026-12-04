@@ -96,6 +96,27 @@ fun AppearanceScreen(
             )
         }
 
+        SettingsSection("Accessibility") {
+            ToggleRow(
+                "Larger Text",
+                look.largerText,
+                { on -> vm.updateLook { it.copy(largerText = on) } },
+                subtitle = "Makes words bigger on every screen",
+            )
+            ToggleRow(
+                "Bold Focus",
+                look.boldFocus,
+                { on -> vm.updateLook { it.copy(boldFocus = on) } },
+                subtitle = "A thick outline around whatever is selected, easier to follow from the sofa",
+            )
+            ToggleRow(
+                "Reduce Motion",
+                look.reduceMotion,
+                { on -> vm.updateLook { it.copy(reduceMotion = on) } },
+                subtitle = "No zooms, slides or fades; things change in place",
+            )
+        }
+
         SettingsSection("Boxes & Rows") {
             OptionRow("App Rows", AppsLayout.entries, look.appsLayout, { it.title }, { l -> vm.updateLook { it.copy(appsLayout = l) } }, describe = { it.description })
             OptionRow("Box Style", TileStyle.entries, look.tileStyle, { it.title }, { s -> vm.updateLook { it.copy(tileStyle = s) } }, describe = { it.description })
