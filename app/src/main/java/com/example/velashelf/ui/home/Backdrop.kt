@@ -10,8 +10,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -26,18 +30,54 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import com.example.velashelf.data.AppArtwork
+import com.example.velashelf.data.BackdropMode
 import com.example.velashelf.data.LauncherApp
+import com.example.velashelf.data.MediaItem
+import com.example.velashelf.player.PlaybackStatus
 import com.example.velashelf.ui.components.RemoteImages
 import com.example.velashelf.ui.theme.Accent
 import com.example.velashelf.ui.theme.Scrim
 import com.example.velashelf.ui.theme.ThemeState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlin.time.Duration.Companion.milliseconds
+
+/**
+ * What the picture behind Home is of: the highlighted favorite and, while the viewer is in the
+ * top shelf on a show or film, that card.
+ */
+internal data class BackdropArt(val app: LauncherApp, val title: MediaItem? = null)
+
+/**
+ * Everything behind the top of Home, in one place, as far as [mode] allows:
+ *  - [AppBackdrop]: the highlighted app's colour or show, or the highlighted card's own picture;
+ *  - [LiveBackdrop]: a muted live picture while Live TV (or On Now) is highlighted.
+ * Both sit behind the rows, so nothing on Home moves as they come and go.
+ */
+@Composable
+internal fun HomeBackdrop(
+    mode: BackdropMode,
+    art: BackdropArt?,
+    artActive: Boolean,
+    showArtFor: (LauncherApp) -> String?,
+    loadArtwork: suspend (LauncherApp) -> AppArtwork,
+    channel: PreviewChannel?,
+    liveActive: Boolean,
+    onLiveStatus: (PlaybackStatus) -> Unit,
+    liveModifier: Modifier,
+) {
+    AppBackdrop(art, artActive && mode == BackdropMode.EVERYTHING, showArtFor, loadArtwork)
+    LiveBackdrop(channel, liveActive && mode != BackdropMode.OFF, onLiveStatus, liveModifier)
+}
 
 /**
  * The full-screen picture behind Home, for the highlighted favorite (Live TV has its own live
  * picture instead, in [LiveBackdrop]):
- *  - an app that shares shows: its first show's artwork, softened so the cards on top stay clear;
+ *  - a show or film highlighted in the top shelf: its own picture (a poster is softened instead,
+ *    as a tall picture cropped to the screen would be all forehead);
+ *  - an app that shares shows (or has Popular titles): its first one's artwork, softened so the
+ *    cards on top stay clear;
  *  - any other app: a wash in its own colour;
  *  - the wallpaper still shows through at the bottom, where the app rows sit.
  *
@@ -45,35 +85,54 @@ import kotlinx.coroutines.withContext
  * nothing is blurred live: live blur is what made a TV stick slow before.
  */
 @Composable
-internal fun AppBackdrop(
-    app: LauncherApp?,
+private fun AppBackdrop(
+    art: BackdropArt?,
     active: Boolean,
     showArtFor: (LauncherApp) -> String?,
     loadArtwork: suspend (LauncherApp) -> AppArtwork,
     modifier: Modifier = Modifier,
 ) {
-    val shown = active && app != null && !app.isLiveTv
+    val target = art?.takeUnless { it.app.isLiveTv }
+    val shown = active && target != null
+    // Waits for the viewer to stop on something, so sweeping along a row doesn't load and fade a
+    // picture for every card passed. Showing the first one, and hiding, happen at once.
+    var settled by remember { mutableStateOf(target) }
+    LaunchedEffect(target) {
+        if (target != null && settled != null) delay(SettleDelay)
+        settled = target
+    }
     val alpha by animateFloatAsState(if (shown) 1f else 0f, tween(if (shown) 500 else 300), label = "backdrop")
     if (alpha == 0f && !shown) return
     Box(modifier.fillMaxSize().graphicsLayer { this.alpha = alpha }.fadeBottom()) {
-        Crossfade(targetState = app?.takeUnless { it.isLiveTv }, animationSpec = tween(450), label = "backdropApp") { target ->
-            if (target != null) BackdropLayer(target, showArtFor(target), loadArtwork)
+        Crossfade(targetState = settled, animationSpec = tween(450), label = "backdropApp") { shownArt ->
+            if (shownArt != null) BackdropLayer(shownArt.app, shownArt.title, showArtFor(shownArt.app), loadArtwork)
         }
     }
 }
 
+private val SettleDelay = 400.milliseconds
+
 @Composable
-private fun BackdropLayer(app: LauncherApp, showArt: String?, loadArtwork: suspend (LauncherApp) -> AppArtwork) {
+private fun BackdropLayer(app: LauncherApp, title: MediaItem?, showArt: String?, loadArtwork: suspend (LauncherApp) -> AppArtwork) {
     val context = LocalContext.current
     val artwork = rememberArtwork(app, loadArtwork)
     val light = ThemeState.palette.isLight
     val tint = (if (app.isFolder) Accent else artwork?.tint) ?: Color(0xFF4A5B7D)
 
-    val show by produceState<ImageBitmap?>(null, showArt) {
-        value = showArt?.let { uri ->
-            Softened.get("show:$uri") { RemoteImages.load(context, uri, maxWidth = 640)?.let { soften(it, 48) } }
+    val titleArt = title?.imageUri
+    val wide = title != null && title.aspect >= 1.2f
+    val show by produceState<ImageBitmap?>(null, titleArt, showArt) {
+        value = when {
+            // The card's own picture, from the same cache and at the same size as the card on
+            // screen, so it costs no extra download or memory.
+            titleArt != null && wide -> RemoteImages.load(context, titleArt)
+            titleArt != null -> Softened.get("show:$titleArt") { RemoteImages.load(context, titleArt)?.let { soften(it, 48) } }
+            showArt != null -> Softened.get("show:$showArt") { RemoteImages.load(context, showArt)?.let { soften(it, 48) } }
+            else -> null
         }
     }
+    // Fades in over the colour once loaded, rather than popping.
+    val showAlpha by animateFloatAsState(if (show != null) 0.9f else 0f, tween(350), label = "backdropShow")
     Box(Modifier.fillMaxSize()) {
         // The app's colour: deep (or, in Daylight, pale) across the screen, with a soft glow of
         // its brighter shade from the top right. A blurred banner was tried here, but most
@@ -101,22 +160,23 @@ private fun BackdropLayer(app: LauncherApp, showArt: String?, loadArtwork: suspe
                     )
                 },
         )
-        // A show's own picture, when the app shares one, covers the colour.
+        // A show's own picture, when there is one, covers the colour.
         show?.let {
             Image(
                 it,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 filterQuality = FilterQuality.Low,
-                alpha = 0.9f,
+                alpha = showAlpha,
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        // Keeps the clock, the shelf and the cards readable on any picture, in either theme.
+        // Keeps the clock, the shelf and the cards readable on any picture, in either theme. A
+        // sharp picture, with detail right behind the status row, gets a little more at the top.
         Box(
             Modifier.fillMaxSize().background(
                 Brush.verticalGradient(
-                    0f to Scrim.copy(alpha = 0.45f),
+                    0f to Scrim.copy(alpha = if (wide && show != null) 0.55f else 0.45f),
                     0.5f to Scrim.copy(alpha = if (show != null) 0.35f else 0.15f),
                     1f to Scrim.copy(alpha = 0.25f),
                 )
@@ -125,9 +185,13 @@ private fun BackdropLayer(app: LauncherApp, showArt: String?, loadArtwork: suspe
     }
 }
 
-/** Softened copies of artwork, made once and kept. */
+/**
+ * Softened copies of artwork, made once and kept: a handful (a wide one is under 1 MB, a poster
+ * about 2 MB), enough to go back and forth along the favorites without remaking them, without
+ * holding on to memory a TV stick needs.
+ */
 private object Softened {
-    private val cache = object : LruCache<String, ImageBitmap>(12 * 1024 * 1024) {
+    private val cache = object : LruCache<String, ImageBitmap>(6 * 1024 * 1024) {
         override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
     }
 

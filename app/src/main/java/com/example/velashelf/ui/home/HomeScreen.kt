@@ -767,6 +767,8 @@ fun HomeScreen(
     LaunchedEffect(recents.firstOrNull()?.id) { rowState("shelf:recents").scrollToItem(0) }
     LaunchedEffect(onNow.firstOrNull()?.channel?.url) { rowState("shelf:onnow").scrollToItem(0) }
     var shelfFocused by remember { mutableStateOf(false) }
+    // The show or film highlighted in the top shelf, for the picture behind Home; null outside it.
+    var shelfItem by remember { mutableStateOf<MediaItem?>(null) }
     val liveShown = liveTvFocused || (shelfFocused && shelfContent == ShelfContent.OnNow)
 
     val ambientApp =allTiles.firstOrNull { it.id == lastFocusedId } ?: state.dock.firstOrNull()
@@ -826,20 +828,22 @@ fun HomeScreen(
 
         // The highlighted favorite's picture fills the screen behind everything, as long as the
         // top of Home is in view (scrolled down to the apps, the wallpaper takes over again).
-        AppBackdrop(
-            app = shelfApp,
+        // In the top shelf, the highlighted show or film's own picture takes over.
+        HomeBackdrop(
+            mode = look.backdrop,
+            art = shelfApp?.let { BackdropArt(it, shelfItem?.takeIf { shelfFocused }) },
             // Only with the Favorites row on Home: its highlighted app is what the picture is of.
-            active = !idle && topInView && favoritesIndex >= 0,
-            showArtFor = { app -> shelfItemsFor(app).firstOrNull()?.imageUri },
+            artActive = !idle && topInView && favoritesIndex >= 0,
+            // Its own shows first, then (not for kids viewers: [popular] is empty for them) what's popular on it.
+            showArtFor = { app ->
+                shelfItemsFor(app).firstOrNull()?.imageUri ?: popular[app.packageName]?.firstOrNull()?.imageUri
+            },
             loadArtwork = loadArtwork,
-        )
-
-        LiveBackdrop(
             channel = previewChannel,
             // Not while Home has faded to the wallpaper: nobody would see it.
-            active = liveShown && !idle && !previewPaused,
-            onStatus = { liveStatus = it },
-            modifier = Modifier.fillMaxWidth().height(maxHeight * 0.62f),
+            liveActive = liveShown && !idle && !previewPaused,
+            onLiveStatus = { liveStatus = it },
+            liveModifier = Modifier.fillMaxWidth().height(maxHeight * 0.62f),
         )
 
         LazyVerticalGrid(
@@ -900,7 +904,10 @@ fun HomeScreen(
 
                     // Always the same height, so the rows below don't move as favorites change.
                     Entry.Shelf -> Box(
-                        Modifier.fillMaxWidth().bleedHorizontal(SidePadding).height(ShelfHeight).then(releaseOnFocus).onFocusChanged { shelfFocused = it.hasFocus },
+                        Modifier.fillMaxWidth().bleedHorizontal(SidePadding).height(ShelfHeight).then(releaseOnFocus).onFocusChanged {
+                            shelfFocused = it.hasFocus
+                            if (!it.hasFocus) shelfItem = null
+                        },
                         contentAlignment = Alignment.CenterStart,
                     ) {
                         // Keyed by what the shelf shows rather than by the app, so moving between
@@ -935,6 +942,7 @@ fun HomeScreen(
                                                 { if (app != null) onTileClick(app) },
                                                 ShelfCardHeight, featureFirst = true, compact = true,
                                                 openHint = "Press OK to open ${app?.label.orEmpty()}",
+                                                onFocusedItem = { shelfItem = it },
                                             )
                                         }
                                     }
@@ -948,6 +956,7 @@ fun HomeScreen(
                                             MediaRow(
                                                 items, rowState("shelf:${content.appId}"), SidePadding, ShelfGap,
                                                 actions.onOpenMedia, ShelfCardHeight, featureFirst = true, compact = true,
+                                                onFocusedItem = { shelfItem = it },
                                             )
                                         }
                                     }

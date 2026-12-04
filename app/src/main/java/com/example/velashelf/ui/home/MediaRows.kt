@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -75,6 +76,8 @@ internal fun MediaRow(
     compact: Boolean = false,
     /** What OK does, for the featured card, when it doesn't play the item itself (it opens the app). */
     openHint: String? = null,
+    /** Told which card is highlighted, as the viewer moves along the row. */
+    onFocusedItem: ((MediaItem) -> Unit)? = null,
 ) {
     LazyRow(
         state = state,
@@ -83,15 +86,19 @@ internal fun MediaRow(
         horizontalArrangement = Arrangement.spacedBy(gap),
     ) {
         itemsIndexed(items, key = { _, it -> it.id }) { i, item ->
-            MediaCard(item, cardHeight, featured = featureFirst && i == 0, oneLine = compact, openHint = openHint, onClick = { onOpen(item) })
+            MediaCard(
+                item, cardHeight, featured = featureFirst && i == 0, oneLine = compact, openHint = openHint,
+                onFocused = onFocusedItem?.let { { it(item) } }, onClick = { onOpen(item) },
+            )
         }
     }
 }
 
 @Composable
-private fun MediaCard(item: MediaItem, height: Dp, featured: Boolean = false, oneLine: Boolean = false, openHint: String? = null, onClick: () -> Unit) {
+private fun MediaCard(item: MediaItem, height: Dp, featured: Boolean = false, oneLine: Boolean = false, openHint: String? = null, onFocused: (() -> Unit)? = null, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    if (onFocused != null) LaunchedEffect(focused) { if (focused) onFocused() }
     val labelAlpha by animateFloatAsState(if (focused) 1f else 0.0f, label = "mediaLabel")
     val pulse = focusPulse(focused)
     // Posters keep their own shape; anything very tall or very wide is clamped.

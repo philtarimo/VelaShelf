@@ -125,6 +125,13 @@ enum class HomeClock(val title: String, val description: String) {
     OFF("Off", "No clock on Home"),
 }
 
+/** What fills the top of Home behind the rows: pictures of what's highlighted, or just the wallpaper. */
+enum class BackdropMode(val title: String, val description: String) {
+    EVERYTHING("Everything", "The highlighted app's colour or show, the highlighted card's picture, and Live TV"),
+    LIVE_TV("Live TV Only", "A muted live picture while Live TV is highlighted; the wallpaper otherwise"),
+    OFF("Off", "Always the wallpaper. Lightest on slower TV boxes"),
+}
+
 enum class ThemeMode(val title: String, val description: String) {
     NIGHT("Night", "Dark glass and light text"),
     DAYLIGHT("Daylight", "Bright glass and dark text, for sunny rooms"),
@@ -208,6 +215,7 @@ data class AppearancePrefs(
     /** How much the wallpaper is darkened (or lightened in Daylight), 0-80 %. */
     val dim: Int = 45,
     val homeClock: HomeClock = HomeClock.CORNER,
+    val backdrop: BackdropMode = BackdropMode.EVERYTHING,
     /** A soft tick when moving and selecting with the remote. */
     val clickSounds: Boolean = false,
 )

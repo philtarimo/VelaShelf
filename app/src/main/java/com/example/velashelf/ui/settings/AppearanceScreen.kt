@@ -29,6 +29,7 @@ import com.example.velashelf.data.AppsLayout
 import com.example.velashelf.data.BoxSize
 import com.example.velashelf.data.FocusZoom
 import com.example.velashelf.data.IconPackInfo
+import com.example.velashelf.data.BackdropMode
 import com.example.velashelf.data.HomeClock
 import com.example.velashelf.data.IconShape
 import com.example.velashelf.data.ThemeMode
@@ -83,6 +84,14 @@ fun AppearanceScreen(
             OptionRow(
                 "Home Clock", HomeClock.entries, look.homeClock, { it.title },
                 onPick = { c -> vm.updateLook { it.copy(homeClock = c) } },
+                describe = { it.description },
+            )
+        }
+
+        SettingsSection("Backdrop") {
+            OptionRow(
+                "Behind the Top of Home", BackdropMode.entries, look.backdrop, { it.title },
+                onPick = { b -> vm.updateLook { it.copy(backdrop = b) } },
                 describe = { it.description },
             )
         }
