@@ -31,6 +31,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -80,6 +82,8 @@ internal fun MediaRow(
     onFocusedItem: ((MediaItem) -> Unit)? = null,
     /** A long press on a card (a series or film's own page). */
     onLongPress: ((MediaItem) -> Unit)? = null,
+    /** Attached to the first card, for a screen that sends focus straight to it. */
+    firstFocus: FocusRequester? = null,
 ) {
     LazyRow(
         state = state,
@@ -92,13 +96,14 @@ internal fun MediaRow(
                 item, cardHeight, featured = featureFirst && i == 0, oneLine = compact, openHint = openHint,
                 onFocused = onFocusedItem?.let { { it(item) } }, onClick = { onOpen(item) },
                 onLongClick = onLongPress?.let { { it(item) } },
+                focus = firstFocus?.takeIf { i == 0 },
             )
         }
     }
 }
 
 @Composable
-private fun MediaCard(item: MediaItem, height: Dp, featured: Boolean = false, oneLine: Boolean = false, openHint: String? = null, onFocused: (() -> Unit)? = null, onClick: () -> Unit, onLongClick: (() -> Unit)? = null) {
+private fun MediaCard(item: MediaItem, height: Dp, featured: Boolean = false, oneLine: Boolean = false, openHint: String? = null, onFocused: (() -> Unit)? = null, onClick: () -> Unit, onLongClick: (() -> Unit)? = null, focus: FocusRequester? = null) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     if (onFocused != null) LaunchedEffect(focused) { if (focused) onFocused() }
@@ -112,7 +117,7 @@ private fun MediaCard(item: MediaItem, height: Dp, featured: Boolean = false, on
             onClick = onClick,
             onLongClick = onLongClick,
             interactionSource = interaction,
-            modifier = Modifier.fillMaxWidth().height(height),
+            modifier = Modifier.fillMaxWidth().height(height).then(if (focus != null) Modifier.focusRequester(focus) else Modifier),
             shape = ClickableSurfaceDefaults.shape(TileShape),
             scale = TvFocus.scale(LocalLook.current.focusZoom.scale),
             border = tileBorder(),

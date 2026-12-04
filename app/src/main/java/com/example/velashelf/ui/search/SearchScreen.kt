@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 
@@ -32,6 +32,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -134,6 +136,17 @@ fun SearchScreen(
         titlesFor = q
     }
 
+    // Down from the search line goes to the first thing in the top row, not whatever card happens
+    // to sit under the middle of the line.
+    val firstResult = remember { FocusRequester() }
+    val top = when {
+        q.isEmpty() -> "watchlist".takeIf { watchlist.isNotEmpty() }
+        appHits.isNotEmpty() -> "apps"
+        channelHits.isNotEmpty() -> "channels"
+        titleHits.isNotEmpty() -> "titles"
+        else -> null
+    }
+
     Column(Modifier.fillMaxSize().padding(top = 56.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = Side + 4.dp), verticalAlignment = Alignment.CenterVertically) {
             TvTextField(
@@ -141,7 +154,7 @@ fun SearchScreen(
                 onValueChange = { query = it.take(64) },
                 placeholder = if (titlesOn) "Apps, channels, series and films" else "Apps and channels",
                 focusRequester = field,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).focusProperties { if (top != null) down = firstResult },
             )
             if (canSpeak) {
                 Spacer(Modifier.width(16.dp))
@@ -161,7 +174,7 @@ fun SearchScreen(
                         MediaRow(
                             watchlist.map { it.title.toMediaItem() }, rememberLazyListState(), Side, 24.dp,
                             { item -> watchlist.firstOrNull { it.title.key == item.id }?.let { onOpenTitle(it.title) } },
-                            cardHeight = 150.dp, compact = true,
+                            cardHeight = 150.dp, compact = true, firstFocus = firstResult,
                         )
                     }
                 } else item("hint") {
@@ -182,14 +195,15 @@ fun SearchScreen(
                         contentPadding = PaddingValues(horizontal = Side, vertical = 14.dp),
                         horizontalArrangement = Arrangement.spacedBy(24.dp),
                     ) {
-                        items(appHits, key = { it.id }) { app ->
+                        itemsIndexed(appHits, key = { _, it -> it.id }) { i, app ->
+                            val own = remember { FocusRequester() }
                             AppTile(
                                 app = app,
                                 loadArtwork = loadArtwork,
                                 onClick = { onLaunch(app) },
                                 onLongClick = {},
                                 onFocused = {},
-                                focusRequester = remember { FocusRequester() },
+                                focusRequester = if (i == 0 && top == "apps") firstResult else own,
                                 modifier = Modifier.width(240.dp),
                                 locked = app.id in lockedApps,
                             )
@@ -204,7 +218,9 @@ fun SearchScreen(
                         contentPadding = PaddingValues(horizontal = Side, vertical = 14.dp),
                         horizontalArrangement = Arrangement.spacedBy(20.dp),
                     ) {
-                        items(channelHits, key = { it.first.url }) { (channel, on) -> ChannelCard(channel, on) { onWatchChannel(channel) } }
+                        itemsIndexed(channelHits, key = { _, it -> it.first.url }) { i, (channel, on) ->
+                            ChannelCard(channel, on, if (i == 0 && top == "channels") Modifier.focusRequester(firstResult) else Modifier) { onWatchChannel(channel) }
+                        }
                     }
                 }
             }
@@ -215,6 +231,7 @@ fun SearchScreen(
                         titleHits.map { it.toMediaItem() }, rememberLazyListState(), Side, 24.dp,
                         { item -> titleHits.firstOrNull { it.key == item.id }?.let(onOpenTitle) },
                         cardHeight = 150.dp, compact = true,
+                        firstFocus = firstResult.takeIf { top == "titles" },
                     )
                 }
             }
@@ -233,10 +250,10 @@ fun SearchScreen(
 
 /** "4.1  WRAL" with what's on now under it. */
 @Composable
-private fun ChannelCard(channel: Channel, on: String?, onClick: () -> Unit) {
+private fun ChannelCard(channel: Channel, on: String?, modifier: Modifier, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        modifier = Modifier.width(300.dp),
+        modifier = modifier.width(300.dp),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
         scale = TvFocus.scale(1.05f),
         glow = TvFocus.glow(14.dp),

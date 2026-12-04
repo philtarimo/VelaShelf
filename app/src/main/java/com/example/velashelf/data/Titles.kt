@@ -47,6 +47,7 @@ data class Title(
  */
 object Titles {
     private const val TAG = "Titles"
+    private const val MIN_VOTES = 10
 
     /** Titles seen lately (popular rows, searches), by [Title.key], so a card can open its page. */
     private val seen = ConcurrentHashMap<String, Title>()
@@ -68,14 +69,19 @@ object Titles {
             runCatching {
                 val body = get("/3/search/multi?query=${URLEncoder.encode(q, "UTF-8")}&language=$language&page=1")
                 val results = JSONObject(body).optJSONArray("results") ?: return@runCatching emptyList()
-                (0 until results.length()).mapNotNull { i ->
+                val found = (0 until results.length()).mapNotNull { i ->
                     val o = results.optJSONObject(i) ?: return@mapNotNull null
-                    when (o.optString("media_type")) {
+                    val title = when (o.optString("media_type")) {
                         "tv" -> parse(o, series = true)
                         "movie" -> parse(o, series = false)
                         else -> null // people
                     }
-                }.filter { it.image != null }.onEach(::remember)
+                    title?.takeIf { it.image != null }?.let { it to o.optInt("vote_count") }
+                }
+                // Titles hardly anyone has heard of (a handful of votes on TMDB) only clutter the row
+                // when any known one matches; with nothing better, they stay.
+                val known = found.filter { it.second >= MIN_VOTES }
+                known.ifEmpty { found }.map { it.first }.onEach(::remember)
             }.onFailure { Log.d(TAG, "search failed: ${it.message}") }.getOrDefault(emptyList())
         }
     }
