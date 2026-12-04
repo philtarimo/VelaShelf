@@ -48,38 +48,50 @@ class PhoneApps(private val context: Context) {
             ApkInstaller.askToAllow(context)
             return fail("Allow VelaShelf to install apps on the TV's screen, then send it again.", 403)
         }
-        val file = File(context.cacheDir, "from-phone.apk")
-        val size = request.length.coerceAtLeast(1)
-        var shown = -1
-        val complete = file.outputStream().use { out ->
-            request.copyBody(out, MAX_BYTES) { read ->
-                val percent = (read * 100 / size).toInt()
-                if (percent != shown) {
-                    shown = percent
-                    _status.value = Status.Receiving(name, percent)
+        // A file of its own, so two phones sending at once can't write into each other's.
+        val file = File.createTempFile("from-phone-", ".apk", context.cacheDir)
+        // Whatever happens, the upload doesn't stay behind: an app can run to gigabytes, and the
+        // installer keeps its own copy of one it takes.
+        try {
+            val size = request.length.coerceAtLeast(1)
+            var shown = -1
+            val complete = try {
+                file.outputStream().use { out ->
+                    request.copyBody(out, MAX_BYTES) { read ->
+                        val percent = (read * 100 / size).toInt()
+                        if (percent != shown) {
+                            shown = percent
+                            _status.value = Status.Receiving(name, percent)
+                        }
+                    }
                 }
+            } catch (e: java.io.IOException) {
+                false // the phone went quiet or left the Wi-Fi part-way
             }
+            if (!complete) return fail("The file didn't arrive in full. Try sending it again.")
+            // Only an Android app goes on to the installer.
+            val info = runCatching { context.packageManager.getPackageArchiveInfo(file.path, 0) }.getOrNull()
+                ?: return fail("$name isn't an Android app.", 415)
+            val label = info.applicationInfo?.let { app ->
+                app.sourceDir = file.path
+                app.publicSourceDir = file.path
+                runCatching { app.loadLabel(context.packageManager).toString() }.getOrNull()
+            } ?: info.packageName
+            if (!ApkInstaller.install(context, file, ApkInstaller.JOB_PHONE)) return fail("Android's installer didn't take $label.")
+            _status.value = Status.Confirming(label)
+            return Response.json(JSONObject().put("ok", true).put("app", label).toString())
+        } finally {
+            file.delete()
         }
-        if (!complete) return fail("The file didn't arrive in full. Try sending it again.")
-        // Only an Android app goes on to the installer.
-        val info = runCatching { context.packageManager.getPackageArchiveInfo(file.path, 0) }.getOrNull()
-            ?: return fail("$name isn't an Android app.", 415)
-        val label = info.applicationInfo?.let { app ->
-            app.sourceDir = file.path
-            app.publicSourceDir = file.path
-            runCatching { app.loadLabel(context.packageManager).toString() }.getOrNull()
-        } ?: info.packageName
-        val handedOver = ApkInstaller.install(context, file, ApkInstaller.JOB_PHONE)
-        // The installer keeps its own copy.
-        file.delete()
-        if (!handedOver) return fail("Android's installer didn't take $label.")
-        _status.value = Status.Confirming(label)
-        return Response.json(JSONObject().put("ok", true).put("app", label).toString())
     }
 
     val address: String? get() = server.address
 
-    fun start() = server.start()
+    fun start() {
+        // Leftovers from a time VelaShelf was closed mid-upload.
+        context.cacheDir.listFiles { f -> f.name.startsWith("from-phone-") && f.name.endsWith(".apk") }?.forEach { it.delete() }
+        server.start()
+    }
 
     fun stop() = server.stop()
 

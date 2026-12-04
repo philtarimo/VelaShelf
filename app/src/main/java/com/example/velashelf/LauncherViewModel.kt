@@ -308,7 +308,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             store.watchlist.map { list -> list.map { it.title }.filter { it.series } }.distinctUntilChanged().collectLatest { series ->
                 while (true) {
-                    latestEpisodes.value = series.mapNotNull { title -> Titles.latestEpisode(title)?.let { title.key to it } }.toMap()
+                    // A lookup that fails (offline, proxy down) keeps what was known, so New Episode
+                    // tags don't vanish until the next round.
+                    val before = latestEpisodes.value
+                    latestEpisodes.value = series.mapNotNull { title -> (Titles.latestEpisode(title) ?: before[title.key])?.let { title.key to it } }.toMap()
                     delay(3.hours)
                 }
             }

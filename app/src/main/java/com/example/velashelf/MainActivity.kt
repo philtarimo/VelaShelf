@@ -49,10 +49,13 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MonotonicFrameClock
+import androidx.compose.runtime.PausableMonotonicFrameClock
 import androidx.compose.runtime.Recomposer
 import androidx.compose.ui.platform.AndroidUiDispatcher
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CoroutineStart
 import com.example.velashelf.ui.components.Access
@@ -222,10 +225,25 @@ class MainActivity : ComponentActivity() {
         }
         // The window's own recomposer, carrying ReducedMotion, so Reduce Motion reaches every
         // animation (dialogs included) without each one having to ask.
-        val recomposer = Recomposer(AndroidUiDispatcher.CurrentThread + ReducedMotion)
-        lifecycleScope.launch(AndroidUiDispatcher.CurrentThread + ReducedMotion, start = CoroutineStart.UNDISPATCHED) {
+        // Like the one Compose would make, it stops taking frames while VelaShelf is out of sight,
+        // so Home's animations (Flowing Colours…) don't run behind the app being watched.
+        val ui = AndroidUiDispatcher.CurrentThread
+        val frames = PausableMonotonicFrameClock(ui[MonotonicFrameClock]!!)
+        val recomposerContext = ui + frames + ReducedMotion
+        val recomposer = Recomposer(recomposerContext)
+        lifecycleScope.launch(recomposerContext, start = CoroutineStart.UNDISPATCHED) {
             recomposer.runRecomposeAndApplyChanges()
         }
+        lifecycle.addObserver(
+            LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_START -> frames.resume()
+                    Lifecycle.Event.ON_STOP -> frames.pause()
+                    Lifecycle.Event.ON_DESTROY -> recomposer.cancel()
+                    else -> Unit
+                }
+            },
+        )
         setContent(parent = recomposer) {
             val look by viewModel.appearance.collectAsStateWithLifecycle()
             LaunchedEffect(look.reduceMotion, look.boldFocus) {
@@ -336,7 +354,7 @@ class MainActivity : ComponentActivity() {
         }
 
         // A fresh install opens on setup, once.
-        LaunchedEffect(Unit) { if (vm.setupNeeded()) push(Screen.Setup) }
+        LaunchedEffect(Unit) { if (Screen.Setup !in backStack && vm.setupNeeded()) push(Screen.Setup) }
 
         fun openSearch() {
             backStack.removeAll { it == Screen.Search || it == Screen.Title }

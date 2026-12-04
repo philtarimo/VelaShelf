@@ -43,26 +43,34 @@ object ApkInstaller {
     }
 
     /** Starts installing [apk]; false if Android's installer wouldn't take it. Call off the main thread. */
-    fun install(context: Context, apk: File, job: String): Boolean = runCatching {
+    fun install(context: Context, apk: File, job: String): Boolean {
         _answer.value = null
         val installer = context.packageManager.packageInstaller
-        val id = installer.createSession(PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL))
-        installer.openSession(id).use { session ->
-            session.openWrite("app.apk", 0, apk.length()).use { out ->
-                apk.inputStream().use { it.copyTo(out) }
-                session.fsync(out)
+        var id = -1
+        return runCatching {
+            id = installer.createSession(PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL))
+            installer.openSession(id).use { session ->
+                session.openWrite("app.apk", 0, apk.length()).use { out ->
+                    apk.inputStream().use { it.copyTo(out) }
+                    session.fsync(out)
+                }
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+                val status = PendingIntent.getBroadcast(
+                    context,
+                    job.hashCode(),
+                    Intent(context, UpdateReceiver::class.java).putExtra(EXTRA_JOB, job),
+                    flags,
+                )
+                session.commit(status.intentSender)
             }
-            val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
-            val status = PendingIntent.getBroadcast(
-                context,
-                job.hashCode(),
-                Intent(context, UpdateReceiver::class.java).putExtra(EXTRA_JOB, job),
-                flags,
-            )
-            session.commit(status.intentSender)
+            true
+        }.getOrElse {
+            Log.w(TAG, "install failed", it)
+            // A half-written session would hold its copy of the app in Android's staging area.
+            if (id >= 0) runCatching { installer.abandonSession(id) }
+            false
         }
-        true
-    }.onFailure { Log.w(TAG, "install failed", it) }.getOrDefault(false)
+    }
 
     internal fun answered(context: Context, job: String, status: Int, message: String?) {
         _answer.value = Answer(job, status, message)

@@ -77,8 +77,16 @@ class LanServer(private val name: String, private val handle: (Request) -> Respo
         }
     }
 
-    /** The code every request needs; it's part of [address]. */
-    val code = (1..6).map { "abcdefghjkmnpqrstuvwxyz23456789".random() }.joinToString("")
+    /**
+     * The code every request needs; it's part of [address]. Eight characters from a secure random
+     * source: some 850 billion possibilities, and [MAX_WRONG_CODES] guesses before the page shuts.
+     */
+    val code: String = java.security.SecureRandom().let { random ->
+        (1..8).map { CODE_LETTERS[random.nextInt(CODE_LETTERS.length)] }.joinToString("")
+    }
+
+    /** Requests that came with a code, but the wrong one. */
+    private val wrongCodes = java.util.concurrent.atomic.AtomicInteger()
 
     /** The address to open on the phone, or null if the TV has no network address. */
     var address: String? = null
@@ -120,7 +128,17 @@ class LanServer(private val name: String, private val handle: (Request) -> Respo
             val query = target.substringAfter('?', "").split('&').filter { it.isNotEmpty() }.associate {
                 URLDecoder.decode(it.substringBefore('='), "UTF-8") to URLDecoder.decode(it.substringAfter('=', ""), "UTF-8")
             }
-            val response = if (query["k"] != code) {
+            val given = query["k"]
+            val response = if (given != code) {
+                // Someone trying codes: after a few dozen wrong ones the page closes, and the TV's
+                // dialog has to be opened again (with a new code) to use it. A request with no
+                // code at all, like a browser's favicon.ico, isn't a guess.
+                if (given != null && wrongCodes.incrementAndGet() >= MAX_WRONG_CODES) {
+                    Log.w(name, "too many wrong codes; closing")
+                    respond(out, Response.text(403, "Closed after too many wrong codes. Open the page again from the TV."))
+                    stop()
+                    return
+                }
                 Response.text(403, "This page needs the code shown on the TV.")
             } else {
                 handle(Request(method, target.substringBefore('?'), query, head, input))
@@ -163,6 +181,10 @@ class LanServer(private val name: String, private val handle: (Request) -> Respo
     }.getOrNull()
 
     companion object {
+        /** No look-alikes (0/o, 1/l/i), so the code can be typed from the screen too. */
+        private const val CODE_LETTERS = "abcdefghjkmnpqrstuvwxyz23456789"
+        private const val MAX_WRONG_CODES = 30
+
         /** [text] made safe to put inside HTML. */
         fun escape(text: String) = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
