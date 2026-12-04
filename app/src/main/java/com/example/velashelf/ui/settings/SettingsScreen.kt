@@ -106,7 +106,7 @@ private val accents: Map<Screen, SettingsAccent> = mapOf(
 
 /** The accent for a Settings page (pages opened from another area take that area's), or null. */
 fun settingsAccentFor(screen: Screen): SettingsAccent? = when (screen) {
-    Screen.GalleryBrowse -> accents[Screen.Ambient]
+    Screen.GalleryBrowse, Screen.MyPhotos -> accents[Screen.Ambient]
     Screen.Forecast -> accents[Screen.Weather]
     else -> accents[screen]
 }

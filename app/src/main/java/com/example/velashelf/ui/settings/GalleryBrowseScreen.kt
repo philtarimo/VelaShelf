@@ -93,7 +93,10 @@ import kotlinx.coroutines.launch
 
 /**
  * Browse the Gallery: every collection's pictures before choosing it, a ★ on the ones you like
- * (which make up My Favourites), and your own photos, added from this TV or sent from a phone.
+ * (which make up My Favourites), and your own photos among them as one more collection.
+ *
+ * With [photosOnly] it's My Photos instead: just your own photos, and where you add them, sent
+ * from a phone or picked on this TV.
  */
 @Composable
 fun GalleryBrowseScreen(
@@ -101,13 +104,14 @@ fun GalleryBrowseScreen(
     /** Opens the TV's file picker; false if this TV has none. */
     onAddFromTv: () -> Boolean,
     onPreview: () -> Unit,
+    photosOnly: Boolean = false,
 ) {
     val prefs by vm.ambient.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // "Your Wallpaper" is the Home picture, not a set to browse.
-    val tabs = remember { GallerySource.entries.filter { it != GallerySource.WALLPAPER } }
-    var tab by remember { mutableStateOf(prefs.gallerySource.takeIf { it in tabs } ?: GallerySource.MUSEUM) }
+    val tabs = remember { if (photosOnly) listOf(GallerySource.PHOTOS) else GallerySource.entries.filter { it != GallerySource.WALLPAPER } }
+    var tab by remember { mutableStateOf(prefs.gallerySource.takeIf { it in tabs } ?: tabs.first()) }
     val changes by GalleryLibrary.changes.collectAsState()
     val own = GalleryLibrary.folderFor(context, tab) != null
     // Online collections are fetched once per visit to the tab; your own ones follow every change.
@@ -133,13 +137,24 @@ fun GalleryBrowseScreen(
     var phoneOpened by remember { mutableStateOf(false) }
     LaunchedEffect(phone) { if (!phone && phoneOpened) phoneButton.requestFocusSafely() }
     val firstTab = remember { FocusRequester() }
-    LaunchedEffect(Unit) { firstTab.requestFocusSafely() }
+    LaunchedEffect(Unit) { (if (photosOnly) phoneButton else firstTab).requestFocusSafely() }
     val showing = prefs.style == AmbientStyle.GALLERY && prefs.gallerySource == tab
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().padding(start = 64.dp, end = 64.dp, top = 40.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Browse the Gallery", style = MaterialTheme.typography.headlineMedium, color = TextPrimary, modifier = Modifier.weight(1f))
+                SettingsHeader(
+                    if (photosOnly) "My Photos" else "Browse the Gallery",
+                    if (photosOnly) {
+                        when (val n = items?.size) {
+                            null -> "Your own pictures, kept on this TV only"
+                            0 -> "None yet · your own pictures, kept on this TV only"
+                            1 -> "1 photo · kept on this TV only"
+                            else -> "$n photos · kept on this TV only"
+                        }
+                    } else "Look through each collection, and star the pictures you love",
+                    Modifier.weight(1f),
+                )
                 GlassButton(
                     if (showing) "Showing These" else "Use These Pictures",
                     onClick = { vm.setAmbient(prefs.copy(style = AmbientStyle.GALLERY, gallerySource = tab)) },
@@ -149,7 +164,7 @@ fun GalleryBrowseScreen(
                 GlassButton("Start Screensaver", onClick = onPreview, icon = Icons.Filled.PlayArrow)
             }
             Spacer(Modifier.height(18.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
+            if (!photosOnly) LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
                 items(tabs, key = { it.name }) { source ->
                     Chip(
                         source.title,
@@ -162,12 +177,16 @@ fun GalleryBrowseScreen(
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (noPicker && tab == GallerySource.PHOTOS) "This TV has no file picker. Send photos from your phone instead." else tab.description,
+                    when {
+                    noPicker && photosOnly -> "This TV has no file picker. Send photos from your phone instead."
+                    photosOnly -> "Send photos from your phone over your home Wi-Fi, or pick them on this TV. They're resized to suit the TV."
+                    else -> tab.description
+                },
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextSecondary,
                     modifier = Modifier.weight(1f),
                 )
-                if (tab == GallerySource.PHOTOS) {
+                if (photosOnly) {
                     GlassButton(
                         "Send from Your Phone",
                         onClick = {
@@ -188,7 +207,8 @@ fun GalleryBrowseScreen(
                 list.isEmpty() -> Message(
                     when (tab) {
                         GallerySource.FAVOURITES -> "No favourites yet. Open any picture in the other collections and choose Add to Favourites."
-                        GallerySource.PHOTOS -> "No photos yet. Send some from your phone, or add them from this TV."
+                        GallerySource.PHOTOS -> if (photosOnly) "No photos yet. Send some from your phone, or add them from this TV."
+                        else "No photos yet. Add your own in Screensaver › My Photos."
                         else -> "Couldn't reach the collection. Check the TV's internet connection."
                     }
                 )
@@ -248,16 +268,19 @@ private fun Message(text: String) {
 
 @Composable
 private fun Chip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    // In the page's colour, like the rest of Settings.
+    val tint = com.example.velashelf.ui.components.LocalFocusTint.current ?: Accent
     Surface(
         onClick = onClick,
         modifier = modifier,
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
         scale = TvFocus.scale(1.05f),
+        glow = TvFocus.glow(14.dp, tint.copy(alpha = 0.45f)),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (selected) Accent.copy(alpha = 0.35f) else GlassFill,
-            focusedContainerColor = GlassFillFocused,
+            containerColor = if (selected) tint.copy(alpha = 0.35f) else GlassFill,
+            focusedContainerColor = androidx.compose.ui.graphics.lerp(Color(0xFF1B1F2A), tint, 0.45f),
             contentColor = if (selected) TextPrimary else TextSecondary,
-            focusedContentColor = TextPrimary,
+            focusedContentColor = Color.White,
         ),
     ) {
         Text(text, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp))

@@ -1,5 +1,27 @@
 package com.example.velashelf.ui.settings
 
+import com.example.velashelf.ui.theme.Accent
+import com.example.velashelf.ui.home.tileBorder
+import com.example.velashelf.ui.components.TvFocus
+import com.example.velashelf.ui.components.TileShape
+import com.example.velashelf.ui.components.LocalFocusTint
+import androidx.tv.material3.Surface
+import androidx.tv.material3.LocalContentColor
+import androidx.tv.material3.Icon
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.Box
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
@@ -114,7 +136,7 @@ internal fun ToggleRow(
         title = title,
         subtitle = subtitle,
         onClick = { onChange(!checked) },
-        trailing = { CheckMark(checked) },
+        trailing = { SettingSwitch(checked) },
         enabled = enabled,
         modifier = modifier.fillMaxWidth(),
     )
@@ -134,10 +156,12 @@ internal fun <T> OptionRow(
     enabled: Boolean = true,
 ) {
     var open by remember { mutableStateOf(false) }
+    // The choice shows on the right as a value; underneath, what that choice does.
     GlassRow(
         title = title,
-        subtitle = label(selected),
+        subtitle = describe(selected),
         icon = icon,
+        trailing = { ValuePill(label(selected)) },
         onClick = { open = true },
         enabled = enabled,
         modifier = modifier.fillMaxWidth(),
@@ -178,4 +202,88 @@ internal fun ActionRow(
         enabled = enabled,
         modifier = modifier.fillMaxWidth(),
     )
+}
+
+/** An on/off switch, in the page's colour when on. */
+@Composable
+internal fun SettingSwitch(on: Boolean) {
+    val content = LocalContentColor.current
+    val tint = LocalFocusTint.current ?: Accent
+    val knob by animateDpAsState(if (on) 20.dp else 0.dp, label = "switchKnob")
+    Box(
+        Modifier
+            .size(width = 48.dp, height = 28.dp)
+            .clip(RoundedCornerShape(50))
+            .background(if (on) tint else content.copy(alpha = 0.18f))
+            .padding(3.dp),
+    ) {
+        Box(Modifier.offset(x = knob).size(22.dp).clip(CircleShape).background(Color.White))
+    }
+}
+
+/** The current choice of an option, shown as a soft pill with an arrow: press OK to change it. */
+@Composable
+internal fun ValuePill(value: String) {
+    val tint = LocalFocusTint.current ?: Accent
+    Row(
+        Modifier
+            .widthIn(max = 380.dp)
+            .clip(RoundedCornerShape(50))
+            .background(tint.copy(alpha = 0.2f))
+            .padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(value, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, modifier = Modifier.size(20.dp))
+    }
+}
+
+/**
+ * A large card for a page's main actions (preview, browse, your photos), in the page's colour:
+ * the things you came to do, set apart from the settings below.
+ */
+@Composable
+internal fun ShortcutCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tint = LocalFocusTint.current ?: Accent
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    Surface(
+        onClick = onClick,
+        interactionSource = interaction,
+        modifier = modifier.height(112.dp),
+        shape = ClickableSurfaceDefaults.shape(TileShape),
+        scale = TvFocus.scale(1.05f),
+        border = tileBorder(),
+        glow = TvFocus.glow(22.dp, tint.copy(alpha = 0.55f)),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = tint.copy(alpha = 0.12f),
+            focusedContainerColor = lerp(Color(0xFF1B1F2A), tint, 0.32f),
+            contentColor = TextPrimary,
+            focusedContentColor = Color.White,
+        ),
+    ) {
+        Row(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(48.dp).clip(CircleShape).background(if (focused) Color.White.copy(alpha = 0.2f) else tint.copy(alpha = 0.25f)),
+                contentAlignment = Alignment.Center,
+            ) { Icon(icon, contentDescription = null, tint = if (focused) Color.White else tint, modifier = Modifier.size(26.dp)) }
+            Spacer(Modifier.width(16.dp))
+            Column {
+                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (focused) Color.White.copy(alpha = 0.82f) else TextSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
 }

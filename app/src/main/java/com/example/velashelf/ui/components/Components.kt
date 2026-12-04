@@ -1,5 +1,8 @@
 package com.example.velashelf.ui.components
 
+import androidx.tv.material3.LocalContentColor
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -163,9 +166,12 @@ fun GlassRow(
     // On a Settings page the highlight is a deep wash of that page's own colour with white text,
     // like its tile; elsewhere (menus, dialogs) it stays the plain highlight.
     val tint = LocalFocusTint.current
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
     Surface(
         onClick = onClick,
         enabled = enabled,
+        interactionSource = interaction,
         modifier = modifier,
         shape = ClickableSurfaceDefaults.shape(shape),
         scale = TvFocus.scale(1.03f),
@@ -190,6 +196,14 @@ fun GlassRow(
         ) {
             when {
                 leading != null -> { leading(); Spacer(Modifier.width(16.dp)) }
+                // On a Settings page the icon sits in a badge of the page's colour.
+                icon != null && tint != null && !destructive -> {
+                    Box(
+                        Modifier.size(38.dp).clip(CircleShape).background(if (focused) Color.White.copy(alpha = 0.2f) else tint.copy(alpha = 0.2f)),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(icon, contentDescription = null, tint = if (focused || !enabled) LocalContentColor.current else tint, modifier = Modifier.size(22.dp)) }
+                    Spacer(Modifier.width(16.dp))
+                }
                 icon != null -> {
                     Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
                     Spacer(Modifier.width(16.dp))

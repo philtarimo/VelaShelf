@@ -128,7 +128,7 @@ import kotlin.time.Duration.Companion.milliseconds
 
 enum class Screen {
     Home, LiveTv, Settings, ManageApps, LiveTvSettings, Appearance, Weather, Forecast,
-    HomeRows, Glances, Viewers, Ambient, GalleryBrowse, RemoteShortcuts, Startup, Backup, SystemSettings,
+    HomeRows, Glances, Viewers, Ambient, GalleryBrowse, RemoteShortcuts, Startup, Backup, SystemSettings, MyPhotos,
 }
 
 /** Something waiting on the parent PIN, or a message about why it can't happen. */
@@ -619,7 +619,13 @@ class MainActivity : ComponentActivity() {
                                 },
                             )
                             Screen.Viewers -> ViewersScreen(vm)
-                            Screen.Ambient -> AmbientScreen(vm, onBrowse = { push(Screen.GalleryBrowse) })
+                            Screen.Ambient -> AmbientScreen(vm, onBrowse = { push(Screen.GalleryBrowse) }, onMyPhotos = { push(Screen.MyPhotos) })
+                            Screen.MyPhotos -> GalleryBrowseScreen(
+                                vm,
+                                onAddFromTv = { tryLaunch { pickGalleryPhotos.launch("image/*") } },
+                                onPreview = { startActivity(Intent(this@MainActivity, AmbientActivity::class.java)) },
+                                photosOnly = true,
+                            )
                             Screen.GalleryBrowse -> GalleryBrowseScreen(
                                 vm,
                                 onAddFromTv = { tryLaunch { pickGalleryPhotos.launch("image/*") } },

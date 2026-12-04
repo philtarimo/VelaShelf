@@ -1,5 +1,11 @@
 package com.example.velashelf.ui.settings
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import com.example.velashelf.ambient.GalleryLibrary
+import androidx.compose.material.icons.filled.Face
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.collectAsState
 import com.example.velashelf.data.ScreensaverBrightness
 import androidx.compose.material.icons.filled.Star
 import com.example.velashelf.data.TmdbProxy
@@ -121,62 +127,143 @@ private fun <T> List<T>.moved(from: Int, to: Int): List<T> {
 
 private val FADE_CHOICES = listOf(0, 30, 60, 120, 300)
 
-/** The screensaver and Home's idle fade. */
+/** The Screensaver card last opened, so coming back from Browse or My Photos puts the highlight on it. */
+private var lastAmbientCard = 0
+
+/**
+ * The screensaver and Home's idle fade. The things you come here to do (watch it, browse the
+ * pictures, add your own photos) are cards at the top; the settings below are grouped by what
+ * they change: what it shows, the frame, what's on screen, and when it starts.
+ */
 @Composable
-fun AmbientScreen(vm: LauncherViewModel, onBrowse: () -> Unit = {}) {
+fun AmbientScreen(vm: LauncherViewModel, onBrowse: () -> Unit = {}, onMyPhotos: () -> Unit = {}) {
     val prefs by vm.ambient.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val changes by GalleryLibrary.changes.collectAsState()
+    val photoCount by produceState(0, changes) {
+        value = withContext(Dispatchers.IO) {
+            GalleryLibrary.folderFor(context, GallerySource.PHOTOS)?.let { GalleryLibrary.pictures(it).size } ?: 0
+        }
+    }
+    // Whether VelaShelf is the TV's screensaver: checked on opening, and after each change here.
+    var check by remember { mutableStateOf(0) }
+    val isTvScreensaver by produceState<Boolean?>(null, check) { value = vm.isTvScreensaver() }
+    var working by remember { mutableStateOf(false) }
+    var tvMessage by remember { mutableStateOf<String?>(null) }
     var noSettings by remember { mutableStateOf(false) }
+    val gallery = prefs.style == AmbientStyle.GALLERY
+
     SettingsPage(
         "Screensaver",
-        "A calm full-screen view for when the TV is idle: your wallpaper drifting slowly, or a framed picture in the Gallery. Both move a little so nothing burns into the screen.",
+        "A calm full-screen view for when the TV is idle: a framed picture, or your wallpaper drifting slowly. It moves a little so nothing burns into the screen.",
     ) { first ->
-        SettingsSection("Screensaver") {
-            ActionRow(
-                "Use as the TV's Screensaver",
+        Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            ShortcutCard(
+                "Preview",
+                "See the screensaver now · any button to leave",
+                Icons.Filled.PlayArrow,
                 {
-                    noSettings = !vm.openScreensaverSettings()
+                    lastAmbientCard = 0
+                    context.startActivity(Intent(context, AmbientActivity::class.java))
                 },
-                subtitle = if (noSettings) "This TV hides its screensaver settings. Try Settings › Device Preferences › Screen saver." else "Opens the TV's screensaver settings: pick \"VelaShelf Ambient\"",
-                icon = Icons.Filled.Settings,
-                modifier = Modifier.focusRequester(first),
+                Modifier.weight(1f).then(if (lastAmbientCard == 0) Modifier.focusRequester(first) else Modifier),
             )
-            ActionRow(
-                "Preview Ambient",
-                { context.startActivity(Intent(context, AmbientActivity::class.java)) },
-                subtitle = "Press any button to leave",
-                icon = Icons.Filled.PlayArrow,
+            ShortcutCard(
+                "Browse the Gallery",
+                "Every collection's pictures · star your favourites",
+                Icons.Filled.Star,
+                {
+                    lastAmbientCard = 1
+                    onBrowse()
+                },
+                Modifier.weight(1f).then(if (lastAmbientCard == 1) Modifier.focusRequester(first) else Modifier),
             )
+            ShortcutCard(
+                "My Photos",
+                when (photoCount) {
+                    0 -> "Add your own, from your phone or this TV"
+                    1 -> "1 photo · add more from your phone"
+                    else -> "$photoCount photos · add more from your phone"
+                },
+                Icons.Filled.Face,
+                {
+                    lastAmbientCard = 2
+                    onMyPhotos()
+                },
+                Modifier.weight(1f).then(if (lastAmbientCard == 2) Modifier.focusRequester(first) else Modifier),
+            )
+        }
+        SettingsSection("What It Shows") {
             OptionRow(
                 "Style", AmbientStyle.entries, prefs.style, { it.title },
                 { s -> vm.setAmbient(prefs.copy(style = s)) },
                 describe = { it.description },
             )
-            OptionRow(
-                "Screensaver Brightness", ScreensaverBrightness.entries, prefs.brightness, { it.title },
-                { b -> vm.setAmbient(prefs.copy(brightness = b)) },
-                describe = { it.description },
-            )
-            ActionRow(
-                "Browse the Gallery",
-                onBrowse,
-                subtitle = "See every collection's pictures, star your favourites, and add your own photos",
-                icon = Icons.Filled.Star,
-            )
-            if (prefs.style == AmbientStyle.GALLERY) {
+            if (gallery) {
                 OptionRow(
                     "Pictures", GallerySource.entries, prefs.gallerySource, { it.title },
                     { s -> vm.setAmbient(prefs.copy(gallerySource = s)) },
                     describe = { it.description },
                 )
+            }
+        }
+        if (gallery) {
+            SettingsSection("The Frame") {
                 OptionRow("Frame", FrameStyle.entries, prefs.frame, { it.title }, { f -> vm.setAmbient(prefs.copy(frame = f)) }, describe = { it.description })
                 ToggleRow("Mat", prefs.mat, { vm.setAmbient(prefs.copy(mat = it)) }, subtitle = "A slim pale mount between the frame and the picture")
-                ToggleRow("Show the Title and Artist", prefs.caption, { vm.setAmbient(prefs.copy(caption = it)) })
+                ToggleRow("Title and Artist", prefs.caption, { vm.setAmbient(prefs.copy(caption = it)) }, subtitle = "A small caption in the corner")
             }
-            ToggleRow("Show the Clock", prefs.showClock, { vm.setAmbient(prefs.copy(showClock = it)) })
-            ToggleRow("Show the Weather", prefs.showWeather, { vm.setAmbient(prefs.copy(showWeather = it)) }, subtitle = "Needs a city in Weather settings")
         }
-        SettingsSection("On Home") {
+        SettingsSection("On Screen") {
+            OptionRow(
+                "Brightness", ScreensaverBrightness.entries, prefs.brightness, { it.title },
+                { b -> vm.setAmbient(prefs.copy(brightness = b)) },
+                describe = { it.description },
+            )
+            ToggleRow("Clock", prefs.showClock, { vm.setAmbient(prefs.copy(showClock = it)) }, subtitle = "The time, moving a little with each picture")
+            ToggleRow("Weather", prefs.showWeather, { vm.setAmbient(prefs.copy(showWeather = it)) }, subtitle = "Needs a city in Weather settings")
+        }
+        SettingsSection("When the TV Is Idle") {
+            if (isTvScreensaver == true) {
+                ActionRow(
+                    if (working) "Working…" else "VelaShelf Is the TV's Screensaver",
+                    {
+                        if (!working) scope.launch {
+                            working = true
+                            tvMessage = vm.restoreTvScreensaver()
+                            working = false
+                            check++
+                        }
+                    },
+                    subtitle = tvMessage ?: "It starts by itself when the TV is idle. Press OK to go back to the TV's own screensaver.",
+                    icon = Icons.Filled.Check,
+                )
+            } else {
+                ActionRow(
+                    if (working) "Working… the TV may ask to allow it" else "Make It the TV's Screensaver",
+                    {
+                        if (!working) scope.launch {
+                            working = true
+                            tvMessage = vm.useAsTvScreensaver()
+                            working = false
+                            check++
+                        }
+                    },
+                    subtitle = tvMessage
+                        ?: "So it starts by itself when the TV is idle, instead of the TV's own. Uses device access, like your shows on Home.",
+                    icon = Icons.Filled.Refresh,
+                )
+                // Only where the TV's Settings really offer the choice (not on Google TV).
+                if (vm.tvSettingsCanPickScreensaver) {
+                    ActionRow(
+                        "Or Choose It in the TV's Settings",
+                        { noSettings = !vm.openScreensaverSettings() },
+                        subtitle = if (noSettings) "This TV hides its screensaver settings." else "Pick \"VelaShelf Ambient\" under Screen saver",
+                        icon = Icons.Filled.Settings,
+                    )
+                }
+            }
             OptionRow(
                 "Fade Home When Idle",
                 FADE_CHOICES,

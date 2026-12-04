@@ -89,6 +89,11 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Duration.Companion.milliseconds
 
+private const val SCREENSAVER_COMPONENTS = "screensaver_components"
+private const val KEY_PREVIOUS_DREAM = "previous"
+/** Google TV's home screen; its Settings offer no choice of screensaver. */
+private const val GOOGLE_TV_LAUNCHER = "com.google.android.apps.tv.launcherx"
+
 class LauncherViewModel(application: Application) : AndroidViewModel(application) {
 
     private val context: Context get() = getApplication()
@@ -448,6 +453,61 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun openScreensaverSettings(): Boolean = appRepo.startSafely(Intent(Settings.ACTION_DREAM_SETTINGS))
+
+    // ---- The TV's screensaver ----
+
+    private val dreamComponent get() = android.content.ComponentName(context, com.example.velashelf.ambient.AmbientDream::class.java)
+    private val screensaverFlags get() = context.getSharedPreferences("tv_screensaver", Context.MODE_PRIVATE)
+
+    private fun isOurDream(value: String?): Boolean = value.orEmpty().split(',').any {
+        android.content.ComponentName.unflattenFromString(it.trim()) == dreamComponent
+    }
+
+    /**
+     * Whether VelaShelf is the TV's screensaver now; null if the TV won't say. Read directly where
+     * Android allows it, otherwise through device access once that's been connected.
+     */
+    suspend fun isTvScreensaver(): Boolean? {
+        val direct = runCatching { Settings.Secure.getString(context.contentResolver, SCREENSAVER_COMPONENTS) }
+        if (direct.isSuccess) return isOurDream(direct.getOrNull())
+        val viaShell = shell.runIfApproved("settings get secure $SCREENSAVER_COMPONENTS") ?: return null
+        return isOurDream(viaShell.output.trim())
+    }
+
+    /**
+     * Whether the TV's own Settings let you pick VelaShelf as the screensaver. Google TV removed that
+     * choice (it offers only its own Ambient mode), and some TVs hide the page altogether.
+     */
+    val tvSettingsCanPickScreensaver: Boolean
+        get() = _stockLauncher.value.packageName.let { it != null && it != GOOGLE_TV_LAUNCHER } &&
+            runCatching { context.packageManager.resolveActivity(Intent(Settings.ACTION_DREAM_SETTINGS), 0) != null }.getOrDefault(false)
+
+    /**
+     * Makes VelaShelf the TV's screensaver through device access, which works on TVs that hide the
+     * choice (Google TV included). The screensaver it replaces is kept, to switch back to.
+     * Returns an error message, or null when it worked.
+     */
+    suspend fun useAsTvScreensaver(): String? = try {
+        val previous = shell.run("settings get secure $SCREENSAVER_COMPONENTS").output.trim()
+        if (!isOurDream(previous) && previous != "null" && previous.isNotBlank()) {
+            screensaverFlags.edit { putString(KEY_PREVIOUS_DREAM, previous) }
+        }
+        shell.run("settings put secure $SCREENSAVER_COMPONENTS '${dreamComponent.flattenToString()}'")
+        shell.run("settings put secure screensaver_enabled 1")
+        if (isTvScreensaver() == false) "The TV didn't accept the change." else null
+    } catch (e: ShellUnavailable) {
+        e.message
+    }
+
+    /** Puts the TV's own screensaver back. Returns an error message, or null when it worked. */
+    suspend fun restoreTvScreensaver(): String? = try {
+        val previous = screensaverFlags.getString(KEY_PREVIOUS_DREAM, null)
+        if (previous != null) shell.run("settings put secure $SCREENSAVER_COMPONENTS '$previous'")
+        else shell.run("settings delete secure $SCREENSAVER_COMPONENTS")
+        null
+    } catch (e: ShellUnavailable) {
+        e.message
+    }
 
     fun openAccessibilitySettings(): Boolean = appRepo.startSafely(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
 
