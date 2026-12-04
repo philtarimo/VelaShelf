@@ -1,5 +1,6 @@
 package com.example.velashelf
 
+import com.example.velashelf.data.ScreensaverBrightness
 import com.example.velashelf.ui.components.LocalFocusTint
 import com.example.velashelf.ui.settings.LocalSettingsAccent
 import com.example.velashelf.ui.settings.settingsAccentFor
@@ -549,7 +550,8 @@ class MainActivity : ComponentActivity() {
                                     screensaver = listOfNotNull(
                                         ambientPrefs.style.title,
                                         ambientPrefs.gallerySource.title.takeIf { ambientPrefs.style == AmbientStyle.GALLERY },
-                                        ambientPrefs.brightness.title,
+                                        if (ambientPrefs.brightness == ScreensaverBrightness.NORMAL) ambientPrefs.brightness.title
+                                        else "${ambientPrefs.brightness.title} (${ambientPrefs.dimLevel.title})",
                                     ).joinToString(" · "),
                                 ),
                                 onOpen = { push(it) },

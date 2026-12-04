@@ -1,5 +1,6 @@
 package com.example.velashelf.ui.settings
 
+import com.example.velashelf.data.DimLevel
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import com.example.velashelf.ambient.GalleryLibrary
@@ -221,6 +222,13 @@ fun AmbientScreen(vm: LauncherViewModel, onBrowse: () -> Unit = {}, onMyPhotos: 
                 { b -> vm.setAmbient(prefs.copy(brightness = b)) },
                 describe = { it.description },
             )
+            if (prefs.brightness != ScreensaverBrightness.NORMAL) {
+                OptionRow(
+                    "How Dim", DimLevel.entries, prefs.dimLevel, { it.title },
+                    { l -> vm.setAmbient(prefs.copy(dimLevel = l)) },
+                    describe = { it.description },
+                )
+            }
             ToggleRow("Clock", prefs.showClock, { vm.setAmbient(prefs.copy(showClock = it)) }, subtitle = "The time, moving a little with each picture")
             ToggleRow("Weather", prefs.showWeather, { vm.setAmbient(prefs.copy(showWeather = it)) }, subtitle = "Needs a city in Weather settings")
         }

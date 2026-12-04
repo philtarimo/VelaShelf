@@ -1,5 +1,6 @@
 package com.example.velashelf.ambient
 
+import com.example.velashelf.data.DimLevel
 import kotlinx.coroutines.flow.map
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.core.animateFloatAsState
@@ -91,17 +92,18 @@ fun AmbientScene() {
     }
     // The saved choice itself, null until it has loaded: the defaults above would otherwise dim the
     // first moment at night for someone who chose Normal.
-    val saved by remember(store) { store.ambient.map { it.brightness } }.collectAsState(null)
-    val dim = when (saved) {
+    val saved by remember(store) { store.ambient.map { it.brightness to it.dimLevel } }.collectAsState(null)
+    val level = saved?.second ?: DimLevel.MEDIUM
+    val dim = when (saved?.first) {
         null, ScreensaverBrightness.NORMAL -> false
         ScreensaverBrightness.DIM -> true
         ScreensaverBrightness.NIGHT -> night
     }
     val window = (context as? android.app.Activity)?.window ?: (context as? android.service.dreams.DreamService)?.window
-    LaunchedEffect(dim, window) {
+    LaunchedEffect(dim, level, window) {
         window?.let { w ->
             w.attributes = w.attributes.apply {
-                screenBrightness = if (dim) DIM_BRIGHTNESS else android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                screenBrightness = if (dim) level.brightness else android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
             }
         }
     }
@@ -120,7 +122,7 @@ fun AmbientScene() {
     if (prefs.style == AmbientStyle.GALLERY) {
         Box(Modifier.fillMaxSize()) {
             GalleryScene(prefs, image) { modifier, ink -> GalleryCorner(prefs.showClock, weather, modifier, ink) }
-            DimLayer(dim)
+            DimLayer(if (dim) level.shade else 0f)
         }
         return
     }
@@ -175,20 +177,17 @@ fun AmbientScene() {
                 }
             }
         }
-        DimLayer(dim)
+        DimLayer(if (dim) level.shade else 0f)
     }
 }
-
-/** The screen's brightness while dimmed, of the TV's range: low, but the picture still reads. */
-private const val DIM_BRIGHTNESS = 0.25f
 
 /**
  * A soft dark layer over the screensaver while it's dimmed: many TVs ignore an app's brightness
  * request (the backlight is the TV's own), and this works on every one. It fades in and out.
  */
 @Composable
-private fun DimLayer(dim: Boolean) {
-    val alpha by animateFloatAsState(if (dim) 0.45f else 0f, tween(3000), label = "dim")
+private fun DimLayer(shade: Float) {
+    val alpha by animateFloatAsState(shade, tween(3000), label = "dim")
     if (alpha > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = alpha)))
 }
 

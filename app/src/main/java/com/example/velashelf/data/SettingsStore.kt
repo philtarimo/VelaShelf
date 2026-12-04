@@ -127,6 +127,7 @@ class SettingsStore(context: Context) {
         val GALLERY_MAT = booleanPreferencesKey("gallery_mat")
         val GALLERY_CAPTION = booleanPreferencesKey("gallery_caption")
         const val AMBIENT_BRIGHTNESS = "ambient_brightness"
+        const val AMBIENT_DIM_LEVEL = "ambient_dim_level"
 
         val REMOTE_SHORTCUTS = stringPreferencesKey("remote_shortcuts")
         val STARTUP_APP = stringPreferencesKey("startup_app")
@@ -464,7 +465,8 @@ class SettingsStore(context: Context) {
             frame = if (p[Keys.GALLERY_FRAME_CHOSEN] == true) p[stringPreferencesKey(Keys.GALLERY_FRAME)].toEnum(FrameStyle.TV) else FrameStyle.TV,
             mat = p[Keys.GALLERY_MAT] ?: false,
             caption = p[Keys.GALLERY_CAPTION] ?: true,
-            brightness = p[stringPreferencesKey(Keys.AMBIENT_BRIGHTNESS)].toEnum(ScreensaverBrightness.NIGHT),
+            brightness = p[stringPreferencesKey(Keys.AMBIENT_BRIGHTNESS)].toEnum(ScreensaverBrightness.DIM),
+            dimLevel = p[stringPreferencesKey(Keys.AMBIENT_DIM_LEVEL)].toEnum(DimLevel.MEDIUM),
         )
     }.distinctUntilChanged()
 
@@ -479,6 +481,7 @@ class SettingsStore(context: Context) {
         p[Keys.GALLERY_MAT] = prefs.mat
         p[Keys.GALLERY_CAPTION] = prefs.caption
         p[stringPreferencesKey(Keys.AMBIENT_BRIGHTNESS)] = prefs.brightness.name
+        p[stringPreferencesKey(Keys.AMBIENT_DIM_LEVEL)] = prefs.dimLevel.name
     }
 
     // ---- Remote shortcuts ----

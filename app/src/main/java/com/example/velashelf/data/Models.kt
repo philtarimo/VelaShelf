@@ -296,8 +296,21 @@ data class AmbientPrefs(
     /** Title and artist in a corner. */
     val caption: Boolean = true,
     /** How bright the screen is while the screensaver shows; the TV's own setting is untouched. */
-    val brightness: ScreensaverBrightness = ScreensaverBrightness.NIGHT,
+    val brightness: ScreensaverBrightness = ScreensaverBrightness.DIM,
+    /** How much darker the screensaver is when dimmed (by Dim, or Dim at Night after dark). */
+    val dimLevel: DimLevel = DimLevel.MEDIUM,
 )
+
+/**
+ * How dark Dim is. [shade] is the black laid over the picture, which works on every TV; [brightness]
+ * is the screen brightness asked of the TV, which only some honour. Deep stops at 65%: darker than
+ * that, paintings turn muddy.
+ */
+enum class DimLevel(val title: String, val description: String, val shade: Float, val brightness: Float) {
+    SOFT("Soft", "A little darker, for a lit room", 0.30f, 0.40f),
+    MEDIUM("Medium", "Clearly darker, but every picture still reads well", 0.45f, 0.25f),
+    DEEP("Deep", "Much darker, a soft glow for a dark room at night", 0.65f, 0.12f),
+}
 
 enum class ScreensaverBrightness(val title: String, val description: String) {
     NORMAL("Normal", "The screen stays as bright as you've set it"),
