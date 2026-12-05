@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -192,6 +193,47 @@ fun LiveBackdrop(
 private val TextShadow = Shadow(Color.Black.copy(alpha = 0.3f), Offset(0f, 1f), blurRadius = 8f)
 
 /** Fades a layer out towards its bottom edge, so it melts into the wallpaper with no seam. */
+/**
+ * A scrolling row whose last card dissolves into the screen's right edge, instead of being cut
+ * off there, while there's more to scroll to. At the end of the row the fade lifts, so the last
+ * card shows whole.
+ *
+ * The fade is drawn in a layer of its own, and a layer is clipped to its bounds, which would cut
+ * off the glow and zoom of a highlighted card. So the layer reaches [bleed] above and below the
+ * row, without the row taking up any more room.
+ */
+@Composable
+internal fun Modifier.fadeEnd(state: androidx.compose.foundation.lazy.LazyListState, width: androidx.compose.ui.unit.Dp = 120.dp, bleed: androidx.compose.ui.unit.Dp = 32.dp): Modifier {
+    val strength by animateFloatAsState(if (state.canScrollForward) 1f else 0f, tween(250), label = "fadeEnd")
+    return this
+        .layout { measurable, constraints ->
+            val b = bleed.roundToPx()
+            val placeable = measurable.measure(
+                constraints.copy(maxHeight = if (constraints.hasBoundedHeight) constraints.maxHeight + 2 * b else constraints.maxHeight),
+            )
+            layout(placeable.width, (placeable.height - 2 * b).coerceAtLeast(0)) { placeable.place(0, -b) }
+        }
+        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            val s = strength
+            if (s <= 0f) return@drawWithContent
+            val w = width.toPx().coerceAtMost(size.width)
+            drawRect(
+                Brush.horizontalGradient(
+                    0f to Color.Black,
+                    1f to Color.Black.copy(alpha = 1f - s),
+                    startX = size.width - w,
+                    endX = size.width,
+                ),
+                topLeft = Offset(size.width - w, 0f),
+                size = androidx.compose.ui.geometry.Size(w, size.height),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+        .padding(vertical = bleed)
+}
+
 internal fun Modifier.fadeBottom(): Modifier = this
     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
     .drawWithContent {

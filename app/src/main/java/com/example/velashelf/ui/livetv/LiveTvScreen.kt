@@ -72,7 +72,7 @@ import com.example.velashelf.livetv.nowAndNext
 import androidx.compose.foundation.layout.widthIn
 import com.example.velashelf.player.AudioMode
 import com.example.velashelf.player.PlaybackStatus
-import com.example.velashelf.player.VlcVideo
+import com.example.velashelf.player.LiveVideo
 import com.example.velashelf.ui.components.GlassButton
 import com.example.velashelf.ui.components.GlassCard
 import com.example.velashelf.ui.components.TvFocus
@@ -206,9 +206,8 @@ fun LiveTvScreen(
             }
             .focusable(),
     ) {
-        VlcVideo(
+        LiveVideo(
             url = current.url,
-            muted = false,
             audioMode = audioMode,
             onStatus = { status = it },
             onAudioInfo = { audioInfo = it },

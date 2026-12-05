@@ -330,7 +330,8 @@ fun HomeScreen(
     }.plus(delta).coerceAtLeast(2)
     // Favorites share the apps' columns where the two are close (Grid, Compact), so every box
     // lines up with the one below it. Large Cards keeps bigger apps under them on purpose.
-    val favoriteColumns = (if (appsLayout == AppsLayout.COMPACT) 6 else 5).plus(delta).coerceAtLeast(3)
+    // It's also how many favorites there can be, so the tray never runs past its edge.
+    val favoriteColumns = state.favoriteSlots
     // Move mode: the app being moved and the row's order as it's being rearranged. Home shows
     // that order straight away; it's only saved when the viewer presses OK.
     var moving by remember { mutableStateOf<MoveState?>(null) }
@@ -780,9 +781,10 @@ fun HomeScreen(
     fun AppShelfRow(stateKey: String, headline: String, apps: List<LauncherApp>) {
         Column {
             ShelfHeadline(headline, SidePadding)
+            val shelfRowState = rowState(stateKey)
             LazyRow(
-                state = rowState(stateKey),
-                modifier = Modifier.fillMaxWidth(),
+                state = shelfRowState,
+                modifier = Modifier.fillMaxWidth().fadeEnd(shelfRowState),
                 contentPadding = ShelfRowPadding(SidePadding),
                 horizontalArrangement = Arrangement.spacedBy(ShelfGap),
             ) {
@@ -1161,7 +1163,10 @@ fun HomeScreen(
             if (focus != null) pendingFocus = focus
         }
         val list = buildList {
-            add(MenuAction(if (isPinned) "Remove from Favorites" else "Add to Favorites", Icons.Filled.Star) {
+            // One row of favorites: with every box taken, say so rather than add one off the tray.
+            if (!isPinned && state.favoritesFull) {
+                add(MenuAction("Favorites Full: Remove One First", Icons.Filled.Star, enabled = false) {})
+            } else add(MenuAction(if (isPinned) "Remove from Favorites" else "Add to Favorites", Icons.Filled.Star) {
                 actions.onTogglePin(app.id)
                 // With the Favorites row hidden the tile doesn't change rows, so don't wait for it to.
                 close(FocusTarget(app.id, expectFavorite = if (showFavorites) !isPinned else null))

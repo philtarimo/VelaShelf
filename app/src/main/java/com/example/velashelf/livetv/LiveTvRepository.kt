@@ -43,6 +43,17 @@ class LiveTvRepository(
     private var guideJob: Job? = null
 
     /**
+     * True while VelaShelf is on screen. The guide is refreshed only then: reading a big playlist's
+     * guide is real work for a TV stick, and done behind another app it can make that app's video
+     * stutter. Coming back after a while catches up at once.
+     */
+    private val visible = MutableStateFlow(true)
+
+    fun setVisible(shown: Boolean) {
+        visible.value = shown
+    }
+
+    /**
      * @param rescan run UDP auto-discovery again; when false, reuse the tuners found last time
      *   (used after editing manual IPs / custom streams so the list updates quickly).
      */
@@ -184,6 +195,7 @@ class LiveTvRepository(
                 }
                 // Retry sooner after a failure.
                 delay(if (failed) 5.minutes else 30.minutes)
+                visible.first { it }
             }
         }
     }

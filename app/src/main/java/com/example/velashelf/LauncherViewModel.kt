@@ -18,6 +18,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.velashelf.data.AmbientPrefs
 import com.example.velashelf.data.isLight
+import com.example.velashelf.data.favoriteSlots
 import com.example.velashelf.data.AppArtwork
 import com.example.velashelf.data.AppRepository
 import com.example.velashelf.data.AppearancePrefs
@@ -146,8 +147,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     private val installed = MutableStateFlow<List<LauncherApp>?>(null)
 
-    val homeState: StateFlow<HomeState> = combine(installed, store.layout, store.profiles) { apps, layout, viewers ->
-        if (apps == null) HomeState() else buildHomeState(apps, layout, viewers.active.kids)
+    val homeState: StateFlow<HomeState> = combine(
+        installed, store.layout, store.profiles, appearance.map { it.favoriteSlots() }.distinctUntilChanged(),
+    ) { apps, layout, viewers, slots ->
+        if (apps == null) HomeState(favoriteSlots = slots) else buildHomeState(apps, layout, viewers.active.kids, slots)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, HomeState())
 
     /** Bumped whenever artwork must be reloaded (icon pack or custom art changed). */
@@ -676,6 +679,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun onHomeResumed() {
         homeVisible.value = true
+        liveTv.setVisible(true)
         recordKidsUsage()
         reloadApps()
         refreshStockLauncher()
@@ -684,6 +688,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun onHomePaused() {
         homeVisible.value = false
+        liveTv.setVisible(false)
     }
 
     /**
@@ -727,9 +732,25 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     // ---- Layout editing ----
 
+    /**
+     * Adds [id] to Favorites or takes it out, by what Home shows: a favorite past the tray's
+     * last box sits among the apps and is offered Add, which (with room) moves it into the tray.
+     * With every box taken, Add does nothing; the menu says the row is full instead.
+     */
     fun togglePin(id: String) = viewModelScope.launch {
         val layout = store.layout.first()
-        store.setPinned(if (id in layout.pinned) layout.pinned - id else layout.pinned + id)
+        val state = homeState.value
+        val shown = state.dock.map { it.id }
+        when {
+            id in shown -> store.setPinned(layout.pinned - id)
+            state.favoritesFull -> Unit
+            // Straight after the last one shown, ahead of any hidden favorites.
+            else -> {
+                val rest = layout.pinned - id
+                val after = rest.indexOfLast { it in shown }
+                store.setPinned(rest.toMutableList().apply { add(after + 1, id) })
+            }
+        }
     }
 
     /**
@@ -1181,7 +1202,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
      * A kids viewer sees only their allowed apps, so everything else (including apps installed
      * later) counts as hidden for them; other viewers see all but what they hid.
      */
-    private fun buildHomeState(apps: List<LauncherApp>, layout: LayoutPrefs, kids: Boolean): HomeState {
+    private fun buildHomeState(apps: List<LauncherApp>, layout: LayoutPrefs, kids: Boolean, slots: Int): HomeState {
         val all = listOf(LauncherApp.LiveTv) + apps
         val hidden = if (kids) {
             val allowed = layout.allowed ?: setOf(LauncherApp.LiveTv.id)
@@ -1197,13 +1218,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
         val tiles = all.filter { it.id !in inFolders } + folderTiles
         val tileById = tiles.associateBy { it.id }
-        val dock = layout.pinned.distinct().mapNotNull { tileById[it] }.filter { it.id !in hidden }
+        // One row's worth: favorites past that (from before the limit, or after switching to
+        // bigger boxes) sit among the apps, and come back to the tray if it gets room again.
+        val dock = layout.pinned.distinct().mapNotNull { tileById[it] }.filter { it.id !in hidden }.take(slots)
         val dockIds = dock.map { it.id }.toSet()
         val orderIndex = layout.order.withIndex().associate { (i, id) -> id to i }
         val grid = tiles
             .filter { it.id !in hidden && it.id !in dockIds }
             .sortedWith(compareBy<LauncherApp>({ orderIndex[it.id] ?: Int.MAX_VALUE }, { it.label.lowercase() }))
-        return HomeState(loaded = true, dock = dock, grid = grid, all = all, hidden = hidden, folders = layout.folders)
+        return HomeState(loaded = true, dock = dock, grid = grid, all = all, hidden = hidden, folders = layout.folders, favoriteSlots = slots)
     }
 
 

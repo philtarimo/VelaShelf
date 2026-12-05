@@ -1,6 +1,7 @@
 package com.example.velashelf
 
 import android.app.Application
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.os.Build
 import android.util.Log
@@ -14,6 +15,18 @@ class VelaShelfApp : Application() {
     override fun onCreate() {
         super.onCreate()
         CrashLog.install(this)
+    }
+
+    /**
+     * A launcher stays in memory behind every app the viewer opens, so what it holds there comes
+     * out of what that app (a 4K stream, a game) has to work with. Pictures are the bulk of it.
+     */
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level < ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) return
+        com.example.velashelf.ui.home.Softened.clear()
+        com.example.velashelf.ui.components.RemoteImages.trim(severe = level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND)
     }
 }
 

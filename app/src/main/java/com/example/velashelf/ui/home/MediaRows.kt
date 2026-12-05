@@ -87,7 +87,7 @@ internal fun MediaRow(
 ) {
     LazyRow(
         state = state,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().fadeEnd(state),
         contentPadding = if (compact) ShelfRowPadding(sidePadding) else PaddingValues(horizontal = sidePadding, vertical = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(gap),
     ) {

@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
@@ -114,7 +115,8 @@ fun StatusBar(
                         focusedContentColor = OnFocusSurface,
                     ),
                 ) {
-                    Text("${weather.temperature}°", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp))
+                    // In the clock's face, so the two read as one quiet pair.
+                    Text("${weather.temperature}°", style = StatusTimeStyle, modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp))
                 }
             }
             // Small and on one line with the buttons: the time is there to glance at, not to compete
@@ -123,12 +125,22 @@ fun StatusBar(
                 // When it comes and goes, only the text fades: its space stays, so the weather beside it
                 // doesn't slide about under the viewer's focus.
                 val clockAlpha by animateFloatAsState(if (showClock) 1f else 0f, tween(250), label = "clock")
-                Text(
-                    clock.time,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = TextPrimary,
-                    modifier = Modifier.padding(horizontal = 4.dp).graphicsLayer { alpha = clockAlpha },
-                )
+                // A light, airy face with even-width digits (so the time doesn't shuffle as it
+                // ticks), and AM / PM as a small quiet label beside it rather than full size.
+                Row(
+                    Modifier.padding(horizontal = 4.dp).graphicsLayer { alpha = clockAlpha },
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    Text(clock.time, style = StatusTimeStyle, color = TextPrimary, modifier = Modifier.alignByBaseline())
+                    clock.period?.let {
+                        Text(
+                            it.uppercase(),
+                            style = StatusPeriodStyle,
+                            color = TextSecondary,
+                            modifier = Modifier.padding(start = 4.dp).alignByBaseline(),
+                        )
+                    }
+                }
             }
             RoundButton(Icons.Filled.Search, "Search", onSearch)
             if (profile != null) {
@@ -317,6 +329,24 @@ internal fun rememberClock(): ClockText {
         hour = Calendar.getInstance().apply { timeInMillis = now }.get(Calendar.HOUR_OF_DAY),
     )
 }
+
+/** The time (and temperature) at the top of Home: Outfit Light, digits all one width. */
+private val StatusTimeStyle = androidx.compose.ui.text.TextStyle(
+    fontFamily = com.example.velashelf.ui.theme.ClockFont,
+    fontWeight = androidx.compose.ui.text.font.FontWeight.Light,
+    fontSize = 24.sp,
+    lineHeight = 30.sp,
+    letterSpacing = 0.3.sp,
+    fontFeatureSettings = "tnum",
+)
+
+/** AM / PM beside it: small, spaced capitals. */
+private val StatusPeriodStyle = androidx.compose.ui.text.TextStyle(
+    fontFamily = com.example.velashelf.ui.theme.ClockFont,
+    fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+    fontSize = 11.sp,
+    letterSpacing = 1.2.sp,
+)
 
 /** [period] is AM / PM, or null on a 24-hour clock; [hour] is 0-23. */
 internal data class ClockText(val time: String, val date: String, val period: String?, val hour: Int)

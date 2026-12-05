@@ -47,6 +47,9 @@ android {
     // in git. Without one, release builds fall back to the debug key, fine for trying them out only.
     // Debug builds keep the debug key, so a debug and a release build won't install over each other
     // on the same TV: switching means uninstalling (and losing that TV's setup) first.
+    // -PoneApk: one APK carrying both ARM types, as 1.2 was, for sideloading by hand. The TV then
+    // picks its own type, instead of whoever installs it having to know which one it needs.
+    val oneApk = providers.gradleProperty("oneApk").isPresent
     val local = rootProject.file("local.properties").takeIf { it.exists() }?.readLines().orEmpty()
     fun signingValue(property: String, env: String) =
         System.getenv(env)?.takeIf { it.isNotBlank() }
@@ -75,6 +78,7 @@ android {
                 }
                 signingConfigs.getByName("debug")
             }
+            if (oneApk) ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
         }
     }
 
@@ -83,7 +87,8 @@ android {
     // here for the emulator and the odd Intel box.
     splits {
         abi {
-            isEnable = true
+            // Off with -PoneApk, which makes a single APK for sideloading by hand (see release).
+            isEnable = !oneApk
             reset()
             include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
             isUniversalApk = false
@@ -120,6 +125,10 @@ dependencies {
     implementation(libs.androidx.tv.material)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.libvlc.all)
+    // Live TV: the full-screen picture and its sound (see LiveVideo).
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.exoplayer.hls)
+    implementation(libs.media3.ui)
     implementation(libs.dadb)
     implementation(libs.androidx.exifinterface)
     // QR code for "Add photos from your phone" in the Gallery.

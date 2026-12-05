@@ -65,7 +65,18 @@ object VlcEngine {
      * two videos at once, and resumes as soon as the picture goes.
      */
     val playing: Boolean
-        get() = controllers.any { it.status == PlaybackStatus.Buffering || it.status == PlaybackStatus.Playing }
+        get() = mediaPlaying || controllers.any { it.status == PlaybackStatus.Buffering || it.status == PlaybackStatus.Playing }
+
+    /** True while Live TV's Media3 player (see [LiveVideo]) is tuning or showing a stream. */
+    internal var mediaPlaying by mutableStateOf(false)
+
+    /**
+     * Lets go of every VLC player's stream, for a player that isn't VLC and needs the tuner and
+     * the hardware decoder to itself (as a full-screen VLC player does for itself in play()).
+     */
+    internal fun stopAll() {
+        worker.execute { controllers.toList().forEach { it.stopNow() } }
+    }
 }
 
 enum class PlaybackStatus { Idle, Buffering, Playing, Error }
@@ -199,7 +210,7 @@ class VlcController(context: Context, audioMode: AudioMode) {
     }
 
     /** On the worker thread: let go of the stream at once because another player needs it. */
-    private fun stopNow() {
+    internal fun stopNow() {
         if (released) return
         currentUrl = null
         endSession()

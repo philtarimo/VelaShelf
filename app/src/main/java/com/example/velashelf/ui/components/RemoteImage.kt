@@ -33,6 +33,14 @@ object RemoteImages {
     }
 
     /**
+     * Gives memory back while another app is in front: [hidden] keeps the most recent quarter
+     * (what Home shows first on the way back), [severe] lets go of everything.
+     */
+    fun trim(severe: Boolean) {
+        if (severe) cache.evictAll() else cache.trimToSize(cache.maxSize() / 4)
+    }
+
+    /**
      * Pictures that couldn't be loaded, and when. They aren't retried for [RETRY_AFTER_MS], so
      * a card scrolling in and out of view doesn't open a new device-shell connection every time.
      */

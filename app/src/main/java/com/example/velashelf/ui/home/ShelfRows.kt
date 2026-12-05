@@ -184,7 +184,7 @@ internal fun OnNowRow(
     }
     LazyRow(
         state = state,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().fadeEnd(state),
         contentPadding = ShelfRowPadding(sidePadding),
         horizontalArrangement = Arrangement.spacedBy(gap),
     ) {

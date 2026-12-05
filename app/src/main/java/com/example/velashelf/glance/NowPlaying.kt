@@ -49,9 +49,26 @@ class NowPlayingSource(private val context: Context) {
 
     private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { list -> follow(list.orEmpty()) }
 
+    // What the followed session last said. Kept from its callbacks rather than asked for again:
+    // many apps report their playback position every second or so, and asking would fetch the
+    // whole artwork from that app each time, in the middle of its video.
+    private var metadata: MediaMetadata? = null
+    private var playbackState: Int? = null
+    private var art: ImageBitmap? = null
+
     private val callback = object : MediaController.Callback() {
-        override fun onPlaybackStateChanged(state: PlaybackState?) = publish()
-        override fun onMetadataChanged(metadata: MediaMetadata?) = publish()
+        override fun onPlaybackStateChanged(state: PlaybackState?) {
+            // Only playing/paused matters here, not the position ticking along.
+            if (state?.state == playbackState) return
+            playbackState = state?.state
+            publish()
+        }
+
+        override fun onMetadataChanged(metadata: MediaMetadata?) {
+            this@NowPlayingSource.metadata = metadata
+            art = scaledArt(metadata)
+            publish()
+        }
         override fun onSessionDestroyed() = follow(runCatching { manager.getActiveSessions(component) }.getOrDefault(emptyList()))
     }
 
@@ -69,6 +86,9 @@ class NowPlayingSource(private val context: Context) {
         runCatching { manager.removeOnActiveSessionsChangedListener(sessionsListener) }
         controller?.unregisterCallback(callback)
         controller = null
+        metadata = null
+        playbackState = null
+        art = null
         started = false
         _state.value = null
     }
@@ -80,27 +100,38 @@ class NowPlayingSource(private val context: Context) {
             controller?.unregisterCallback(callback)
             controller = next
             next?.registerCallback(callback, main)
+            // Asked once per session; its callbacks keep these up to date from here.
+            metadata = next?.metadata
+            playbackState = next?.playbackState?.state
+            art = scaledArt(metadata)
         }
         publish()
     }
 
+    /** The session's artwork, small: Now Playing shows it as a thumbnail. */
+    private fun scaledArt(meta: MediaMetadata?): ImageBitmap? {
+        val art: Bitmap = meta?.getBitmap(MediaMetadata.METADATA_KEY_ART) ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: return null
+        // Kept within 1-288 px tall: a very wide banner would otherwise round to 0 (a crash)
+        // and a very tall one would waste memory.
+        return runCatching { art.scale(96, (96 * art.height / art.width.coerceAtLeast(1)).coerceIn(1, 288)).asImageBitmap() }.getOrNull()
+    }
+
     private fun publish() {
         val c = controller
-        val meta = c?.metadata
+        val meta = metadata
         val title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
         if (c == null || meta == null || title.isNullOrBlank()) {
             _state.value = null
             return
         }
-        val art: Bitmap? = meta.getBitmap(MediaMetadata.METADATA_KEY_ART) ?: meta.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+        // Equal to the last one (same art, same state) unless something shown changed, so
+        // nothing on screen is redrawn for nothing.
         _state.value = NowPlaying(
             title = title,
             artist = meta.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE),
             packageName = c.packageName,
-            playing = c.playbackState?.state == PlaybackState.STATE_PLAYING,
-            // Kept within 1-288 px tall: a very wide banner would otherwise round to 0 (a crash)
-            // and a very tall one would waste memory.
-            art = art?.let { it.scale(96, (96 * it.height / it.width.coerceAtLeast(1)).coerceIn(1, 288)).asImageBitmap() },
+            playing = playbackState == PlaybackState.STATE_PLAYING,
+            art = art,
         )
     }
 

@@ -5,20 +5,21 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -37,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -84,8 +86,14 @@ fun SetupScreen(vm: LauncherViewModel, onFinish: () -> Unit) {
         if (step == Step.WELCOME) finish() else step = Step.entries[step.ordinal - 1]
     }
 
-    Box(Modifier.fillMaxSize().padding(horizontal = 96.dp, vertical = 64.dp), contentAlignment = Alignment.Center) {
-        Column(Modifier.widthIn(max = 1100.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+    // A 1080p TV is only 540dp tall: the page gets the full height, and a long list (Favorites)
+    // takes only what's left, so its way on never falls off the bottom.
+    Box(Modifier.fillMaxSize().padding(horizontal = 96.dp, vertical = 40.dp), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier.widthIn(max = 1100.dp).fillMaxWidth().fillMaxHeight(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
             when (step) {
                 Step.WELCOME -> WelcomePage(onStart = ::next, onSkip = ::finish)
                 Step.NAME -> NamePage(vm, onNext = ::next)
@@ -96,7 +104,7 @@ fun SetupScreen(vm: LauncherViewModel, onFinish: () -> Unit) {
                 Step.DONE -> DonePage(onFinish = ::finish)
             }
             if (step != Step.WELCOME && step != Step.DONE) {
-                Spacer(Modifier.height(40.dp))
+                Spacer(Modifier.height(28.dp))
                 Dots(step.ordinal - 1, Step.entries.size - 2)
             }
         }
@@ -108,7 +116,7 @@ private fun Heading(title: String, body: String) {
     Text(title, style = MaterialTheme.typography.displaySmall, color = TextPrimary, textAlign = TextAlign.Center)
     Spacer(Modifier.height(14.dp))
     Text(body, style = MaterialTheme.typography.titleMedium, color = TextSecondary, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 820.dp))
-    Spacer(Modifier.height(36.dp))
+    Spacer(Modifier.height(28.dp))
 }
 
 /** The page's buttons: the main one first (and focused when the page opens). */
@@ -143,6 +151,7 @@ private fun NamePage(vm: LauncherViewModel, onNext: () -> Unit) {
     val me = profiles.active
     var name by rememberSaveable { mutableStateOf(me.name.takeUnless { it == "Me" }.orEmpty()) }
     val field = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
     LaunchedEffect(Unit) { field.requestFocusSafely() }
     Heading("What should we call you?", "Your name goes on your viewer circle. Others in the house can have their own, with their own Home, later.")
     TvTextField(
@@ -150,7 +159,8 @@ private fun NamePage(vm: LauncherViewModel, onNext: () -> Unit) {
         onValueChange = { name = it.take(20) },
         placeholder = "Your name",
         focusRequester = field,
-        onDone = {},
+        // The keyboard's tick closes it and lands on Next.
+        onDone = { focusManager.moveFocus(FocusDirection.Down) },
         modifier = Modifier.width(520.dp),
     )
     Spacer(Modifier.height(28.dp))
@@ -161,24 +171,54 @@ private fun NamePage(vm: LauncherViewModel, onNext: () -> Unit) {
 }
 
 @Composable
-private fun FavoritesPage(vm: LauncherViewModel, onNext: () -> Unit) {
+private fun ColumnScope.FavoritesPage(vm: LauncherViewModel, onNext: () -> Unit) {
     val home by vm.homeState.collectAsStateWithLifecycle()
     val pinned = home.dock.map { it.id }.toSet()
     val apps = home.all.filter { it.isInstalledApp && it.id !in home.hidden }.sortedBy { it.label.lowercase() }
-    Heading("Pick your favorite apps", "They sit in the first row on Home, in the order you pick them. Choose as many as you like.")
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(3),
-        modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp),
-        contentPadding = PaddingValues(8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    val firstApp = remember { FocusRequester() }
+    val next = remember { FocusRequester() }
+    // Focus starts on the first app; with no apps to pick, on Next.
+    LaunchedEffect(apps.isEmpty()) { (if (apps.isEmpty()) next else firstApp).requestFocusSafely() }
+    Heading(
+        "Pick your favorite apps",
+        "They sit in the first row on Home, in the order you pick them. Up to ${home.favoriteSlots}, one for each box in the row.",
+    )
+    // Next sits beside the list, not under it: Right from any app reaches it, however many apps
+    // there are, and it stays on screen while the list scrolls.
+    Row(
+        Modifier.fillMaxWidth().weight(1f, fill = false),
+        horizontalArrangement = Arrangement.spacedBy(24.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        items(apps, key = { it.id }) { app ->
-            GlassRow(app.label, onClick = { vm.togglePin(app.id) }, trailing = { CheckMark(app.id in pinned) }, modifier = Modifier.fillMaxWidth())
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(3),
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            itemsIndexed(apps, key = { _, app -> app.id }) { i, app ->
+                GlassRow(
+                    app.label,
+                    onClick = { vm.togglePin(app.id) },
+                    trailing = { CheckMark(app.id in pinned) },
+                    modifier = Modifier.fillMaxWidth()
+                        .then(if (i == 0) Modifier.focusRequester(firstApp) else Modifier)
+                        .focusProperties { if (i % 3 == 2 || i == apps.lastIndex) right = next },
+                )
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            GlassButton("Next", onClick = onNext, modifier = Modifier.focusRequester(next))
+            Spacer(Modifier.height(10.dp))
+            // Out of the row's boxes; a pinned folder counts too, so this is the row as a whole.
+            Text(
+                if (home.favoritesFull) "${pinned.size} of ${home.favoriteSlots} · Full" else "${pinned.size} of ${home.favoriteSlots}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextTertiary,
+            )
         }
     }
-    Spacer(Modifier.height(28.dp))
-    Buttons("Next", onNext, focusFirst = false)
 }
 
 @Composable

@@ -36,6 +36,8 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -118,10 +120,12 @@ fun GlassButton(
     val shape = RoundedCornerShape(50)
     // On a Settings page, the page's own colour (as for its rows); elsewhere white.
     val tint = LocalFocusTint.current
+    val (interaction, mirror) = rememberFocusMirror()
     Surface(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier,
+        modifier = modifier.then(mirror),
+        interactionSource = interaction,
         shape = ClickableSurfaceDefaults.shape(shape),
         scale = TvFocus.scale(1.05f),
         glow = if (tint != null) TvFocus.glow(16.dp, tint.copy(alpha = 0.45f)) else TvFocus.glow(12.dp),
@@ -147,6 +151,42 @@ fun GlassButton(
             Text(text, style = MaterialTheme.typography.labelLarge)
         }
     }
+}
+
+/**
+ * An interaction source for a TV Surface, plus a modifier that keeps its focus look honest.
+ *
+ * A Surface draws "focused" from focus events it only starts listening for once it's on screen.
+ * When Compose hands focus to a control the moment it appears (as on a page with a single
+ * button, after the focused control of the page before goes away), that event comes too early:
+ * the control has focus, OK works, but it's drawn as if it weren't. The modifier sees the real
+ * focus and, if the Surface missed it, tells it again a moment later.
+ */
+@Composable
+fun rememberFocusMirror(): Pair<MutableInteractionSource, Modifier> {
+    val interaction = remember { MutableInteractionSource() }
+    val drawnFocused by interaction.collectIsFocusedAsState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val mine = remember { arrayOfNulls<androidx.compose.foundation.interaction.FocusInteraction.Focus>(1) }
+    val focusedNow = remember { BooleanArray(1) }
+    val modifier = Modifier.onFocusChanged { state ->
+        focusedNow[0] = state.isFocused
+        val ours = mine[0]
+        if (state.isFocused && ours == null) {
+            scope.launch {
+                kotlinx.coroutines.delay(32) // after the Surface has started listening
+                if (focusedNow[0] && !drawnFocused && mine[0] == null) {
+                    val focus = androidx.compose.foundation.interaction.FocusInteraction.Focus()
+                    mine[0] = focus
+                    interaction.emit(focus)
+                }
+            }
+        } else if (!state.isFocused && ours != null) {
+            mine[0] = null
+            scope.launch { interaction.emit(androidx.compose.foundation.interaction.FocusInteraction.Unfocus(ours)) }
+        }
+    }
+    return interaction to modifier
 }
 
 /** A full-width glass list row used by menus and settings. */
@@ -246,6 +286,14 @@ fun TvTextField(
     val focused by interaction.collectIsFocusedAsState()
     val shape = RoundedCornerShape(12.dp)
     val focusManager = LocalFocusManager.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    // Leaving the field (Up / Down, or a page that moves on) takes the keyboard with it, so it
+    // never stays over the buttons below.
+    val wasFocused = remember { BooleanArray(1) }
+    androidx.compose.runtime.LaunchedEffect(focused) {
+        if (wasFocused[0] && !focused) keyboard?.hide()
+        wasFocused[0] = focused
+    }
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
@@ -254,7 +302,11 @@ fun TvTextField(
         textStyle = TextStyle(color = TextPrimary, fontSize = 18.sp),
         cursorBrush = SolidColor(TextPrimary),
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { onDone() }),
+        // The keyboard's tick always closes it, whatever the screen does next.
+        keyboardActions = KeyboardActions(onDone = {
+            keyboard?.hide()
+            onDone()
+        }),
         modifier = modifier
             // A single-line field has no use for Up / Down, so they always move focus off it;
             // otherwise some remotes leave the user stuck in the field.

@@ -120,17 +120,19 @@ private fun BackdropLayer(app: LauncherApp, title: MediaItem?, showArt: String?,
     val tint = (if (app.isFolder) Accent else artwork?.tint) ?: Color(0xFF4A5B7D)
 
     val titleArt = title?.imageUri
-    val wide = title != null && title.aspect >= 1.2f
     val show by produceState<ImageBitmap?>(null, titleArt, showArt) {
-        value = when {
+        val uri = titleArt ?: showArt
+        value = uri?.let { u ->
             // The card's own picture, from the same cache and at the same size as the card on
-            // screen, so it costs no extra download or memory.
-            titleArt != null && wide -> RemoteImages.load(context, titleArt)
-            titleArt != null -> Softened.get("show:$titleArt") { RemoteImages.load(context, titleArt)?.let { soften(it, 48) } }
-            showArt != null -> Softened.get("show:$showArt") { RemoteImages.load(context, showArt)?.let { soften(it, 48) } }
-            else -> null
+            // screen, so it costs no extra download or memory. A wide picture fills the screen
+            // as it is, sharp; only a tall poster (stretched far past its size to fill a wide
+            // screen) is softened, and just enough to hide that.
+            val picture = RemoteImages.load(context, u) ?: return@let null
+            if (picture.width >= picture.height * 1.2f) picture
+            else Softened.get("show:$u") { soften(picture, 160) }
         }
     }
+    val wide = show?.let { it.width >= it.height * 1.2f } == true
     // Fades in over the colour once loaded, rather than popping.
     val showAlpha by animateFloatAsState(if (show != null) 0.9f else 0f, tween(350), label = "backdropShow")
     Box(Modifier.fillMaxSize()) {
@@ -166,7 +168,7 @@ private fun BackdropLayer(app: LauncherApp, title: MediaItem?, showArt: String?,
                 it,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                filterQuality = FilterQuality.Low,
+                filterQuality = if (wide) FilterQuality.Medium else FilterQuality.Low,
                 alpha = showAlpha,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -186,14 +188,17 @@ private fun BackdropLayer(app: LauncherApp, title: MediaItem?, showArt: String?,
 }
 
 /**
- * Softened copies of artwork, made once and kept: a handful (a wide one is under 1 MB, a poster
- * about 2 MB), enough to go back and forth along the favorites without remaking them, without
+ * Softened copies of posters, made once and kept: two or three (about 3 MB each; wide pictures
+ * aren't softened), enough to go back and forth along the favorites without remaking them, without
  * holding on to memory a TV stick needs.
  */
-private object Softened {
-    private val cache = object : LruCache<String, ImageBitmap>(6 * 1024 * 1024) {
+internal object Softened {
+    private val cache = object : LruCache<String, ImageBitmap>(8 * 1024 * 1024) {
         override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
     }
+
+    /** Only Home's backdrop uses these, so they go as soon as another app is in front. */
+    fun clear() = cache.evictAll()
 
     suspend fun get(key: String, make: suspend () -> ImageBitmap?): ImageBitmap? {
         cache.get(key)?.let { return it }
@@ -215,7 +220,9 @@ private suspend fun soften(art: ImageBitmap, across: Int): ImageBitmap? = withCo
         val w = across
         val h = (across * bitmap.height / bitmap.width.coerceAtLeast(1)).coerceAtLeast(1)
         val tiny = Bitmap.createScaledBitmap(bitmap, w, h, true)
-        val smooth = Bitmap.createScaledBitmap(tiny, w * 12, h * 12, true)
+        // Back up to a fixed width (not a multiple), so a tall poster stays within the cache.
+        val outW = 720
+        val smooth = Bitmap.createScaledBitmap(tiny, outW, (outW * h / w).coerceAtLeast(1), true)
         if (tiny !== smooth) tiny.recycle()
         smooth.asImageBitmap()
     }.getOrNull()

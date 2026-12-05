@@ -110,6 +110,13 @@ enum class FocusZoom(val title: String, val scale: Float) {
     BOLD("Bold", 1.16f),
 }
 
+/**
+ * How many favorites the glass tray on Home holds: one row, the same boxes as the apps below
+ * (Compact six, the others five), shifted by Box Size. More would run past the tray's edge.
+ */
+fun AppearancePrefs.favoriteSlots(): Int =
+    (if (appsLayout == AppsLayout.COMPACT) 6 else 5).plus(boxSize.columnDelta).coerceAtLeast(3)
+
 /** Box size: shifts how many boxes fit on a row. */
 enum class BoxSize(val title: String, val columnDelta: Int) {
     SMALL("Small", 1),
@@ -413,4 +420,9 @@ data class HomeState(
     val all: List<LauncherApp> = emptyList(),
     val hidden: Set<String> = emptySet(),
     val folders: List<Folder> = emptyList(),
-)
+    /** How many favorites fit the tray in one row (see [AppearancePrefs.favoriteSlots]). */
+    val favoriteSlots: Int = 5,
+) {
+    /** The tray has a box for every favorite already: Add to Favorites has to wait. */
+    val favoritesFull: Boolean get() = dock.size >= favoriteSlots
+}
