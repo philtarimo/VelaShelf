@@ -43,6 +43,7 @@ import com.example.velashelf.ui.theme.TextSecondary
 
 private val ROTATE_CHOICES = listOf(15, 30, 60, 180, 360, 1440)
 private val DIM_CHOICES = listOf(0, 15, 30, 45, 60, 75)
+private const val DEFAULT_SUBREDDIT = "EarthPorn"
 
 private fun rotateLabel(minutes: Int) = when {
     minutes < 60 -> "Every $minutes minutes"
@@ -174,7 +175,7 @@ fun AppearanceScreen(
                         Wallpaper.PHOTO, Wallpaper.VIDEO -> if (pickerMissing) "No file picker app was found on this device" else "From this device or a connected drive"
                         Wallpaper.FLOW -> "Soft colours drifting slowly behind Home"
                         Wallpaper.DAILY -> "A different featured photo from Wikimedia Commons"
-                        Wallpaper.SUBREDDIT -> "Top pictures from r/${look.subreddit}"
+                        Wallpaper.SUBREDDIT -> if (look.subreddit.equals(DEFAULT_SUBREDDIT, ignoreCase = true)) "Nature photos from Reddit" else "Top pictures from r/${look.subreddit}"
                         else -> null
                     },
                     onClick = {
@@ -193,7 +194,7 @@ fun AppearanceScreen(
 
         SettingsSection("Wallpaper Options") {
             if (look.wallpaper == Wallpaper.SUBREDDIT) {
-                ActionRow("Subreddit", { editSubreddit = true }, subtitle = "r/${look.subreddit}")
+                ActionRow("Subreddit", { editSubreddit = true }, subtitle = if (look.subreddit.equals(DEFAULT_SUBREDDIT, ignoreCase = true)) "Nature photos (the default)" else "r/${look.subreddit}")
             }
             if (look.wallpaper.isOnline) {
                 OptionRow("Change Picture", ROTATE_CHOICES, look.rotateMinutes, ::rotateLabel, { m -> vm.updateLook { it.copy(rotateMinutes = m) } })
@@ -214,7 +215,7 @@ fun AppearanceScreen(
         TextEntryDialog(
             title = "Subreddit",
             initial = look.subreddit,
-            placeholder = "e.g. EarthPorn, SkyPorn, CityPorn",
+            placeholder = "e.g. wallpaper, CozyPlaces, Outdoors",
             message = "Pictures come from the week's top landscape posts. Adult-flagged posts are skipped.",
             onDismiss = { editSubreddit = false },
             onSave = { name ->

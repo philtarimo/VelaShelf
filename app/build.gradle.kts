@@ -15,7 +15,7 @@ android {
         applicationId = "com.example.velashelf"
         minSdk = 24
         targetSdk = 37
-        versionCode = 4
+        versionCode = 5
         versionName = "1.3"
 
         // "Popular on …" in the top shelf asks VelaShelf's own TMDB proxy (server/tmdb-proxy), which

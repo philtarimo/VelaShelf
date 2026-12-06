@@ -95,7 +95,7 @@ object OnlineWallpapers {
             if (w < 1280 || w < h) return@mapNotNull null // landscape and big enough for a TV
             val url = post.optString("url").takeIf { it.endsWith(".jpg") || it.endsWith(".jpeg") || it.endsWith(".png") }
                 ?: source.optString("url")
-            OnlinePicture(url, "${post.optString("title").take(90)} · r/$sub")
+            OnlinePicture(url, "${post.optString("title").take(90)} · " + if (sub.equals("EarthPorn", ignoreCase = true)) "Reddit" else "r/$sub")
         }
         return candidates.randomOrNull()
     }

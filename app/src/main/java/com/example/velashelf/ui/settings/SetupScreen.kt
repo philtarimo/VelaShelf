@@ -54,6 +54,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.example.velashelf.BuildConfig
 import com.example.velashelf.ui.components.rememberAccessibilityConsent
 import com.example.velashelf.LauncherViewModel
 import com.example.velashelf.data.WeatherPlace
@@ -344,7 +345,7 @@ private fun AccessPage(vm: LauncherViewModel, onNext: () -> Unit) {
     var connected by remember { mutableStateOf(vm.shell.approved) }
     Heading(
         "Let VelaShelf see your shows",
-        "With Device Access, Home shows where you are in your apps' series, Control Center shows what's playing, and updates install by themselves. " +
+        "With Device Access, Home shows where you are in your apps' series, Control Center shows what's playing" + (if (BuildConfig.SIDELOAD) ", and updates install by themselves. " else ". ") +
             "It uses the TV's own debugging service: turn on USB debugging (or Network debugging) in Developer options, choose Connect, then Always allow.",
     )
     if (connected) {

@@ -192,7 +192,7 @@ enum class Wallpaper(val title: String, val colors: List<Color>) {
     PHOTO("Your Photo", MIDNIGHT_COLORS),
     VIDEO("Your Video", MIDNIGHT_COLORS),
     DAILY("Picture of the Day", MIDNIGHT_COLORS),
-    SUBREDDIT("From a Subreddit", MIDNIGHT_COLORS);
+    SUBREDDIT("From Reddit", MIDNIGHT_COLORS);
 
     val isPreset: Boolean get() = ordinal <= EMBER.ordinal
 
