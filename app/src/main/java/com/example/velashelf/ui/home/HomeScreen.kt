@@ -991,7 +991,7 @@ fun HomeScreen(
                                         val items = (mine + trending).distinctBy { it.id }
                                         val label = app?.label.orEmpty()
                                         Column {
-                                            // TMDB's licence asks for its credit, and JustWatch's for which service has what.
+                                            // JustWatch asks for its credit where its data shows; TMDB is credited in Settings.
                                             ShelfHeadline(
                                                 when {
                                                     mine.isEmpty() -> "Popular on $label"
@@ -999,7 +999,7 @@ fun HomeScreen(
                                                     else -> "Your Watchlist · Popular on $label"
                                                 },
                                                 SidePadding,
-                                                credit = "JustWatch", creditLogo = painterResource(R.drawable.tmdb_logo),
+                                                credit = "Where to watch: JustWatch",
                                             )
                                             MediaRow(
                                                 items, rowState("shelf:popular:${content.appId}"), SidePadding, ShelfGap,

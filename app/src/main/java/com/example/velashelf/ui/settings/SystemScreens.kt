@@ -1,5 +1,6 @@
 package com.example.velashelf.ui.settings
 
+import com.example.velashelf.ui.components.rememberAccessibilityConsent
 import com.example.velashelf.data.DimLevel
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
@@ -15,6 +16,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Home
@@ -120,7 +123,13 @@ fun HomeRowsScreen(vm: LauncherViewModel) {
                 color = TextSecondary,
             )
             if (TmdbProxy.available) {
-                // The notice TMDB's terms ask for, and the credit for JustWatch's availability data.
+                // The notice and logo TMDB's terms ask for (in a credits spot, not on Home), and the
+                // credit for JustWatch's availability data.
+                androidx.compose.foundation.Image(
+                    androidx.compose.ui.res.painterResource(com.example.velashelf.R.drawable.tmdb_logo),
+                    contentDescription = "TMDB",
+                    modifier = Modifier.padding(top = 4.dp).height(12.dp),
+                )
                 Text(
                     "Popular titles and images: TMDB. Where to watch: JustWatch. " +
                         "This product uses the TMDB API but is not endorsed or certified by TMDB.",
@@ -324,7 +333,7 @@ fun StartupScreen(vm: LauncherViewModel) {
             if (event == Lifecycle.Event.ON_RESUME) {
                 vm.refreshStockLauncher()
                 serviceOn = RemoteKeyService.isEnabled(context)
-                if (leftForAccessibility && !serviceOn) tried = true
+                if (leftForAccessibility && !serviceOn && HomeTakeover.CAN_BE_RESTRICTED) tried = true
                 leftForAccessibility = false
                 if (serviceOn) serviceMessage = null
             }
@@ -333,6 +342,10 @@ fun StartupScreen(vm: LauncherViewModel) {
         onDispose { lifecycle.removeObserver(observer) }
     }
 
+    val turnOn = rememberAccessibilityConsent {
+        leftForAccessibility = true
+        scope.launch { serviceMessage = vm.turnOnAccessibility() }
+    }
     SettingsPage("Start-up & Access") { first ->
         SettingsSection("Home Button & Start-up") {
             Text(
@@ -344,10 +357,7 @@ fun StartupScreen(vm: LauncherViewModel) {
             )
             ActionRow(
                 if (serviceOn) "Accessibility Service: On" else "Accessibility Service: Off",
-                {
-                    leftForAccessibility = true
-                    scope.launch { serviceMessage = vm.turnOnAccessibility() }
-                },
+                turnOn,
                 subtitle = serviceMessage ?: if (serviceOn) "VelaShelf is on in Accessibility" else "Select to open Accessibility, then turn on VelaShelf",
                 icon = if (serviceOn) Icons.Filled.Check else Icons.Filled.Settings,
                 modifier = Modifier.focusRequester(first),

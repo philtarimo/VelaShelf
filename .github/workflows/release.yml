@@ -65,19 +65,19 @@ jobs:
           VELASHELF_STORE_PASSWORD: ${{ secrets.VELASHELF_STORE_PASSWORD }}
           VELASHELF_KEY_ALIAS: ${{ secrets.VELASHELF_KEY_ALIAS }}
           VELASHELF_KEY_PASSWORD: ${{ secrets.VELASHELF_KEY_PASSWORD }}
-        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease
+        run: ./gradlew --no-daemon :app:testSideloadDebugUnitTest :app:assembleSideloadRelease
 
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          out=app/build/outputs/apk/release
+          out=app/build/outputs/apk/sideload/release
           files=()
           # 32-bit ARM first: VelaShelf 1.3 takes the first APK it finds, and 32-bit ARM runs on
           # every ARM TV that still runs 32-bit apps. 64-bit-only TVs need arm64-v8a, which newer
           # versions pick for themselves, so keep publishing every type.
           for abi in armeabi-v7a arm64-v8a x86_64 x86; do
-            cp "$out/app-$abi-release.apk" "VelaShelf-$VERSION-$abi.apk"
+            cp "$out/app-sideload-$abi-release.apk" "VelaShelf-$VERSION-$abi.apk"
             files+=("VelaShelf-$VERSION-$abi.apk")
           done
           # Software Update shows these notes on the TV as plain text, so no markdown or links:

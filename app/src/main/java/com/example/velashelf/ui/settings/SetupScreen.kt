@@ -54,6 +54,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.example.velashelf.ui.components.rememberAccessibilityConsent
 import com.example.velashelf.LauncherViewModel
 import com.example.velashelf.data.WeatherPlace
 import com.example.velashelf.ui.components.GlassButton
@@ -296,17 +297,16 @@ private fun HomeAppPage(vm: LauncherViewModel, onNext: () -> Unit) {
             if (event == Lifecycle.Event.ON_RESUME) {
                 isDefault = vm.isDefaultHome()
                 serviceOn = RemoteKeyService.isEnabled(context)
-                if (leftForAccessibility && !serviceOn) tried = true
+                if (leftForAccessibility && !serviceOn && HomeTakeover.CAN_BE_RESTRICTED) tried = true
                 leftForAccessibility = false
             }
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    val turnOn = {
+    val turnOn = rememberAccessibilityConsent {
         leftForAccessibility = true
         scope.launch { vm.turnOnAccessibility() }
-        Unit
     }
     when {
         serviceOn -> {

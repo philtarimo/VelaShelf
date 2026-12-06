@@ -82,13 +82,34 @@ android {
         }
     }
 
+    // Two editions of the same app:
+    //  sideload: the APKs on GitHub and the Desktop, which update themselves (Software Update) and can
+    //            install apps sent from a phone. Keeps com.example.velashelf so existing TVs update.
+    //  play:     the Google Play upload (bundlePlayRelease). Play forbids self-updating and doesn't
+    //            allow installing other apps for a launcher, so both are off and the install permission
+    //            is removed (src/play/AndroidManifest.xml). Play only accepts a real package name.
+    flavorDimensions += "store"
+    productFlavors {
+        create("sideload") {
+            dimension = "store"
+            buildConfigField("boolean", "SIDELOAD", "true")
+        }
+        create("play") {
+            dimension = "store"
+            applicationId = "com.philtarimo.velashelf"
+            buildConfigField("boolean", "SIDELOAD", "false")
+            buildConfigField("String", "UPDATE_REPO", "\"\"")
+        }
+    }
+
     // One APK per processor type instead of one carrying all of them: the video library alone is
     // ~40 MB per type. Software Update picks the right one for each TV (Updater.pickApk). x86 is
     // here for the emulator and the odd Intel box.
     splits {
         abi {
             // Off with -PoneApk, which makes a single APK for sideloading by hand (see release).
-            isEnable = !oneApk
+            // Off for an app bundle too: Play makes the per-type downloads itself, and AGP refuses both.
+            isEnable = !oneApk && gradle.startParameter.taskNames.none { it.contains("bundle", ignoreCase = true) }
             reset()
             include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
             isUniversalApk = false

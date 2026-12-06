@@ -1,5 +1,6 @@
 package com.example.velashelf.ui.settings
 
+import com.example.velashelf.BuildConfig
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -164,7 +165,7 @@ fun SettingsScreen(summaries: SettingsSummaries, onOpen: (Screen) -> Unit) {
                 when {
                     update is UpdateState.Available -> "VelaShelf ${(update as UpdateState.Available).release.version} is ready to install"
                     crashed -> "VelaShelf closed unexpectedly · details here"
-                    else -> "Default home app, updates, reset, about"
+                    else -> if (BuildConfig.SIDELOAD) "Default home app, updates, reset, about" else "Default home app, reset, about"
                 },
                 Screen.SystemSettings,
             ),

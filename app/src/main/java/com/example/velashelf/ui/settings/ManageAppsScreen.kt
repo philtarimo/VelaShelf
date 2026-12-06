@@ -25,6 +25,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import com.example.velashelf.BuildConfig
 import com.example.velashelf.phone.PhoneApps
 import com.example.velashelf.ui.components.ExtraIcons
 import com.example.velashelf.ui.components.GlassButton
@@ -105,8 +106,11 @@ fun ManageAppsScreen(
             "$shown of ${state.all.size} apps shown on Home. Press OK to toggle. Long-press a Home tile to add it to Favorites or reorder.",
         )
         Spacer(Modifier.height(16.dp))
-        GlassButton("Install an App from Your Phone…", onClick = { phone = PhoneApps(context.applicationContext).also { it.start() } }, icon = ExtraIcons.Phone)
-        Spacer(Modifier.height(16.dp))
+        // Not in the Google Play edition, which can't install apps.
+        if (BuildConfig.SIDELOAD) {
+            GlassButton("Install an App from Your Phone…", onClick = { phone = PhoneApps(context.applicationContext).also { it.start() } }, icon = ExtraIcons.Phone)
+            Spacer(Modifier.height(16.dp))
+        }
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
             horizontalArrangement = Arrangement.spacedBy(16.dp),

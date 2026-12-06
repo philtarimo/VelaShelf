@@ -144,14 +144,13 @@ fun TitleScreen(
             if (note != null) Text(note, style = MaterialTheme.typography.bodyMedium, color = TextTertiary)
         }
 
-        // The credits TMDB's and JustWatch's terms ask for, quietly in the corner.
-        Row(
-            Modifier.align(Alignment.BottomEnd).padding(end = 56.dp, bottom = 36.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Where to watch: JustWatch", style = MaterialTheme.typography.labelSmall, color = TextTertiary)
-            Spacer(Modifier.width(10.dp))
-            Image(painterResource(R.drawable.tmdb_logo), contentDescription = "TMDB", modifier = Modifier.height(10.dp))
-        }
+        // JustWatch asks for its credit where its data shows, quietly in the corner. TMDB's credit
+        // and logo are in Settings › Home Rows and About, which its terms allow.
+        Text(
+            "Where to watch: JustWatch",
+            style = MaterialTheme.typography.labelSmall,
+            color = TextTertiary,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 56.dp, bottom = 36.dp),
+        )
     }
 }

@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.example.velashelf.ui.components.rememberAccessibilityConsent
 import com.example.velashelf.LauncherViewModel
 import com.example.velashelf.data.FamilyRules
 import com.example.velashelf.data.LauncherApp
@@ -272,6 +273,14 @@ fun RemoteShortcutsScreen(vm: LauncherViewModel) {
     var serviceMessage by remember { mutableStateOf<String?>(null) }
     val serviceOn = RemoteKeyService.isEnabled(context)
     val apps = home.all.filter { it.isInstalledApp }
+    val turnOn = rememberAccessibilityConsent {
+        scope.launch {
+            serviceMessage = vm.enableRemoteService()
+            if (serviceMessage != null && !vm.openAccessibilitySettings()) {
+                serviceMessage += " (This TV has no Accessibility settings screen.)"
+            }
+        }
+    }
 
     SettingsPage(
         "Remote Shortcuts",
@@ -280,14 +289,7 @@ fun RemoteShortcutsScreen(vm: LauncherViewModel) {
         SettingsSection("Service") {
             ActionRow(
                 if (serviceOn) "Shortcuts Are On" else "Turn On Shortcuts",
-                {
-                    scope.launch {
-                        serviceMessage = vm.enableRemoteService()
-                        if (serviceMessage != null && !vm.openAccessibilitySettings()) {
-                            serviceMessage += " (This TV has no Accessibility settings screen.)"
-                        }
-                    }
-                },
+                turnOn,
                 subtitle = serviceMessage ?: if (serviceOn) "VelaShelf only reacts to the buttons listed below" else "Uses Device Access, or the TV's Accessibility settings",
                 icon = if (serviceOn) Icons.Filled.Check else Icons.Filled.Settings,
                 modifier = Modifier.focusRequester(first),

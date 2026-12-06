@@ -26,6 +26,18 @@ object HomeTakeover {
     fun openOnBoot(context: Context): Boolean = prefs(context).getBoolean(KEY_BOOT, true)
     fun setOpenOnBoot(context: Context, on: Boolean) = prefs(context).edit().putBoolean(KEY_BOOT, on).apply()
 
+    /** The viewer agreed to [DISCLOSURE] (Google Play asks for it before the service is turned on). */
+    fun disclosureAccepted(context: Context): Boolean = prefs(context).getBoolean(KEY_DISCLOSURE, false)
+    fun acceptDisclosure(context: Context) = prefs(context).edit().putBoolean(KEY_DISCLOSURE, true).apply()
+    private const val KEY_DISCLOSURE = "disclosure_accepted"
+
+    /** What the service does with Accessibility, shown once before it's first turned on. */
+    const val DISCLOSURE =
+        "VelaShelf uses Android's Accessibility service for two things only: to notice when the TV's own home screen " +
+            "opens, so VelaShelf can open in its place, and to react to the remote buttons you give a job in Remote Shortcuts.\n\n" +
+            "It doesn't read what's on screen or anything you type. Nothing it notices is stored, sent anywhere or shared. " +
+            "You can turn it off at any time in the TV's Accessibility settings."
+
     /**
      * VelaShelf's App info page, where Allow restricted settings lives. From Android 13 an app
      * installed from a file (a USB stick, Downloader, a file manager) has "restricted settings":
@@ -39,6 +51,9 @@ object HomeTakeover {
         )
         true
     }.getOrDefault(false)
+
+    /** Only an APK installed from a file gets restricted settings; Google Play installs never do. */
+    val CAN_BE_RESTRICTED: Boolean = com.example.velashelf.BuildConfig.SIDELOAD
 
     /** What to tell someone whose switch keeps turning itself off. */
     const val BLOCKED_HELP =
