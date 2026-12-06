@@ -67,6 +67,7 @@ import com.example.velashelf.ui.theme.TextTertiary
 import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalContext
 import com.example.velashelf.remote.RemoteKeyService
+import com.example.velashelf.remote.HomeTakeover
 
 private enum class Step { WELCOME, NAME, FAVORITES, WEATHER, HOME_APP, ACCESS, DONE }
 
@@ -123,12 +124,21 @@ private fun Heading(title: String, body: String) {
 
 /** The page's buttons: the main one first (and focused when the page opens). */
 @Composable
-private fun Buttons(primary: String, onPrimary: () -> Unit, secondary: String? = null, onSecondary: () -> Unit = {}, focusFirst: Boolean = true) {
+private fun Buttons(
+    primary: String,
+    onPrimary: () -> Unit,
+    secondary: String? = null,
+    onSecondary: () -> Unit = {},
+    third: String? = null,
+    onThird: () -> Unit = {},
+    focusFirst: Boolean = true,
+) {
     val first = remember { FocusRequester() }
     if (focusFirst) LaunchedEffect(primary) { first.requestFocusSafely() }
     Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
         GlassButton(primary, onClick = onPrimary, modifier = Modifier.focusRequester(first))
         if (secondary != null) GlassButton(secondary, onClick = onSecondary)
+        if (third != null) GlassButton(third, onClick = onThird)
     }
 }
 
@@ -276,6 +286,9 @@ private fun HomeAppPage(vm: LauncherViewModel, onNext: () -> Unit) {
     val scope = rememberCoroutineScope()
     var isDefault by remember { mutableStateOf(vm.isDefaultHome()) }
     var serviceOn by remember { mutableStateOf(RemoteKeyService.isEnabled(context)) }
+    // Went to Accessibility and came back with the service still off: the switch likely flipped back.
+    var tried by remember { mutableStateOf(false) }
+    var leftForAccessibility by remember { mutableStateOf(false) }
     // Back from Android's own page: did they turn VelaShelf on?
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
@@ -283,16 +296,27 @@ private fun HomeAppPage(vm: LauncherViewModel, onNext: () -> Unit) {
             if (event == Lifecycle.Event.ON_RESUME) {
                 isDefault = vm.isDefaultHome()
                 serviceOn = RemoteKeyService.isEnabled(context)
+                if (leftForAccessibility && !serviceOn) tried = true
+                leftForAccessibility = false
             }
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    val turnOn = { scope.launch { vm.turnOnAccessibility() }; Unit }
+    val turnOn = {
+        leftForAccessibility = true
+        scope.launch { vm.turnOnAccessibility() }
+        Unit
+    }
     when {
         serviceOn -> {
             Heading("VelaShelf is your Home", "The remote's Home button, and turning on the TV, bring you here. You can change this in Settings › Start-up & Access.")
             Buttons("Next", onNext)
+        }
+        // Android flips the switch back off for apps installed from a file until this is allowed.
+        tried -> {
+            Heading("One more step", HomeTakeover.BLOCKED_HELP)
+            Buttons("Open App Info", { HomeTakeover.openAppInfo(context) }, "Open Accessibility", turnOn, "Not Now", onNext)
         }
         // Google TV reports VelaShelf as the default yet still opens its own home screen.
         isDefault -> {

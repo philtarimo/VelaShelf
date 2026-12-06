@@ -257,14 +257,12 @@ private fun SettingsTile(tile: Tile, modifier: Modifier, onClick: () -> Unit) {
 @Composable
 fun SystemSettingsScreen(
     stockLauncher: StockLauncherState,
-    onSetStockLauncher: (Boolean) -> Unit,
     /** Uninstall VelaShelf, switching the stock home screen back on first. */
     onUninstall: () -> Unit,
     /** The uninstall prompt was cancelled after the stock home screen was switched back on. */
     uninstallCancelled: Boolean,
     onUninstallCancelledAnswer: (switchOffAgain: Boolean) -> Unit,
     onResumed: () -> Unit,
-    onDefaultHome: () -> Unit,
     onSystemSettings: () -> Unit,
     onResetLayout: () -> Unit,
     onRunSetup: () -> Unit = {},
@@ -278,7 +276,6 @@ fun SystemSettingsScreen(
         onDispose { running?.stop() }
     }
     var confirmReset by remember { mutableStateOf(false) }
-    var confirmDisable by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
     // Coming back from Android's uninstall prompt means it was cancelled.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -336,45 +333,8 @@ fun SystemSettingsScreen(
                 )
             }
         }
-        SettingsSection("Home Screen") {
-            GlassRow(
-                title = "Default Home App",
-                subtitle = "Make VelaShelf your permanent launcher",
-                icon = Icons.Filled.Home,
-                onClick = onDefaultHome,
-                modifier = Modifier.fillMaxWidth().then(if (uninstallCancelled) Modifier else Modifier.focusRequester(first)),
-            )
-            val stockPackage = stockLauncher.packageName
-            if (stockPackage != null) {
-                GlassRow(
-                    title = when {
-                        stockLauncher.busy -> "Working…"
-                        confirmDisable -> "Press OK again to disable"
-                        stockLauncher.enabled -> "Disable Stock Home Screen"
-                        else -> "Enable Stock Home Screen"
-                    },
-                    subtitle = stockLauncher.error ?: when {
-                        confirmDisable -> "To remove VelaShelf later, use Uninstall VelaShelf below, so the TV keeps a home screen"
-                        stockLauncher.enabled -> "On now, so the Home button opens it instead of VelaShelf · $stockPackage"
-                        else -> "Off now, so the Home button always opens VelaShelf · $stockPackage"
-                    },
-                    icon = if (stockLauncher.enabled) Icons.Filled.Lock else Icons.Filled.Check,
-                    enabled = !stockLauncher.busy,
-                    destructive = stockLauncher.error != null,
-                    onClick = {
-                        when {
-                            !stockLauncher.enabled -> onSetStockLauncher(true)
-                            confirmDisable -> {
-                                confirmDisable = false
-                                onSetStockLauncher(false)
-                            }
-                            else -> confirmDisable = true
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused) confirmDisable = false },
-                )
-            }
-        }
+        // The default home app and the stock home screen live with the Home button's other
+        // settings, in Start-up & Access.
         SettingsSection("This TV") {
             SoftwareUpdateRow()
             GlassRow(
@@ -382,7 +342,7 @@ fun SystemSettingsScreen(
                 subtitle = "Network, display, sound and accounts",
                 icon = Icons.Filled.Settings,
                 onClick = onSystemSettings,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().then(if (uninstallCancelled) Modifier else Modifier.focusRequester(first)),
             )
             GlassRow(
                 title = "About VelaShelf",

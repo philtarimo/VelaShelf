@@ -48,7 +48,10 @@ object ApkInstaller {
         val installer = context.packageManager.packageInstaller
         var id = -1
         return runCatching {
-            id = installer.createSession(PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL))
+            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+            // Like a store: apps installed this way keep Accessibility and other restricted settings usable.
+            if (Build.VERSION.SDK_INT >= 33) params.setPackageSource(PackageInstaller.PACKAGE_SOURCE_STORE)
+            id = installer.createSession(params)
             installer.openSession(id).use { session ->
                 session.openWrite("app.apk", 0, apk.length()).use { out ->
                     apk.inputStream().use { it.copyTo(out) }

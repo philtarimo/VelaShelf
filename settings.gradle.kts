@@ -24,3 +24,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "VelaShelf"
 include(":app")
+include(":setup")

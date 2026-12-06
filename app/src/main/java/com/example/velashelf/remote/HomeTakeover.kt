@@ -26,6 +26,26 @@ object HomeTakeover {
     fun openOnBoot(context: Context): Boolean = prefs(context).getBoolean(KEY_BOOT, true)
     fun setOpenOnBoot(context: Context, on: Boolean) = prefs(context).edit().putBoolean(KEY_BOOT, on).apply()
 
+    /**
+     * VelaShelf's App info page, where Allow restricted settings lives. From Android 13 an app
+     * installed from a file (a USB stick, Downloader, a file manager) has "restricted settings":
+     * its switch in Accessibility flips straight back off until that is allowed. Apps can't read
+     * that state, so VelaShelf offers this once someone comes back with the service still off.
+     */
+    fun openAppInfo(context: Context): Boolean = runCatching {
+        context.startActivity(
+            Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", context.packageName, null))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+        true
+    }.getOrDefault(false)
+
+    /** What to tell someone whose switch keeps turning itself off. */
+    const val BLOCKED_HELP =
+        "If the switch turns itself off, Android is blocking it because VelaShelf was installed from a file. " +
+            "Open App Info and choose Allow restricted settings. If your TV has no such option, install VelaShelf Setup " +
+            "from the VelaShelf download page and let it reinstall VelaShelf; then the switch stays on."
+
     /** Settings apps also answer the Home intent, as a fallback home; they are never taken over. */
     private val NEVER = setOf("com.android.tv.settings", "com.android.settings")
 

@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -310,11 +313,19 @@ fun StartupScreen(vm: LauncherViewModel) {
     var serviceOn by remember { mutableStateOf(RemoteKeyService.isEnabled(context)) }
     var replaceHome by remember { mutableStateOf(HomeTakeover.replaceHome(context)) }
     var openOnBoot by remember { mutableStateOf(HomeTakeover.openOnBoot(context)) }
+    // Went to Accessibility and came back with the service still off: the switch likely flipped back.
+    var tried by remember { mutableStateOf(false) }
+    var leftForAccessibility by remember { mutableStateOf(false) }
+    val stock by vm.stockLauncher.collectAsStateWithLifecycle()
+    var confirmDisable by remember { mutableStateOf(false) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                vm.refreshStockLauncher()
                 serviceOn = RemoteKeyService.isEnabled(context)
+                if (leftForAccessibility && !serviceOn) tried = true
+                leftForAccessibility = false
                 if (serviceOn) serviceMessage = null
             }
         }
@@ -333,11 +344,23 @@ fun StartupScreen(vm: LauncherViewModel) {
             )
             ActionRow(
                 if (serviceOn) "Accessibility Service: On" else "Accessibility Service: Off",
-                { scope.launch { serviceMessage = vm.turnOnAccessibility() } },
+                {
+                    leftForAccessibility = true
+                    scope.launch { serviceMessage = vm.turnOnAccessibility() }
+                },
                 subtitle = serviceMessage ?: if (serviceOn) "VelaShelf is on in Accessibility" else "Select to open Accessibility, then turn on VelaShelf",
                 icon = if (serviceOn) Icons.Filled.Check else Icons.Filled.Settings,
                 modifier = Modifier.focusRequester(first),
             )
+            // Android flips the switch back off for apps installed from a file until this is allowed.
+            if (!serviceOn && tried) {
+                ActionRow(
+                    "Allow Restricted Settings",
+                    { HomeTakeover.openAppInfo(context) },
+                    subtitle = HomeTakeover.BLOCKED_HELP,
+                    icon = Icons.Filled.Lock,
+                )
+            }
             ToggleRow(
                 "Replace Google TV Home",
                 replaceHome && serviceOn,
@@ -352,6 +375,47 @@ fun StartupScreen(vm: LauncherViewModel) {
                 subtitle = "VelaShelf comes up after the TV turns on",
                 enabled = serviceOn,
             )
+        }
+
+        // The alternatives: TVs that honour the default home app, and switching the stock home
+        // screen off (no flash of it at all, but it takes Device Access).
+        SettingsSection("Other Ways") {
+            ActionRow(
+                "Default Home App",
+                { vm.openHomeSettings() },
+                subtitle = "Choose VelaShelf here. Google TV ignores it; other TVs use it",
+                icon = Icons.Filled.Home,
+            )
+            val stockPackage = stock.packageName
+            if (stockPackage != null) {
+                ActionRow(
+                    when {
+                        stock.busy -> "Working…"
+                        confirmDisable -> "Press OK again to disable"
+                        stock.enabled -> "Disable Stock Home Screen"
+                        else -> "Enable Stock Home Screen"
+                    },
+                    {
+                        when {
+                            !stock.enabled -> vm.setStockLauncherEnabled(true)
+                            confirmDisable -> {
+                                confirmDisable = false
+                                vm.setStockLauncherEnabled(false)
+                            }
+                            else -> confirmDisable = true
+                        }
+                    },
+                    subtitle = stock.error ?: when {
+                        confirmDisable -> "To remove VelaShelf later, use Uninstall VelaShelf in Settings › System, so the TV keeps a home screen"
+                        stock.enabled -> "Home goes straight to VelaShelf, with no flash of the stock one. Needs Device Access · $stockPackage"
+                        else -> "Off now, so the Home button always opens VelaShelf · $stockPackage"
+                    },
+                    icon = if (stock.enabled) Icons.Filled.Lock else Icons.Filled.Check,
+                    destructive = stock.error != null,
+                    enabled = !stock.busy,
+                    modifier = Modifier.onFocusChanged { if (!it.isFocused) confirmDisable = false },
+                )
+            }
         }
 
         SettingsSection("When the TV Starts") {

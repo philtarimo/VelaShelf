@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- VelaShelf mark: the bold faceted V in white, its right stroke a little softer, on a faint
+     shadow. Drawn from the same shapes as the banner and the Play Store icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1254"
+    android:viewportHeight="1254">
+    <path
+        android:fillColor="#FF3A0730"
+        android:fillAlpha="0.16"
+        android:pathData="M406.4,430.4 L520,430.4 L673.8,717.9 L627,851.6 Z" />
+    <path
+        android:fillColor="#FF3A0730"
+        android:fillAlpha="0.12"
+        android:pathData="M734,430.4 L847.6,430.4 L700.5,697.8 L653.7,614.3 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="1"
+        android:pathData="M406.4,416.4 L520,416.4 L673.8,703.9 L627,837.6 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="0.8"
+        android:pathData="M734,416.4 L847.6,416.4 L700.5,683.8 L653.7,600.3 Z" />
+</vector>

@@ -676,12 +676,10 @@ class MainActivity : ComponentActivity() {
 
                             Screen.SystemSettings -> SystemSettingsScreen(
                                 stockLauncher = stock,
-                                onSetStockLauncher = { vm.setStockLauncherEnabled(it) },
                                 onUninstall = { vm.uninstallVelaShelf() },
                                 uninstallCancelled = uninstallCancelled,
                                 onUninstallCancelledAnswer = { vm.answerUninstallCancelled(it) },
                                 onResumed = { vm.onSettingsResumed() },
-                                onDefaultHome = { vm.openHomeSettings() },
                                 onSystemSettings = { vm.openSystemSettings() },
                                 onResetLayout = { vm.resetLayout() },
                                 onRunSetup = { push(Screen.Setup) },
