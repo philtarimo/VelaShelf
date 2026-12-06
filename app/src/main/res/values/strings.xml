@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">VelaShelf</string>
-    <string name="remote_service_label">VelaShelf Remote Shortcuts</string>
-    <string name="remote_service_description">Lets the remote buttons you choose in VelaShelf open apps, Live TV, the Quick Shelf or Ambient from anywhere. VelaShelf only looks at the buttons you mapped and never reads what is on screen.</string>
+    <string name="remote_service_label">VelaShelf</string>
+    <string name="remote_service_description">Opens VelaShelf when you press Home or turn on the TV, in place of Google TV’s own home screen, and lets the remote buttons you choose open apps, Live TV, the Quick Shelf or Ambient from anywhere. VelaShelf only notices which screen is in front and the buttons you mapped. It never reads what is on screen.</string>
     <string name="ambient_label">VelaShelf Ambient</string>
     <string name="media_listener_label">VelaShelf Now Playing</string>
 </resources>

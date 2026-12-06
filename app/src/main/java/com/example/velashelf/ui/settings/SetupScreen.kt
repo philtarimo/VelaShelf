@@ -65,6 +65,8 @@ import com.example.velashelf.ui.theme.TextPrimary
 import com.example.velashelf.ui.theme.TextSecondary
 import com.example.velashelf.ui.theme.TextTertiary
 import kotlinx.coroutines.launch
+import androidx.compose.ui.platform.LocalContext
+import com.example.velashelf.remote.RemoteKeyService
 
 private enum class Step { WELCOME, NAME, FAVORITES, WEATHER, HOME_APP, ACCESS, DONE }
 
@@ -270,20 +272,43 @@ private fun WeatherPage(vm: LauncherViewModel, onNext: () -> Unit) {
 
 @Composable
 private fun HomeAppPage(vm: LauncherViewModel, onNext: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var isDefault by remember { mutableStateOf(vm.isDefaultHome()) }
-    // Back from Android's own page: did they choose VelaShelf?
+    var serviceOn by remember { mutableStateOf(RemoteKeyService.isEnabled(context)) }
+    // Back from Android's own page: did they turn VelaShelf on?
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) isDefault = vm.isDefaultHome() }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                isDefault = vm.isDefaultHome()
+                serviceOn = RemoteKeyService.isEnabled(context)
+            }
+        }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    if (isDefault) {
-        Heading("VelaShelf is your Home", "The remote's Home button brings you here. If another home screen ever comes back, the stock one can be switched off in Settings › System.")
-        Buttons("Next", onNext)
-    } else {
-        Heading("Make VelaShelf your Home", "So the remote's Home button opens VelaShelf. Android shows its own page: choose VelaShelf there, then come back.")
-        Buttons("Choose VelaShelf", { vm.openHomeSettings() }, "Not Now", onNext)
+    val turnOn = { scope.launch { vm.turnOnAccessibility() }; Unit }
+    when {
+        serviceOn -> {
+            Heading("VelaShelf is your Home", "The remote's Home button, and turning on the TV, bring you here. You can change this in Settings › Start-up & Access.")
+            Buttons("Next", onNext)
+        }
+        // Google TV reports VelaShelf as the default yet still opens its own home screen.
+        isDefault -> {
+            Heading(
+                "VelaShelf is your Home",
+                "On Google TV the Home button still opens Google's home screen. If it does, turn on VelaShelf in Accessibility and it opens here instead.",
+            )
+            Buttons("Next", onNext, "Open Accessibility", turnOn)
+        }
+        else -> {
+            Heading(
+                "Make VelaShelf your Home",
+                "Turn on VelaShelf in Accessibility, then come back. The Home button, and turning on the TV, will open VelaShelf instead of the TV's own home screen. Nothing on screen is read.",
+            )
+            Buttons("Open Accessibility", turnOn, "Not Now", onNext)
+        }
     }
 }
 

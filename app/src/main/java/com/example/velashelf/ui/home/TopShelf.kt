@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.example.velashelf.data.TopBarPosition
 import com.example.velashelf.player.PlaybackStatus
 import com.example.velashelf.player.VlcVideo
 import com.example.velashelf.ui.theme.LiveRed
@@ -68,10 +69,22 @@ fun HomeHeader(
     okWatches: Boolean = true,
     statusBar: @Composable BoxScope.() -> Unit,
     modifier: Modifier = Modifier,
+    /** Where the top bar sits; the date and Live TV line keep to the side it leaves free. */
+    topBar: TopBarPosition = TopBarPosition.RIGHT,
 ) {
     Box(modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-        // Kept to the left part of the row so a long channel name can't run under the status row.
-        Column(Modifier.align(Alignment.TopStart).fillMaxWidth(0.62f).padding(start = 60.dp, top = 44.dp)) {
+        // Kept clear of the top bar so a long channel name can't run under it: on the left beside a
+        // bar on the right, on the right beside a bar on the left, and to the left third beside one
+        // in the middle.
+        val placement = when (topBar) {
+            TopBarPosition.RIGHT -> Modifier.align(Alignment.TopStart).fillMaxWidth(0.62f).padding(start = 60.dp, top = 44.dp)
+            TopBarPosition.CENTER -> Modifier.align(Alignment.TopStart).fillMaxWidth(0.34f).padding(start = 60.dp, top = 44.dp)
+            TopBarPosition.LEFT -> Modifier.align(Alignment.TopEnd).fillMaxWidth(0.62f).padding(end = 60.dp, top = 44.dp)
+        }
+        Column(
+            placement,
+            horizontalAlignment = if (topBar == TopBarPosition.LEFT) Alignment.End else Alignment.Start,
+        ) {
             if (headingClock) HeadingClock()
             // Its space is kept whenever there's a channel to show, so the rows below don't move
             // as Live TV is highlighted and left.
@@ -99,6 +112,7 @@ private fun HeadingClock() {
         style = MaterialTheme.typography.titleMedium.copy(shadow = TextShadow),
         color = TextPrimary,
         maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
     )
 }
 

@@ -100,6 +100,7 @@ import com.example.velashelf.data.AppArtwork
 import com.example.velashelf.data.AppsLayout
 import com.example.velashelf.data.Folder
 import com.example.velashelf.data.HomeClock
+import com.example.velashelf.data.TopBarPosition
 import com.example.velashelf.player.PlaybackStatus
 import com.example.velashelf.player.PreviewGuard
 import com.example.velashelf.data.HomeRow
@@ -918,6 +919,7 @@ fun HomeScreen(
                 when (entry) {
                     Entry.Hero -> HomeHeader(
                         headingClock = look.homeClock == HomeClock.HEADING,
+                        topBar = look.topBarPosition,
                         // Only with a Live TV tile on Home; otherwise its line would just leave a gap.
                         channel = livePreview?.takeIf { allTiles.any { it.isLiveTv } },
                         liveActive = liveShown,
@@ -935,6 +937,7 @@ fun HomeScreen(
                                 profile = profile,
                                 onProfile = actions.onProfile,
                                 glances = glances,
+                                position = look.topBarPosition,
                                 showClock = when (look.homeClock) {
                                     HomeClock.CORNER -> true
                                     // Out of the way while browsing; back once the viewer moves up here.
@@ -944,8 +947,14 @@ fun HomeScreen(
                                 keepClockSpace = look.homeClock == HomeClock.TOP_ROW,
                                 modifier = releaseOnFocus
                                     .onFocusChanged { statusFocused = it.hasFocus }
-                                    .align(Alignment.TopEnd)
-                                    .padding(top = 32.dp, end = SidePadding + 4.dp),
+                                    .align(
+                                        when (look.topBarPosition) {
+                                            TopBarPosition.RIGHT -> Alignment.TopEnd
+                                            TopBarPosition.CENTER -> Alignment.TopCenter
+                                            TopBarPosition.LEFT -> Alignment.TopStart
+                                        },
+                                    )
+                                    .padding(top = 32.dp, start = SidePadding + 4.dp, end = SidePadding + 4.dp),
                             )
                         },
                     )

@@ -34,6 +34,7 @@ import com.example.velashelf.data.HomeClock
 import com.example.velashelf.data.IconShape
 import com.example.velashelf.data.ThemeMode
 import com.example.velashelf.data.TileStyle
+import com.example.velashelf.data.TopBarPosition
 import com.example.velashelf.data.Wallpaper
 import com.example.velashelf.ui.components.GlassRow
 import com.example.velashelf.ui.components.TextEntryDialog
@@ -77,6 +78,14 @@ fun AppearanceScreen(
                 look.matchWallpaper,
                 { on -> vm.updateLook { it.copy(matchWallpaper = on) } },
                 subtitle = "Tints focus glow, panels and highlights with a colour picked from your wallpaper",
+            )
+        }
+
+        SettingsSection("Top Bar") {
+            OptionRow(
+                "Position", TopBarPosition.entries, look.topBarPosition, { it.title },
+                onPick = { t -> vm.updateLook { it.copy(topBarPosition = t) } },
+                describe = { it.description },
             )
         }
 

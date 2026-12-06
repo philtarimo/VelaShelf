@@ -65,6 +65,7 @@ class SettingsStore internal constructor(private val store: DataStore<Preference
         const val BLUR = "look_blur"
         const val DIM = "look_dim"
         const val HOME_CLOCK = "look_home_clock"
+        const val TOP_BAR_POSITION = "look_top_bar_position"
         const val BACKDROP = "look_backdrop"
         const val WATCHLIST = "watchlist"
         const val CLICK_SOUNDS = "look_click_sounds"
@@ -266,6 +267,7 @@ class SettingsStore internal constructor(private val store: DataStore<Preference
             blur = p.int(Keys.BLUR) ?: 0,
             dim = p.int(Keys.DIM) ?: 45,
             homeClock = p.str(Keys.HOME_CLOCK).toEnum(HomeClock.CORNER),
+            topBarPosition = p.str(Keys.TOP_BAR_POSITION).toEnum(TopBarPosition.RIGHT),
             backdrop = p.str(Keys.BACKDROP).toEnum(BackdropMode.EVERYTHING),
             clickSounds = p.bool(Keys.CLICK_SOUNDS) ?: false,
             largerText = p.bool(Keys.LARGER_TEXT) ?: false,
@@ -296,6 +298,7 @@ class SettingsStore internal constructor(private val store: DataStore<Preference
             putInt(Keys.BLUR, new.blur)
             putInt(Keys.DIM, new.dim)
             putStr(Keys.HOME_CLOCK, new.homeClock.name)
+            putStr(Keys.TOP_BAR_POSITION, new.topBarPosition.name)
             putStr(Keys.BACKDROP, new.backdrop.name)
             putBool(Keys.CLICK_SOUNDS, new.clickSounds)
             putBool(Keys.LARGER_TEXT, new.largerText)

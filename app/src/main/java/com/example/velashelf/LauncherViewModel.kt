@@ -959,6 +959,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         e.message
     }
 
+    /**
+     * Turns VelaShelf's accessibility service on: by itself where Device Access is connected,
+     * otherwise by opening Accessibility settings for the viewer to switch it on. Null once on
+     * (or once the settings page is open); a message to show otherwise.
+     */
+    suspend fun turnOnAccessibility(): String? {
+        if (shell.approved && enableRemoteService() == null) return null
+        return if (openAccessibilitySettings()) null else "This TV has no Accessibility settings screen."
+    }
+
     // ---- Look & rows ----
 
     fun updateLook(transform: (AppearancePrefs) -> AppearancePrefs) = viewModelScope.launch { store.updateAppearance(transform) }

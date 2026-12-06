@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.animation.animateColorAsState
 import android.text.format.DateFormat
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -48,11 +49,13 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.example.velashelf.data.Profile
+import com.example.velashelf.data.TopBarPosition
 import com.example.velashelf.data.WeatherNow
 import com.example.velashelf.glance.ConnectionInfo
 import com.example.velashelf.glance.Game
 import com.example.velashelf.glance.NowPlaying
 import com.example.velashelf.ui.components.TvFocus
+import com.example.velashelf.ui.components.focusStroke
 import com.example.velashelf.ui.theme.FocusSurface
 import com.example.velashelf.ui.theme.GlassFill
 import com.example.velashelf.ui.theme.GlassPanel
@@ -82,7 +85,7 @@ internal val ProfileColors = listOf(
     Color(0xFF5B8DEF), Color(0xFFE5675F), Color(0xFF4DB38A), Color(0xFFE8A33D), Color(0xFFA070E0), Color(0xFF3FB6C9),
 )
 
-/** Top-right status: weather, clock, the viewer, settings, and any glances below. */
+/** Home's top bar: weather, clock, Search, the viewer and Settings in one see-through pill, with any glances below. */
 @Composable
 fun StatusBar(
     onSettings: () -> Unit,
@@ -97,11 +100,29 @@ fun StatusBar(
     onProfile: () -> Unit = {},
     glances: GlanceStrip = GlanceStrip(),
     settingsFocus: FocusRequester? = null,
+    position: TopBarPosition = TopBarPosition.RIGHT,
 ) {
     val clock = rememberClock()
 
-    Column(modifier, horizontalAlignment = Alignment.End) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+    val align = when (position) {
+        TopBarPosition.RIGHT -> Alignment.End
+        TopBarPosition.CENTER -> Alignment.CenterHorizontally
+        TopBarPosition.LEFT -> Alignment.Start
+    }
+    Column(modifier, horizontalAlignment = align) {
+        // Barely there: a faint outline and a whisper of glass, so the wallpaper shows through. It grows
+        // smoothly when weather is added, rather than jumping.
+        Row(
+            Modifier
+                .animateContentSize(tween(300))
+                .background(PillFill, PillShape)
+                .border(1.dp, GlassStroke, PillShape)
+                .padding(horizontal = 6.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            // Search leads; the temperature and time follow it at the same small size as the icons.
+            RoundButton(Icons.Filled.Search, "Search", onSearch)
             if (weather != null) {
                 Surface(
                     onClick = onWeather,
@@ -116,7 +137,7 @@ fun StatusBar(
                     ),
                 ) {
                     // In the clock's face, so the two read as one quiet pair.
-                    Text("${weather.temperature}°", style = StatusTimeStyle, modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp))
+                    Text("${weather.temperature}°", style = StatusTimeStyle, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
                 }
             }
             // Small and on one line with the buttons: the time is there to glance at, not to compete
@@ -125,32 +146,22 @@ fun StatusBar(
                 // When it comes and goes, only the text fades: its space stays, so the weather beside it
                 // doesn't slide about under the viewer's focus.
                 val clockAlpha by animateFloatAsState(if (showClock) 1f else 0f, tween(250), label = "clock")
-                // A light, airy face with even-width digits (so the time doesn't shuffle as it
-                // ticks), and AM / PM as a small quiet label beside it rather than full size.
-                Row(
-                    Modifier.padding(horizontal = 4.dp).graphicsLayer { alpha = clockAlpha },
-                    verticalAlignment = Alignment.Bottom,
-                ) {
-                    Text(clock.time, style = StatusTimeStyle, color = TextPrimary, modifier = Modifier.alignByBaseline())
-                    clock.period?.let {
-                        Text(
-                            it.uppercase(),
-                            style = StatusPeriodStyle,
-                            color = TextSecondary,
-                            modifier = Modifier.padding(start = 4.dp).alignByBaseline(),
-                        )
-                    }
-                }
+                // 24-hour, with no AM / PM: four even-width digits (so it doesn't shuffle as it ticks).
+                Text(
+                    clock.time24,
+                    style = StatusTimeStyle,
+                    color = TextPrimary,
+                    modifier = Modifier.padding(horizontal = 4.dp).graphicsLayer { alpha = clockAlpha },
+                )
             }
-            RoundButton(Icons.Filled.Search, "Search", onSearch)
             if (profile != null) {
                 Surface(
                     onClick = onProfile,
-                    modifier = Modifier.size(48.dp),
+                    modifier = Modifier.size(36.dp),
                     shape = ClickableSurfaceDefaults.shape(CircleShape),
-                    scale = TvFocus.scale(1.12f),
+                    scale = TvFocus.scale(1.1f),
                     glow = TvFocus.glow(14.dp),
-                    border = TvFocus.border(CircleShape),
+                    border = pillButtonBorder(),
                     colors = ClickableSurfaceDefaults.colors(
                         containerColor = ProfileColors[profile.color % ProfileColors.size],
                         contentColor = Color.White,
@@ -160,54 +171,49 @@ fun StatusBar(
                 ) {
                     Text(
                         profile.name.take(1).uppercase(),
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.align(Alignment.Center),
                     )
                 }
             }
-            Surface(
-                onClick = onSettings,
-                modifier = Modifier.size(48.dp).then(if (settingsFocus != null) Modifier.focusRequester(settingsFocus) else Modifier),
-                shape = ClickableSurfaceDefaults.shape(CircleShape),
-                scale = TvFocus.scale(1.12f),
-                glow = TvFocus.glow(14.dp),
-                border = TvFocus.border(CircleShape),
-                colors = ClickableSurfaceDefaults.colors(
-                    containerColor = GlassFill,
-                    contentColor = TextSecondary,
-                    focusedContainerColor = FocusSurface,
-                    focusedContentColor = OnFocusSurface,
-                ),
-            ) {
-                Icon(
-                    Icons.Filled.Settings,
-                    contentDescription = "Settings",
-                    modifier = Modifier.align(Alignment.Center).padding(2.dp).size(26.dp),
-                )
-            }
+            RoundButton(
+                Icons.Filled.Settings,
+                "Settings",
+                onSettings,
+                if (settingsFocus != null) Modifier.focusRequester(settingsFocus) else Modifier,
+            )
         }
         GlanceRow(glances, Modifier.padding(top = 14.dp))
     }
 }
 
-/** A small glass circle with an icon, like the gear. */
+/** The pill's outline and its faint glass: the wallpaper shows through. */
+private val PillShape = RoundedCornerShape(50)
+private val PillFill: Color get() = GlassFill.copy(alpha = (GlassFill.alpha * 1.8f).coerceAtMost(0.75f))
+
+/** An icon inside the pill: no circle of its own until it's highlighted. */
 @Composable
-private fun RoundButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+private fun RoundButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Surface(
         onClick = onClick,
-        modifier = Modifier.size(48.dp),
+        modifier = Modifier.size(36.dp).then(modifier),
         shape = ClickableSurfaceDefaults.shape(CircleShape),
-        scale = TvFocus.scale(1.12f),
+        scale = TvFocus.scale(1.1f),
         glow = TvFocus.glow(14.dp),
-        border = TvFocus.border(CircleShape),
+        border = pillButtonBorder(),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = GlassFill,
+            containerColor = Color.Transparent,
             contentColor = TextSecondary,
             focusedContainerColor = FocusSurface,
             focusedContentColor = OnFocusSurface,
         ),
     ) {
-        Icon(icon, contentDescription = label, modifier = Modifier.align(Alignment.Center).padding(2.dp).size(26.dp))
+        Icon(icon, contentDescription = label, modifier = Modifier.align(Alignment.Center).size(22.dp))
     }
 }
 
@@ -321,35 +327,32 @@ internal fun rememberClock(): ClockText {
     val timeFormat = remember(is24h) { SimpleDateFormat(if (is24h) "H:mm" else "h:mm", Locale.getDefault()) }
     val dateFormat = remember { SimpleDateFormat("EEEE, MMMM d", Locale.getDefault()) }
     val periodFormat = remember { SimpleDateFormat("a", Locale.getDefault()) }
+    val time24Format = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     val date = Date(now)
     return ClockText(
         time = timeFormat.format(date),
         date = dateFormat.format(date),
         period = if (is24h) null else periodFormat.format(date),
         hour = Calendar.getInstance().apply { timeInMillis = now }.get(Calendar.HOUR_OF_DAY),
+        time24 = time24Format.format(date),
     )
 }
 
-/** The time (and temperature) at the top of Home: Outfit Light, digits all one width. */
+/** The time (and temperature) in the top bar: digits as tall as the Settings icon, all one width. */
 private val StatusTimeStyle = androidx.compose.ui.text.TextStyle(
     fontFamily = com.example.velashelf.ui.theme.ClockFont,
-    fontWeight = androidx.compose.ui.text.font.FontWeight.Light,
-    fontSize = 24.sp,
-    lineHeight = 30.sp,
+    fontWeight = androidx.compose.ui.text.font.FontWeight.Normal,
+    fontSize = 23.sp,
+    lineHeight = 26.sp,
     letterSpacing = 0.3.sp,
     fontFeatureSettings = "tnum",
 )
 
-/** AM / PM beside it: small, spaced capitals. */
-private val StatusPeriodStyle = androidx.compose.ui.text.TextStyle(
-    fontFamily = com.example.velashelf.ui.theme.ClockFont,
-    fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
-    fontSize = 11.sp,
-    letterSpacing = 1.2.sp,
-)
-
-/** [period] is AM / PM, or null on a 24-hour clock; [hour] is 0-23. */
-internal data class ClockText(val time: String, val date: String, val period: String?, val hour: Int)
+/**
+ * [time] follows the TV's 12/24-hour setting; [time24] is always 24-hour ("21:07"), for the top
+ * bar. [period] is AM / PM, or null on a 24-hour clock; [hour] is 0-23.
+ */
+internal data class ClockText(val time: String, val date: String, val period: String?, val hour: Int, val time24: String = time)
 
 /** The cover's overall colour: the picture shrunk to a single pixel. */
 private fun averageColour(art: ImageBitmap): Color? = runCatching {
@@ -360,3 +363,10 @@ private fun averageColour(art: ImageBitmap): Color? = runCatching {
     val pixel = android.graphics.Bitmap.createScaledBitmap(bitmap, 1, 1, true)
     Color(pixel.getPixel(0, 0)).copy(alpha = 1f)
 }.getOrNull()
+
+/** Inside the pill the buttons draw no ring of their own; only the highlighted one gets an outline. */
+@Composable
+private fun pillButtonBorder() = ClickableSurfaceDefaults.border(
+    border = androidx.tv.material3.Border.None,
+    focusedBorder = androidx.tv.material3.Border(focusStroke(), shape = CircleShape),
+)

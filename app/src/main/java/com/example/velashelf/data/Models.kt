@@ -126,10 +126,17 @@ enum class BoxSize(val title: String, val columnDelta: Int) {
 
 /** Where Home shows the time. The large time and date live on the Ambient screen. */
 enum class HomeClock(val title: String, val description: String) {
-    CORNER("Top Right", "A small time beside your viewer and Settings"),
-    HEADING("Top Left", "Time and date on one line above the app name"),
+    CORNER("In the Top Bar", "A small time beside Search, your viewer and Settings"),
+    HEADING("With the Date", "Time and date on one line above the app name"),
     TOP_ROW("Only on the Top Row", "Hidden while you browse; shows when you move up to Settings"),
     OFF("Off", "No clock on Home"),
+}
+
+/** Where the top bar (weather, time, Search, the viewer and Settings) sits on Home. */
+enum class TopBarPosition(val title: String, val description: String) {
+    RIGHT("Top Right", "In the corner, out of the way"),
+    CENTER("Top Center", "In the middle, above the rows"),
+    LEFT("Top Left", "In the corner; the date and Live TV line move to the right"),
 }
 
 /** What fills the top of Home behind the rows: pictures of what's highlighted, or just the wallpaper. */
@@ -222,6 +229,7 @@ data class AppearancePrefs(
     /** How much the wallpaper is darkened (or lightened in Daylight), 0-80 %. */
     val dim: Int = 45,
     val homeClock: HomeClock = HomeClock.CORNER,
+    val topBarPosition: TopBarPosition = TopBarPosition.RIGHT,
     val backdrop: BackdropMode = BackdropMode.EVERYTHING,
     /** A soft tick when moving and selecting with the remote. */
     val clickSounds: Boolean = false,

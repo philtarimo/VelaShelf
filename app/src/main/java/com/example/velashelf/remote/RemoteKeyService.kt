@@ -43,6 +43,12 @@ class RemoteKeyService : AccessibilityService() {
         // Ask for key events explicitly; some builds ignore the flag from the XML config.
         serviceInfo = serviceInfo.apply { flags = flags or AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS }
         scope.launch { SettingsStore(this@RemoteKeyService).remoteShortcuts.collect { shortcuts = it } }
+        // At power-on the TV's own home can appear before Android starts this service, and then
+        // no window change follows to catch. Just after boot, the home screen is what's in front.
+        if (SystemClock.elapsedRealtime() < BOOT_WINDOW_MS && HomeTakeover.openOnBoot(this)) {
+            lastTakeover = SystemClock.uptimeMillis()
+            openHome(null, null)
+        }
     }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
@@ -127,10 +133,29 @@ class RemoteKeyService : AccessibilityService() {
      * ignores the event the shelf's own window may cause as it appears.
      */
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (shelf == null || event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        takeOverHome(event)
+        if (shelf == null) return
         if (SystemClock.uptimeMillis() - shelfShownAt < SHELF_GRACE_MS) return
         hideShelf()
     }
+
+    /**
+     * The TV's own home screen came to the front (Home pressed, an app closed, the TV woke):
+     * VelaShelf opens over it, as if it were the default home. See [HomeTakeover].
+     */
+    private fun takeOverHome(event: AccessibilityEvent) {
+        val pkg = event.packageName?.toString() ?: return
+        if (pkg == packageName || !HomeTakeover.replaceHome(this)) return
+        val cls = event.className?.toString() ?: return
+        if (cls !in HomeTakeover.homeActivities(this, pkg)) return
+        val now = SystemClock.uptimeMillis()
+        if (now - lastTakeover < TAKEOVER_GAP_MS) return
+        lastTakeover = now
+        openHome(null, null)
+    }
+
+    private var lastTakeover = 0L
 
     override fun onInterrupt() = Unit
 
@@ -144,6 +169,9 @@ class RemoteKeyService : AccessibilityService() {
     companion object {
         /** Set while VelaShelf's own "press a button" screen is listening, so keys pass through. */
         private const val SHELF_GRACE_MS = 800L
+        private const val TAKEOVER_GAP_MS = 1_000L
+        /** A service starting this soon after power-on counts as the TV starting up. */
+        private const val BOOT_WINDOW_MS = 120_000L
 
         @Volatile var capturing = false
 

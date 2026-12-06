@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -36,6 +35,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.example.velashelf.LauncherViewModel
+import com.example.velashelf.remote.HomeTakeover
+import com.example.velashelf.remote.RemoteKeyService
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.velashelf.ambient.AmbientActivity
 import com.example.velashelf.data.AmbientStyle
 import com.example.velashelf.data.FrameStyle
@@ -297,19 +301,65 @@ fun StartupScreen(vm: LauncherViewModel) {
     var picking by remember { mutableStateOf(false) }
     var shellMessage by remember { mutableStateOf<String?>(null) }
     var mediaMessage by remember { mutableStateOf<String?>(null) }
-    var remoteMessage by remember { mutableStateOf<String?>(null) }
+    var serviceMessage by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val apps = home.all.filter { it.isInstalledApp }
     val chosen = apps.firstOrNull { it.id == prefs.app }
+    val context = LocalContext.current
+    // Re-checked on coming back from Accessibility settings.
+    var serviceOn by remember { mutableStateOf(RemoteKeyService.isEnabled(context)) }
+    var replaceHome by remember { mutableStateOf(HomeTakeover.replaceHome(context)) }
+    var openOnBoot by remember { mutableStateOf(HomeTakeover.openOnBoot(context)) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                serviceOn = RemoteKeyService.isEnabled(context)
+                if (serviceOn) serviceMessage = null
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
 
     SettingsPage("Start-up & Access") { first ->
+        SettingsSection("Home Button & Start-up") {
+            Text(
+                "Google TV always opens its own home screen, whatever default you pick. Turn on VelaShelf in Accessibility " +
+                    "and VelaShelf opens in its place when you press Home or turn on the TV. No debugging needed, and nothing on screen is read.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextSecondary,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            ActionRow(
+                if (serviceOn) "Accessibility Service: On" else "Accessibility Service: Off",
+                { scope.launch { serviceMessage = vm.turnOnAccessibility() } },
+                subtitle = serviceMessage ?: if (serviceOn) "VelaShelf is on in Accessibility" else "Select to open Accessibility, then turn on VelaShelf",
+                icon = if (serviceOn) Icons.Filled.Check else Icons.Filled.Settings,
+                modifier = Modifier.focusRequester(first),
+            )
+            ToggleRow(
+                "Replace Google TV Home",
+                replaceHome && serviceOn,
+                { replaceHome = it; HomeTakeover.setReplaceHome(context, it) },
+                subtitle = "The Home button, and closing an app, bring you to VelaShelf",
+                enabled = serviceOn,
+            )
+            ToggleRow(
+                "Open When the TV Starts",
+                openOnBoot && serviceOn,
+                { openOnBoot = it; HomeTakeover.setOpenOnBoot(context, it) },
+                subtitle = "VelaShelf comes up after the TV turns on",
+                enabled = serviceOn,
+            )
+        }
+
         SettingsSection("When the TV Starts") {
             ActionRow(
                 "Start-up App",
                 { picking = true },
                 subtitle = chosen?.label ?: if (prefs.app != null) "That app isn't installed any more" else "None · Home stays on screen",
                 icon = Icons.Filled.PlayArrow,
-                modifier = Modifier.focusRequester(first),
             )
             ToggleRow(
                 "Also After Standby",
@@ -348,14 +398,6 @@ fun StartupScreen(vm: LauncherViewModel) {
                 },
                 subtitle = mediaMessage ?: "Lets the Now Playing glance see what's playing and pause it",
                 icon = if (vm.nowPlayingSource.hasAccess) Icons.Filled.Check else Icons.Filled.PlayArrow,
-            )
-            ActionRow(
-                if (com.example.velashelf.remote.RemoteKeyService.isEnabled(LocalContext.current)) "Remote Shortcuts: On" else "Turn On Remote Shortcuts",
-                {
-                    scope.launch { remoteMessage = vm.enableRemoteService() ?: "Done. Map buttons in Remote Shortcuts." }
-                },
-                subtitle = remoteMessage ?: "Lets buttons you map work from inside any app",
-                icon = Icons.Filled.Home,
             )
         }
     }
