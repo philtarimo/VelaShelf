@@ -44,7 +44,7 @@ import com.example.velashelf.ui.components.GlassCard
 import com.example.velashelf.ui.components.GlassDialog
 import com.example.velashelf.ui.components.GlassRow
 import com.example.velashelf.ui.components.SectionHeader
-import com.example.velashelf.ui.components.TvTextField
+import com.example.velashelf.ui.components.TvEntryField
 import com.example.velashelf.ui.components.requestFocusSafely
 import com.example.velashelf.ui.theme.TextPrimary
 import com.example.velashelf.ui.theme.TextSecondary
@@ -177,10 +177,11 @@ fun LiveTvSettingsScreen(
                 )
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TvTextField(
+                    TvEntryField(
                         value = ip,
                         onValueChange = { ip = it.filter { c -> c.isDigit() || c == '.' }.take(15) },
                         placeholder = "192.168.1.100",
+                        label = "Tuner IP address",
                         keyboardType = KeyboardType.Decimal,
                         modifier = Modifier.weight(1f),
                     )
@@ -227,16 +228,18 @@ fun LiveTvSettingsScreen(
                 )
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    TvTextField(
+                    TvEntryField(
                         value = streamName,
                         onValueChange = { streamName = it.take(60) },
                         placeholder = "Name (optional)",
+                        label = "Stream name (optional)",
                         modifier = Modifier.widthIn(max = 320.dp).weight(0.4f),
                     )
-                    TvTextField(
+                    TvEntryField(
                         value = streamUrl,
                         onValueChange = { streamUrl = it.trim() },
                         placeholder = "http://… or udp://@239.0.0.1:1234",
+                        label = "Stream or M3U playlist address",
                         keyboardType = KeyboardType.Uri,
                         modifier = Modifier.weight(1f),
                     )

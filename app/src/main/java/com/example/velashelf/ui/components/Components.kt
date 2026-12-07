@@ -1,5 +1,14 @@
 package com.example.velashelf.ui.components
 
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Dialog
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.tv.material3.LocalContentColor
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.CircleShape
@@ -330,6 +339,93 @@ fun TvTextField(
         },
     )
 }
+
+/**
+ * A text box for forms. The D-pad moves over it like any button, without the keyboard popping up
+ * and trapping the remote; OK opens a typing panel at the top of the screen, clear of the keyboard,
+ * so what's typed stays in view. The keyboard's tick, Done or Back closes the panel.
+ */
+@Composable
+fun TvEntryField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    label: String,
+    modifier: Modifier = Modifier,
+    keyboardType: KeyboardType = KeyboardType.Text,
+) {
+    var editing by rememberSaveable { mutableStateOf(false) }
+    val box = remember { FocusRequester() }
+    val shape = RoundedCornerShape(12.dp)
+    val tint = LocalFocusTint.current
+    val wasEditing = remember { BooleanArray(1) }
+    LaunchedEffect(editing) {
+        if (wasEditing[0] && !editing) box.requestFocusSafely()
+        wasEditing[0] = editing
+    }
+    Surface(
+        onClick = { editing = true },
+        modifier = modifier.focusRequester(box),
+        shape = ClickableSurfaceDefaults.shape(shape),
+        scale = TvFocus.scale(1f),
+        border = ClickableSurfaceDefaults.border(
+            border = Border(BorderStroke(1.dp, GlassStroke), shape = shape),
+            focusedBorder = Border(focusStroke(), shape = shape),
+        ),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = GlassFill,
+            contentColor = TextPrimary,
+            focusedContainerColor = tint?.copy(alpha = 0.35f) ?: GlassFillFocused,
+            focusedContentColor = TextPrimary,
+        ),
+    ) {
+        Text(
+            value.ifEmpty { placeholder },
+            color = if (value.isEmpty()) TextTertiary else TextPrimary,
+            fontSize = 18.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+        )
+    }
+
+    if (editing) {
+        val field = remember { FocusRequester() }
+        LaunchedEffect(Unit) { field.requestFocusSafely() }
+        Dialog(
+            onDismissRequest = { editing = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            // Pinned to the top: TV keyboards rise from the bottom and would cover a centred box.
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                GlassCard(Modifier.padding(top = 40.dp).width(880.dp), padding = PaddingValues(24.dp)) {
+                    Text(label, style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+                    Spacer(Modifier.size(12.dp))
+                    TvTextField(
+                        value = value,
+                        onValueChange = onValueChange,
+                        placeholder = placeholder,
+                        keyboardType = keyboardType,
+                        focusRequester = field,
+                        onDone = { editing = false },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.size(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        GlassButton("Done", onClick = { editing = false })
+                        Spacer(Modifier.width(16.dp))
+                        Text(
+                            "Press ✓ on the keyboard when you've finished.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextSecondary,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 
 @Composable
 fun SectionHeader(text: String, modifier: Modifier = Modifier) {

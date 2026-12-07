@@ -49,6 +49,8 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.example.velashelf.livetv.Channel
 import com.example.velashelf.livetv.Programme
+import com.example.velashelf.ui.components.GlassButton
+import com.example.velashelf.ui.components.GlassDialog
 import com.example.velashelf.ui.components.TvFocus
 import com.example.velashelf.ui.components.requestFocusSafely
 import com.example.velashelf.ui.theme.FocusSurface
@@ -101,7 +103,8 @@ private fun fillEmpty(cells: MutableList<GuideCell>, from: Long, until: Long) {
 
 /**
  * Full-screen programme grid: times across the top, channels down the left, one block per show.
- * OK tunes the focused block's channel; holding OK stars or un-stars that channel.
+ * OK tunes the focused block's channel. Holding OK, on a show or on the channel name at the far
+ * left, opens that channel's options (favorite or not).
  */
 @Composable
 internal fun GuideGrid(
@@ -132,6 +135,7 @@ internal fun GuideGrid(
     val startFocus = remember { FocusRequester() }
     var focusedChannel by remember { mutableStateOf<Channel?>(null) }
     var focusedCell by remember { mutableStateOf<GuideCell?>(null) }
+    var options by remember { mutableStateOf<Channel?>(null) }
     LaunchedEffect(Unit) { startFocus.requestFocusSafely() }
 
     Column(
@@ -174,7 +178,7 @@ internal fun GuideGrid(
             Column(horizontalAlignment = Alignment.End) {
                 Text("Guide", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
                 Text(
-                    "OK watch  ·  Hold OK favorite  ·  Back close",
+                    "OK watch  ·  Hold OK for options and favorites  ·  Back close",
                     style = MaterialTheme.typography.labelMedium,
                     color = TextTertiary,
                 )
@@ -212,7 +216,17 @@ internal fun GuideGrid(
                 }
                 val startIndex = cells.indexOfFirst { it.start <= now && now < it.end }.coerceAtLeast(0)
                 Row(Modifier.fillMaxWidth().height(RowHeight)) {
-                    ChannelCell(channel, playing, favorite = channel.url in favorites)
+                    ChannelCell(
+                        channel,
+                        playing,
+                        favorite = channel.url in favorites,
+                        onClick = { onSelect(channel) },
+                        onLongClick = { options = channel },
+                        onFocused = {
+                            focusedChannel = channel
+                            focusedCell = cells.getOrNull(startIndex)
+                        },
+                    )
                     Box(Modifier.weight(1f).fillMaxHeight().horizontalScroll(scroll)) {
                         Row(
                             Modifier.fillMaxHeight().drawWithContent {
@@ -228,7 +242,7 @@ internal fun GuideGrid(
                                     airing = cell.start <= now && now < cell.end,
                                     formatTime = formatTime,
                                     onClick = { onSelect(channel) },
-                                    onLongClick = { onToggleFavorite(channel) },
+                                    onLongClick = { options = channel },
                                     onFocused = {
                                         focusedChannel = channel
                                         focusedCell = cell
@@ -242,39 +256,74 @@ internal fun GuideGrid(
             }
         }
     }
+
+    options?.let { channel ->
+        ChannelOptionsDialog(
+            channel = channel,
+            favorite = channel.url in favorites,
+            onToggleFavorite = { onToggleFavorite(channel) },
+            onDismiss = { options = null },
+            onWatch = {
+                options = null
+                onSelect(channel)
+            },
+        )
+    }
 }
 
+/** The channel's name at the left of its row: OK watches it, holding OK opens its options. */
 @Composable
-private fun ChannelCell(channel: Channel, playing: Boolean, favorite: Boolean) {
-    Row(
-        Modifier
-            .width(ChannelColumn)
-            .fillMaxHeight()
-            .padding(end = 8.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (playing) TextPrimary.copy(alpha = 0.14f) else TextPrimary.copy(alpha = 0.05f))
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (channel.number.isNotBlank()) {
-                    Text(channel.number, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-                    Spacer(Modifier.width(8.dp))
+private fun ChannelCell(
+    channel: Channel,
+    playing: Boolean,
+    favorite: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onFocused: () -> Unit,
+) {
+    Box(Modifier.width(ChannelColumn).fillMaxHeight().padding(end = 8.dp)) {
+        Surface(
+            onClick = onClick,
+            onLongClick = onLongClick,
+            modifier = Modifier.fillMaxSize().onFocusChanged { if (it.isFocused) onFocused() },
+            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+            scale = TvFocus.scale(1f),
+            colors = ClickableSurfaceDefaults.colors(
+                containerColor = TextPrimary.copy(alpha = if (playing) 0.14f else 0.05f),
+                contentColor = TextPrimary,
+                focusedContainerColor = FocusSurface,
+                focusedContentColor = OnFocusSurface,
+            ),
+        ) {
+            val content = LocalContentColor.current
+            Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    val star: @Composable () -> Unit = {
+                        Icon(Icons.Filled.Star, contentDescription = "Favorite", tint = content, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    if (channel.number.isNotBlank()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(channel.number, style = MaterialTheme.typography.titleMedium, color = content)
+                            Spacer(Modifier.width(8.dp))
+                            if (favorite) star()
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        // No number to sit beside: the star goes in front of the name.
+                        if (favorite && channel.number.isBlank()) star()
+                        Text(
+                            channel.name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = content.copy(alpha = 0.7f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
-                if (favorite) {
-                    Icon(Icons.Filled.Star, contentDescription = "Favorite", tint = TextPrimary, modifier = Modifier.size(15.dp))
-                }
+                if (playing) Box(Modifier.size(9.dp).clip(CircleShape).background(LiveRed))
             }
-            Text(
-                channel.name,
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
-        if (playing) Box(Modifier.size(9.dp).clip(CircleShape).background(LiveRed))
     }
 }
 
@@ -325,6 +374,39 @@ private fun ProgrammeCell(
                     )
                 }
             }
+        }
+    }
+}
+
+/** What holding OK on a channel offers: star or un-star it, and (from the guide) watch it. */
+@Composable
+internal fun ChannelOptionsDialog(
+    channel: Channel,
+    favorite: Boolean,
+    onToggleFavorite: () -> Unit,
+    onDismiss: () -> Unit,
+    onWatch: (() -> Unit)? = null,
+) {
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { first.requestFocusSafely() }
+    GlassDialog(
+        title = listOf(channel.number, channel.name).filter { it.isNotBlank() }.joinToString("  "),
+        onDismiss = onDismiss,
+        message = if (favorite) "In your favorites, at the top of the guide." else "Favorites sit at the top of the guide and come first when you surf.",
+        width = 640,
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            GlassButton(
+                if (favorite) "Remove from Favorites" else "Add to Favorites",
+                icon = Icons.Filled.Star,
+                onClick = {
+                    onToggleFavorite()
+                    onDismiss()
+                },
+                modifier = Modifier.focusRequester(first),
+            )
+            if (onWatch != null) GlassButton("Watch", onClick = onWatch)
+            GlassButton("Cancel", onClick = onDismiss)
         }
     }
 }

@@ -94,8 +94,9 @@ private const val MAX_ENTRY = 6
 
 /**
  * Full-screen libVLC player.
- * D-pad Up/Down (or CH+/CH-) surf, Left opens the slide-over guide, OK shows channel info,
- * number keys jump straight to a channel, Back closes the guide or returns Home.
+ * D-pad Up/Down (or CH+/CH-) surf, favorites first; Left opens the slide-over guide; OK shows
+ * channel info and holding OK opens the channel's options (favorite or not);
+ * number keys jump straight to a channel; Back closes the guide or returns Home.
  */
 @Composable
 fun LiveTvScreen(
@@ -117,12 +118,20 @@ fun LiveTvScreen(
 
     // Tracked by URL, not list position, so a rescan that reorders the list keeps the same channel.
     var currentUrl by remember { mutableStateOf(initialUrl) }
-    val index = channels.indexOfFirst { it.url == currentUrl }.coerceAtLeast(0)
-    val current = channels[index]
+    // Favorites first, each group in channel order: the same order as the guide, so surfing starts with them.
+    val order = remember(channels, favorites) {
+        channels.filter { it.url in favorites } + channels.filter { it.url !in favorites }
+    }
+    val index = order.indexOfFirst { it.url == currentUrl }.coerceAtLeast(0)
+    val current = order[index]
 
     var guideOpen by remember { mutableStateOf(false) }
     var infoTick by remember { mutableIntStateOf(0) }
     var infoVisible by remember { mutableStateOf(true) }
+    var options by remember { mutableStateOf(false) }
+    // OK pressed here (not in the guide), and whether it is being held for the options.
+    var okDown by remember { mutableStateOf(false) }
+    var okHeld by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf(PlaybackStatus.Idle) }
     var audioInfo by remember { mutableStateOf<String?>(null) }
     val rootFocus = remember { FocusRequester() }
@@ -155,7 +164,7 @@ fun LiveTvScreen(
         delay(5.seconds)
         infoVisible = false
     }
-    LaunchedEffect(guideOpen) { if (!guideOpen) rootFocus.requestFocusSafely() }
+    LaunchedEffect(guideOpen, options) { if (!guideOpen && !options) rootFocus.requestFocusSafely() }
     LaunchedEffect(entry) {
         if (entry.isNotEmpty()) {
             delay(ENTRY_TIMEOUT_MS.milliseconds)
@@ -178,7 +187,7 @@ fun LiveTvScreen(
     }
 
     fun surf(delta: Int) {
-        currentUrl = channels[(index + delta + channels.size) % channels.size].url
+        currentUrl = order[(index + delta + order.size) % order.size].url
     }
 
     Box(
@@ -187,7 +196,25 @@ fun LiveTvScreen(
             .background(Color.Black)
             .focusRequester(rootFocus)
             .onKeyEvent { event ->
-                if (guideOpen || event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                if (guideOpen) return@onKeyEvent false
+                // A tap of OK shows the channel info; holding it opens the channel's options. Decided
+                // on release, so the release can't land on a button in the options.
+                val ok = event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter
+                if (ok && entry.isEmpty()) {
+                    when {
+                        event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0 -> {
+                            okDown = true
+                            okHeld = false
+                        }
+                        event.type == KeyEventType.KeyDown -> okHeld = true
+                        event.type == KeyEventType.KeyUp && okDown -> {
+                            okDown = false
+                            if (okHeld) options = true else infoTick++
+                        }
+                    }
+                    return@onKeyEvent true
+                }
+                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
                 val typed = entryChar(event.nativeKeyEvent.keyCode, entry)
                 if (typed != null) {
                     if (entry.length < MAX_ENTRY) entry += typed
@@ -198,8 +225,7 @@ fun LiveTvScreen(
                     Key.DirectionUp, Key.ChannelUp -> { surf(1); true }
                     Key.DirectionDown, Key.ChannelDown -> { surf(-1); true }
                     Key.DirectionLeft, Key.Menu, Key.Guide -> { guideOpen = true; true }
-                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter ->
-                        { if (entry.isNotEmpty()) commitEntry() else infoTick++; true }
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { commitEntry(); true }
                     Key.Info -> { infoTick++; true }
                     else -> false
                 }
@@ -274,7 +300,7 @@ fun LiveTvScreen(
             ChannelInfoBar(
                 channel = current,
                 index = index,
-                total = channels.size,
+                total = order.size,
                 favorite = current.url in favorites,
                 programmes = state.guide[current.url].orEmpty(),
                 audio = when {
@@ -306,6 +332,18 @@ fun LiveTvScreen(
                 onToggleFavorite = onToggleFavorite,
             )
         }
+    }
+
+    if (options) {
+        ChannelOptionsDialog(
+            channel = current,
+            favorite = current.url in favorites,
+            onToggleFavorite = {
+                onToggleFavorite(current)
+                infoTick++
+            },
+            onDismiss = { options = false },
+        )
     }
 }
 
@@ -401,7 +439,7 @@ private fun ChannelInfoBar(
             Spacer(Modifier.width(24.dp))
             Column(horizontalAlignment = Alignment.End) {
                 Text("${index + 1} of $total", style = MaterialTheme.typography.labelLarge, color = TextSecondary)
-                Text("▲▼ Surf   ◀ Guide", style = MaterialTheme.typography.labelMedium, color = TextTertiary)
+                Text("▲▼ Surf   ◀ Guide   Hold OK ★", style = MaterialTheme.typography.labelMedium, color = TextTertiary)
                 if (audio != null) {
                     Text(
                         audio,
