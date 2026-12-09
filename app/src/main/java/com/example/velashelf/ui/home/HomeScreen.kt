@@ -1033,20 +1033,18 @@ fun HomeScreen(
                     }
 
                     // No heading: the glass tray at the top is plainly the favorites.
-                    Entry.Favorites -> Column(Modifier.fillMaxWidth().bleedHorizontal(SidePadding)) {
-                        if (state.dock.isEmpty() && state.loaded) {
-                            Text(
-                                "Long-press any app and choose Add to Favorites.",
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = TextTertiary,
-                                modifier = Modifier.padding(start = SidePadding + 4.dp, top = 12.dp, bottom = 20.dp),
-                            )
-                        }
+                    // With none chosen the empty tray stays, holding a hint, so Home keeps its shape
+                    // (Settings › Home Rows turns the row off for anyone who'd rather not see it).
+                    Entry.Favorites -> Box(Modifier.fillMaxWidth().bleedHorizontal(SidePadding)) {
+                        val emptyTray = state.dock.isEmpty() && state.loaded
+                        val trayDp = favoriteWidth * 9f / 16f + TrayPadding * 2
                         LazyRow(
                             state = dockState,
                             // The favorites sit in a translucent glass tray.
                             // The tray's outline is worked out once per size, not on every frame.
-                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp).drawWithCache {
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                                .then(if (emptyTray) Modifier.height(trayDp + 36.dp) else Modifier)
+                                .drawWithCache {
                                 val inset = (SidePadding - TrayOverhang).toPx()
                                 // Wrap the cards only; the focused card's name appears just below the tray.
                                 val trayHeight = (favoriteWidth * 9f / 16f + TrayPadding * 2).toPx()
@@ -1057,7 +1055,7 @@ fun HomeScreen(
                                 )
                                 val edge = Stroke(1.dp.toPx())
                                 onDrawBehind {
-                                    if (state.dock.isEmpty()) return@onDrawBehind
+                                    if (!state.loaded) return@onDrawBehind
                                     translate(left = inset) {
                                         drawPath(tray, GlassFill)
                                         drawPath(tray, GlassStroke, style = edge)
@@ -1069,6 +1067,18 @@ fun HomeScreen(
                         ) {
                             itemsIndexed(dockApps, key = { _, app -> app.id }) { _, app ->
                                 Tile(app, Modifier.width(favoriteWidth), isFavorite = true)
+                            }
+                        }
+                        if (emptyTray) {
+                            Box(
+                                Modifier.padding(top = 8.dp).height(trayDp).padding(start = SidePadding + 24.dp, end = SidePadding),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                Text(
+                                    "No favorites yet. Hold OK on any app and choose Add to Favorites.",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = TextTertiary,
+                                )
                             }
                         }
                     }
