@@ -117,11 +117,12 @@ fun StatusBar(
                 .animateContentSize(tween(300))
                 .background(PillFill, PillShape)
                 .border(1.dp, GlassStroke, PillShape)
-                .padding(horizontal = 6.dp, vertical = 3.dp),
+                .padding(horizontal = 4.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.Start,
         ) {
             // Search leads; the temperature and time follow it at the same small size as the icons.
+            // The items sit close together: each brings its own few dp, so the row adds none.
             RoundButton(Icons.Filled.Search, "Search", onSearch)
             if (weather != null) {
                 Surface(
@@ -137,7 +138,7 @@ fun StatusBar(
                     ),
                 ) {
                     // In the clock's face, so the two read as one quiet pair.
-                    Text("${weather.temperature}°", style = StatusTimeStyle, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                    Text("${weather.temperature}°", style = StatusTimeStyle, modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp))
                 }
             }
             // Small and on one line with the buttons: the time is there to glance at, not to compete
@@ -157,7 +158,7 @@ fun StatusBar(
             if (profile != null) {
                 Surface(
                     onClick = onProfile,
-                    modifier = Modifier.size(36.dp),
+                    modifier = Modifier.padding(horizontal = 3.dp).size(26.dp),
                     shape = ClickableSurfaceDefaults.shape(CircleShape),
                     scale = TvFocus.scale(1.1f),
                     glow = TvFocus.glow(14.dp),
@@ -171,7 +172,7 @@ fun StatusBar(
                 ) {
                     Text(
                         profile.name.take(1).uppercase(),
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier.align(Alignment.Center),
                     )
                 }
@@ -201,7 +202,7 @@ private fun RoundButton(
 ) {
     Surface(
         onClick = onClick,
-        modifier = Modifier.size(36.dp).then(modifier),
+        modifier = Modifier.size(30.dp).then(modifier),
         shape = ClickableSurfaceDefaults.shape(CircleShape),
         scale = TvFocus.scale(1.1f),
         glow = TvFocus.glow(14.dp),
@@ -213,7 +214,7 @@ private fun RoundButton(
             focusedContentColor = OnFocusSurface,
         ),
     ) {
-        Icon(icon, contentDescription = label, modifier = Modifier.align(Alignment.Center).size(22.dp))
+        Icon(icon, contentDescription = label, modifier = Modifier.align(Alignment.Center).size(18.dp))
     }
 }
 
@@ -342,8 +343,8 @@ internal fun rememberClock(): ClockText {
 private val StatusTimeStyle = androidx.compose.ui.text.TextStyle(
     fontFamily = com.example.velashelf.ui.theme.ClockFont,
     fontWeight = androidx.compose.ui.text.font.FontWeight.Normal,
-    fontSize = 23.sp,
-    lineHeight = 26.sp,
+    fontSize = 18.sp,
+    lineHeight = 22.sp,
     letterSpacing = 0.3.sp,
     fontFeatureSettings = "tnum",
 )
