@@ -546,7 +546,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private fun noteRecent(appId: String) = viewModelScope.launch { store.noteRecentApp(appId) }
+    /**
+     * Moves [appId] to the front of Jump Back In a few seconds after it opens, so the row doesn't
+     * visibly reshuffle in the moment before the app's own window covers the launcher.
+     */
+    private fun noteRecent(appId: String) = viewModelScope.launch {
+        delay(5_000)
+        store.noteRecentApp(appId)
+    }
 
     fun openAppInfo(app: LauncherApp) = appRepo.openAppInfo(app)
 
