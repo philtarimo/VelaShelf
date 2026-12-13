@@ -52,6 +52,13 @@ class RemoteKeyService : AccessibilityService() {
     }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            lastKey = event.keyCode
+            lastKeyAt = SystemClock.uptimeMillis()
+            if (event.keyCode !in ORDINARY_KEYS) {
+                android.util.Log.d(TAG, "Button ${KeyEvent.keyCodeToString(event.keyCode)} (${event.keyCode}) scan ${event.scanCode}")
+            }
+        }
         if (capturing) return false
         val shortcut = shortcuts.firstOrNull { it.keyCode == event.keyCode } ?: return false
         // Swallow both halves of the press; act on release so a held button doesn't repeat.
@@ -151,11 +158,20 @@ class RemoteKeyService : AccessibilityService() {
         if (cls !in HomeTakeover.homeActivities(this, pkg)) return
         val now = SystemClock.uptimeMillis()
         if (now - lastTakeover < TAKEOVER_GAP_MS) return
+        // App and feature buttons (Netflix, YouTube, Apps, Guide…) are handled by the TV's own home
+        // screen, which comes up for a moment and then opens what was asked for. Covering it then
+        // would cancel that, so the TV's home is left alone just after such a press.
+        if (now - lastKeyAt < SPECIAL_KEY_GRACE_MS && lastKey !in ORDINARY_KEYS) {
+            android.util.Log.d(TAG, "Left $pkg/$cls alone after ${KeyEvent.keyCodeToString(lastKey)}")
+            return
+        }
         lastTakeover = now
         openHome(null, null)
     }
 
     private var lastTakeover = 0L
+    @Volatile private var lastKey = KeyEvent.KEYCODE_UNKNOWN
+    @Volatile private var lastKeyAt = 0L
 
     override fun onInterrupt() = Unit
 
@@ -170,6 +186,28 @@ class RemoteKeyService : AccessibilityService() {
         /** Set while VelaShelf's own "press a button" screen is listening, so keys pass through. */
         private const val SHELF_GRACE_MS = 800L
         private const val TAKEOVER_GAP_MS = 1_000L
+        private const val TAG = "RemoteKeyService"
+
+        /** How long after an app or feature button the TV's own home screen is left alone. */
+        private const val SPECIAL_KEY_GRACE_MS = 3_000L
+
+        /**
+         * Everyday remote buttons. After these (Back out of an app, Home…) the TV's home screen is
+         * still replaced as usual; any other button counts as an app or feature button.
+         */
+        private val ORDINARY_KEYS = setOf(
+            KeyEvent.KEYCODE_UNKNOWN,
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
+            KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_HOME, KeyEvent.KEYCODE_MENU,
+            KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_B,
+            KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE, KeyEvent.KEYCODE_MUTE,
+            KeyEvent.KEYCODE_POWER, KeyEvent.KEYCODE_TV_POWER, KeyEvent.KEYCODE_SLEEP, KeyEvent.KEYCODE_WAKEUP,
+            KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+            KeyEvent.KEYCODE_MEDIA_STOP, KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_REWIND,
+            KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_DEL,
+        ) + (KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9)
         /** A service starting this soon after power-on counts as the TV starting up. */
         private const val BOOT_WINDOW_MS = 120_000L
 
