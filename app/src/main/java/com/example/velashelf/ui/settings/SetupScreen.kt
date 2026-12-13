@@ -372,10 +372,18 @@ private fun AccessPage(vm: LauncherViewModel, onNext: () -> Unit) {
                     }
                 }
             },
+            "Developer Options",
+            {
+                if (!vm.openDeveloperOptions()) message = DEVELOPER_OPTIONS_LOCKED
+            },
             "Not Now", onNext,
         )
     }
 }
+
+/** Shown when Developer options isn't unlocked yet, so About opened in its place. */
+internal const val DEVELOPER_OPTIONS_LOCKED =
+    "Developer options isn't on yet. In About, select Build seven times, then come back and choose Developer Options again."
 
 @Composable
 private fun DonePage(onFinish: () -> Unit) {

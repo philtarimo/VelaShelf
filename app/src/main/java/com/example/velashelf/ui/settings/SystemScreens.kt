@@ -465,6 +465,14 @@ fun StartupScreen(vm: LauncherViewModel) {
                 icon = if (vm.shell.approved) Icons.Filled.Check else Icons.Filled.Refresh,
                 enabled = !busy,
             )
+            if (!vm.shell.approved) {
+                ActionRow(
+                    "Open Developer Options",
+                    { if (!vm.openDeveloperOptions()) shellMessage = DEVELOPER_OPTIONS_LOCKED },
+                    subtitle = "Where USB debugging and Network debugging are turned on",
+                    icon = Icons.Filled.Settings,
+                )
+            }
             ActionRow(
                 if (vm.nowPlayingSource.hasAccess) "Media Access: On" else "Give Media Access",
                 {

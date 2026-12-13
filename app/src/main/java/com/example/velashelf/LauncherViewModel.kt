@@ -636,6 +636,20 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun openAccessibilitySettings(): Boolean = appRepo.startSafely(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
 
+    /**
+     * Opens Developer options, where USB / Network debugging is switched on. Until Developer options
+     * has been unlocked the TV quietly ignores that page, so About opens instead (press Build seven
+     * times there). Returns true when Developer options itself opened.
+     */
+    fun openDeveloperOptions(): Boolean {
+        val unlocked = runCatching {
+            Settings.Global.getInt(context.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1
+        }.getOrDefault(false)
+        if (unlocked && appRepo.startSafely(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))) return true
+        if (!appRepo.startSafely(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS))) openSystemSettings()
+        return false
+    }
+
     fun startSafely(intent: Intent) = appRepo.startSafely(intent)
 
     // ---- Lifecycle ----
