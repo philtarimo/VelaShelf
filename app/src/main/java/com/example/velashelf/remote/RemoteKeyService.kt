@@ -45,6 +45,9 @@ class RemoteKeyService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         running = this
+        // The TV sleeping ends any stay on its own home screen: when it wakes, VelaShelf is Home
+        // again, however it was woken (its remote, the TV's remote over HDMI, a timer).
+        registerReceiver(screenOff, android.content.IntentFilter(Intent.ACTION_SCREEN_OFF))
         // Ask for key events explicitly; some builds ignore the flag from the XML config.
         serviceInfo = serviceInfo.apply { flags = flags or AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS }
         val store = SettingsStore(this@RemoteKeyService)
@@ -232,7 +235,14 @@ class RemoteKeyService : AccessibilityService() {
 
     override fun onInterrupt() = Unit
 
+    private val screenOff = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context?, intent: Intent?) {
+            leftAlone = false
+        }
+    }
+
     override fun onDestroy() {
+        runCatching { unregisterReceiver(screenOff) }
         hideShelf()
         scope.cancel()
         if (running === this) running = null

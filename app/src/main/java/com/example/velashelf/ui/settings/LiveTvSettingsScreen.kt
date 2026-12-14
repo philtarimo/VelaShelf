@@ -430,10 +430,11 @@ fun LiveTvSettingsScreen(
         EditSourceDialog(
             source = source,
             startWithGuide = editingGuide,
-            // Addresses the other saved playlists or streams already use.
+            // Addresses the other saved playlists already use. Streams may share one (the same
+            // channel under two names), so there's nothing to refuse for them.
             taken = when (source) {
                 is SavedSource.Playlist -> prefs.playlists.map { it.url }.filter { it != source.url }.toSet()
-                is SavedSource.Stream -> prefs.customStreams.filter { it != source.stream }.map { it.url }.toSet()
+                is SavedSource.Stream -> emptySet()
             },
             onDismiss = { editing = null },
             onSave = { name, url, guide ->
