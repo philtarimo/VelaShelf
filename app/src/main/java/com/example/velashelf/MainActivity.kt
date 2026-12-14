@@ -932,7 +932,10 @@ class MainActivity : ComponentActivity() {
             return true
         }
         // The TV's own home opens the app behind an app button; on VelaShelf's Home, VelaShelf does.
-        if (event.keyCode in APP_BUTTONS && backStack.lastOrNull() == Screen.Home) {
+        // Game controllers send the generic BUTTON_n codes too; only remotes count here.
+        val fromController = event.isFromSource(android.view.InputDevice.SOURCE_GAMEPAD) ||
+            event.isFromSource(android.view.InputDevice.SOURCE_JOYSTICK)
+        if (event.keyCode in APP_BUTTONS && !fromController && backStack.lastOrNull() == Screen.Home) {
             idle = false
             if (event.action == KeyEvent.ACTION_UP && event.repeatCount == 0) appButton = event.keyCode
             return true
