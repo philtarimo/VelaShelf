@@ -23,6 +23,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -34,6 +35,10 @@ class RemoteKeyService : AccessibilityService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     @Volatile private var shortcuts: List<RemoteShortcut> = emptyList()
+    private var store: SettingsStore? = null
+    /** The family rules, once read; until then shortcuts go through Home to be safe. */
+    @Volatile private var family: com.example.velashelf.data.FamilyPrefs? = null
+    @Volatile private var kids: Boolean? = null
     private var shelf: ComposeView? = null
     private var shelfOwner: ComposeOwner? = null
 
@@ -42,7 +47,11 @@ class RemoteKeyService : AccessibilityService() {
         running = this
         // Ask for key events explicitly; some builds ignore the flag from the XML config.
         serviceInfo = serviceInfo.apply { flags = flags or AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS }
-        scope.launch { SettingsStore(this@RemoteKeyService).remoteShortcuts.collect { shortcuts = it } }
+        val store = SettingsStore(this@RemoteKeyService)
+        this.store = store
+        scope.launch { store.remoteShortcuts.collect { shortcuts = it } }
+        scope.launch { store.family.collect { family = it } }
+        scope.launch { store.profiles.collect { kids = it.active.kids } }
         // At power-on the TV's own home can appear before Android starts this service, and then
         // no window change follows to catch. Just after boot, the home screen is what's in front.
         if (SystemClock.elapsedRealtime() < BOOT_WINDOW_MS && HomeTakeover.openOnBoot(this)) {
@@ -55,7 +64,7 @@ class RemoteKeyService : AccessibilityService() {
         if (event.action == KeyEvent.ACTION_DOWN) {
             lastKey = event.keyCode
             lastKeyAt = SystemClock.uptimeMillis()
-            if (event.keyCode !in ORDINARY_KEYS) {
+            if (com.example.velashelf.BuildConfig.DEBUG && event.keyCode !in ORDINARY_KEYS) {
                 android.util.Log.d(TAG, "Button ${KeyEvent.keyCodeToString(event.keyCode)} (${event.keyCode}) scan ${event.scanCode}")
             }
         }
@@ -70,14 +79,39 @@ class RemoteKeyService : AccessibilityService() {
         when (shortcut.action) {
             RemoteAction.QUICK_SHELF -> toggleShelf()
             RemoteAction.AMBIENT -> startActivity(Intent(this, AmbientActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            // Everything else goes through Home, so family rules (PIN, bedtime) still apply.
-            RemoteAction.OPEN_APP -> shortcut.target?.let { openHome(MainActivity.EXTRA_LAUNCH, it) }
+            // Straight into the app when no family rule could stop it; otherwise through Home,
+            // so the PIN, bedtime and kids limits still apply.
+            RemoteAction.OPEN_APP -> shortcut.target?.let { if (!openAppDirectly(it)) openHome(MainActivity.EXTRA_LAUNCH, it) }
             RemoteAction.HOME -> openHome(null, null)
             RemoteAction.LIVE_TV -> openHome(MainActivity.EXTRA_OPEN, MainActivity.OPEN_LIVE_TV)
             RemoteAction.SETTINGS -> openHome(MainActivity.EXTRA_OPEN, MainActivity.OPEN_SETTINGS)
             RemoteAction.SEARCH -> openHome(MainActivity.EXTRA_OPEN, MainActivity.OPEN_SEARCH)
             RemoteAction.CONTROL_CENTER -> openHome(MainActivity.EXTRA_OPEN, MainActivity.OPEN_CONTROL_CENTER)
         }
+    }
+
+    /**
+     * Opens [appId] without showing VelaShelf first, so the button doesn't flash Home on its way.
+     * Only for grown-up viewers and apps without a PIN lock; false when Home should handle it.
+     */
+    private fun openAppDirectly(appId: String): Boolean {
+        val rules = family ?: return false
+        if (kids != false || (rules.parentPin != null && appId in rules.lockedApps)) return false
+        val intent = packageManager.getLeanbackLaunchIntentForPackage(appId)
+            ?: packageManager.getLaunchIntentForPackage(appId)
+            ?: return false
+        hideShelf()
+        val started = runCatching {
+            startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
+        }.isSuccess
+        if (started) {
+            // Into Jump Back In once the app covers the screen, as when it's opened from Home.
+            scope.launch {
+                delay(com.example.velashelf.RECENTS_HOLD_MS)
+                store?.noteRecentApp(appId)
+            }
+        }
+        return started
     }
 
     fun openHome(extra: String?, value: String?) {
@@ -162,7 +196,7 @@ class RemoteKeyService : AccessibilityService() {
         // screen, which comes up for a moment and then opens what was asked for. Covering it then
         // would cancel that, so the TV's home is left alone just after such a press.
         if (now - lastKeyAt < SPECIAL_KEY_GRACE_MS && lastKey !in ORDINARY_KEYS) {
-            android.util.Log.d(TAG, "Left $pkg/$cls alone after ${KeyEvent.keyCodeToString(lastKey)}")
+            if (com.example.velashelf.BuildConfig.DEBUG) android.util.Log.d(TAG, "Left $pkg/$cls alone after ${KeyEvent.keyCodeToString(lastKey)}")
             return
         }
         lastTakeover = now

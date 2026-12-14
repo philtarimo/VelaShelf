@@ -99,6 +99,9 @@ import kotlin.time.Duration.Companion.milliseconds
 
 private const val SCREENSAVER_COMPONENTS = "screensaver_components"
 private const val KEY_PREVIOUS_DREAM = "previous"
+
+/** How long Jump Back In keeps its order after an app opens (see [LauncherViewModel.recentApps]). */
+const val RECENTS_HOLD_MS = 5_000L
 /** Google TV's home screen; its Settings offer no choice of screensaver. */
 private const val GOOGLE_TV_LAUNCHER = "com.google.android.apps.tv.launcherx"
 
@@ -129,8 +132,27 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val appearance: StateFlow<AppearancePrefs> = store.appearance.stateIn(viewModelScope, SharingStarted.Eagerly, AppearancePrefs())
     val rows: StateFlow<RowsPrefs> = store.rows.stateIn(viewModelScope, SharingStarted.Eagerly, RowsPrefs())
 
-    /** This viewer's recently opened apps, newest first (Jump Back In in the top shelf). */
-    val recentApps: StateFlow<List<String>> = store.recentApps.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    /** Until when Jump Back In keeps its old order after an app was opened (elapsedRealtime). */
+    @Volatile private var holdRecentsUntil = 0L
+
+    private val _recentApps = MutableStateFlow<List<String>>(emptyList())
+
+    /**
+     * This viewer's recently opened apps, newest first (Jump Back In in the top shelf). An app
+     * that was just opened is saved at once but moves to the front a few seconds later, so the
+     * row doesn't visibly reshuffle before the app's own window covers the launcher.
+     */
+    val recentApps: StateFlow<List<String>> = _recentApps
+
+    init {
+        viewModelScope.launch {
+            store.recentApps.collectLatest { list ->
+                val wait = holdRecentsUntil - SystemClock.elapsedRealtime()
+                if (wait > 0) delay(wait)
+                _recentApps.value = list
+            }
+        }
+    }
 
     fun forgetRecentApps() = viewModelScope.launch { store.forgetRecentApps() }
     val profiles: StateFlow<ProfilesState> = store.profiles.stateIn(viewModelScope, SharingStarted.Eagerly, ProfilesState())
@@ -547,12 +569,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     /**
-     * Moves [appId] to the front of Jump Back In a few seconds after it opens, so the row doesn't
-     * visibly reshuffle in the moment before the app's own window covers the launcher.
+     * Saves [appId] as the newest of Jump Back In straight away (so it isn't lost if Android
+     * closes VelaShelf while the app runs); [recentApps] shows the new order a few seconds later.
      */
-    private fun noteRecent(appId: String) = viewModelScope.launch {
-        delay(5_000)
-        store.noteRecentApp(appId)
+    private fun noteRecent(appId: String) {
+        holdRecentsUntil = SystemClock.elapsedRealtime() + RECENTS_HOLD_MS
+        viewModelScope.launch { store.noteRecentApp(appId) }
     }
 
     fun openAppInfo(app: LauncherApp) = appRepo.openAppInfo(app)

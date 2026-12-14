@@ -173,6 +173,9 @@ class MainActivity : ComponentActivity() {
     /** A request from a remote shortcut (open Live TV, launch an app…) still to be handled. */
     private var pendingRequest by mutableStateOf<Pair<String, String>?>(null)
 
+    /** An app button pressed on Home that VelaShelf should open the app for (or ask which app). */
+    private var appButton by mutableStateOf<Int?>(null)
+
     private val packageReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = viewModel.reloadApps(invalidateArtwork = true)
     }
@@ -825,6 +828,38 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
+            // An app button (Netflix, YouTube…) pressed on Home that has no job yet: ask once
+            // which app it's for, then it opens that app from anywhere (a Remote Shortcut).
+            appButton?.let { code ->
+                val shortcuts by vm.remoteShortcuts.collectAsStateWithLifecycle()
+                val mapped = shortcuts.firstOrNull { it.keyCode == code }
+                when {
+                    // Shortcuts already work without the service only from here: do the job.
+                    mapped != null -> SideEffect {
+                        appButton = null
+                        if (mapped.action == com.example.velashelf.data.RemoteAction.OPEN_APP && mapped.target != null) {
+                            pendingRequest = EXTRA_LAUNCH to mapped.target
+                        }
+                    }
+                    // Kids, or Settings behind the PIN: buttons are set up by a grown-up in Settings.
+                    kids || settingsLocked -> SideEffect { appButton = null }
+                    else -> ChoiceDialog(
+                        title = "Which app is this button for?",
+                        options = home.all.filter { it.isInstalledApp },
+                        label = { it.label },
+                        onDismiss = { appButton = null },
+                        onPick = { app ->
+                            appButton = null
+                            vm.setRemoteShortcuts(
+                                shortcuts.filter { it.keyCode != code } +
+                                    com.example.velashelf.data.RemoteShortcut(code, com.example.velashelf.data.RemoteAction.OPEN_APP, app.id),
+                            )
+                            launch(app)
+                        },
+                    )
+                }
+            }
+
             pinFor?.let { pending ->
                 PinDialog(pending.title, "Enter the parent PIN.", onDismiss = { pinFor = null }) { pin ->
                     vm.verifyPin(pin).also { ok ->
@@ -896,6 +931,12 @@ class MainActivity : ComponentActivity() {
             if (event.action == KeyEvent.ACTION_UP) pendingRequest = EXTRA_OPEN to OPEN_SEARCH
             return true
         }
+        // The TV's own home opens the app behind an app button; on VelaShelf's Home, VelaShelf does.
+        if (event.keyCode in APP_BUTTONS && backStack.lastOrNull() == Screen.Home) {
+            idle = false
+            if (event.action == KeyEvent.ACTION_UP && event.repeatCount == 0) appButton = event.keyCode
+            return true
+        }
         if (!idle) return false
         if (event.action == KeyEvent.ACTION_UP) idle = false
         return true
@@ -945,5 +986,12 @@ class MainActivity : ComponentActivity() {
         const val OPEN_SETTINGS = "settings"
         const val OPEN_SEARCH = "search"
         const val OPEN_CONTROL_CENTER = "control_center"
+
+        /**
+         * Key codes Android gives remote buttons made for one app: VIDEO_APP_1-8 (289-296),
+         * FEATURED_APP_1-4 (312-315), DEMO_APP_1-4 (316-319) and the generic BUTTON_1-16
+         * (188-203). Which app each one means is up to the TV maker, so VelaShelf asks.
+         */
+        private val APP_BUTTONS: Set<Int> = (289..296).toSet() + (312..319) + (188..203)
     }
 }
