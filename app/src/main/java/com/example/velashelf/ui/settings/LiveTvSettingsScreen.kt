@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -39,6 +40,7 @@ import com.example.velashelf.data.CustomStream
 import com.example.velashelf.data.STREAMS_DISCLAIMER
 import com.example.velashelf.data.TvPrefs
 import com.example.velashelf.livetv.LiveTvState
+import com.example.velashelf.ui.components.ChoiceDialog
 import com.example.velashelf.ui.components.GlassButton
 import com.example.velashelf.ui.components.GlassCard
 import com.example.velashelf.ui.components.GlassDialog
@@ -63,6 +65,10 @@ fun LiveTvSettingsScreen(
     onRemoveStream: (CustomStream) -> Unit,
     onAddPlaylist: (String) -> Unit,
     onRemovePlaylist: (String) -> Unit,
+    /** A saved stream's new name and address. */
+    onEditStream: (CustomStream, String, String) -> Unit,
+    /** A saved playlist's new address. */
+    onEditPlaylist: (String, String) -> Unit,
     onStereoAudio: (Boolean) -> Unit,
     onWatch: () -> Unit,
     /** The user acknowledged [STREAMS_DISCLAIMER]; it isn't asked again. */
@@ -74,6 +80,10 @@ fun LiveTvSettingsScreen(
     var message by remember { mutableStateOf<String?>(null) }
     // The add waiting for the user to acknowledge the streams notice (first time only).
     var pendingAdd by remember { mutableStateOf<(() -> Unit)?>(null) }
+    // A saved stream or playlist that was pressed: its options, then possibly its edit box.
+    var optionsFor by remember { mutableStateOf<SavedSource?>(null) }
+    var editing by remember { mutableStateOf<SavedSource?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     fun afterNotice(add: () -> Unit) {
         if (prefs.streamsNoticeAccepted) add() else pendingAdd = add
@@ -81,10 +91,7 @@ fun LiveTvSettingsScreen(
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { first.requestFocusSafely() }
 
-    val urlValid = streamUrl.trim().let {
-        it.startsWith("http://") || it.startsWith("https://") || it.startsWith("udp://") ||
-            it.startsWith("rtp://") || it.startsWith("rtsp://") || it.startsWith("rtmp://")
-    }
+    val urlValid = isStreamAddress(streamUrl)
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -285,9 +292,9 @@ fun LiveTvSettingsScreen(
         items(prefs.customStreams, key = { "s:" + it.url + it.name }) { stream ->
             GlassRow(
                 title = stream.name,
-                subtitle = "${stream.url} · Press OK to remove",
-                icon = Icons.Filled.Delete,
-                onClick = { onRemoveStream(stream) },
+                subtitle = "${stream.url} · Press OK to edit, copy or delete",
+                icon = Icons.Filled.Edit,
+                onClick = { optionsFor = SavedSource.Stream(stream) },
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -295,12 +302,55 @@ fun LiveTvSettingsScreen(
             val count = state.channels.count { it.source == com.example.velashelf.livetv.ChannelSource.PLAYLIST }
             GlassRow(
                 title = "M3U Playlist",
-                subtitle = "$url · $count playlist channels total · Press OK to remove",
-                icon = Icons.Filled.Delete,
-                onClick = { onRemovePlaylist(url) },
+                subtitle = "$url · $count playlist channels total · Press OK to edit, copy or delete",
+                icon = Icons.Filled.Edit,
+                onClick = { optionsFor = SavedSource.Playlist(url) },
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+    }
+
+    optionsFor?.let { source ->
+        ChoiceDialog(
+            title = source.title,
+            message = source.url,
+            options = SourceAction.entries,
+            label = { it.label },
+            onDismiss = { optionsFor = null },
+            onPick = { action ->
+                optionsFor = null
+                when (action) {
+                    SourceAction.EDIT -> editing = source
+                    SourceAction.COPY -> {
+                        val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+                        clipboard?.setPrimaryClip(android.content.ClipData.newPlainText(source.title, source.url))
+                        message = "Copied ${source.url}"
+                    }
+                    SourceAction.DELETE -> {
+                        when (source) {
+                            is SavedSource.Stream -> onRemoveStream(source.stream)
+                            is SavedSource.Playlist -> onRemovePlaylist(source.url)
+                        }
+                        message = "Deleted ${source.title}"
+                    }
+                }
+            },
+        )
+    }
+
+    editing?.let { source ->
+        EditSourceDialog(
+            source = source,
+            onDismiss = { editing = null },
+            onSave = { name, url ->
+                editing = null
+                when (source) {
+                    is SavedSource.Stream -> onEditStream(source.stream, name, url)
+                    is SavedSource.Playlist -> onEditPlaylist(source.url, url)
+                }
+                message = "Saved. Refreshing channels…"
+            },
+        )
     }
 
     pendingAdd?.let { add ->
@@ -312,6 +362,70 @@ fun LiveTvSettingsScreen(
             },
             onDismiss = { pendingAdd = null },
         )
+    }
+}
+
+/** A stream or playlist the viewer saved, as offered in its options. */
+private sealed interface SavedSource {
+    val title: String
+    val url: String
+
+    data class Stream(val stream: CustomStream) : SavedSource {
+        override val title get() = stream.name
+        override val url get() = stream.url
+    }
+
+    data class Playlist(override val url: String) : SavedSource {
+        override val title get() = "M3U Playlist"
+    }
+}
+
+private enum class SourceAction(val label: String) {
+    EDIT("Edit"),
+    COPY("Copy Address"),
+    DELETE("Delete"),
+}
+
+private fun isStreamAddress(url: String) = url.trim().let {
+    it.startsWith("http://") || it.startsWith("https://") || it.startsWith("udp://") ||
+        it.startsWith("rtp://") || it.startsWith("rtsp://") || it.startsWith("rtmp://")
+}
+
+/** Changes a saved stream's name and address, or a playlist's address. */
+@Composable
+private fun EditSourceDialog(source: SavedSource, onDismiss: () -> Unit, onSave: (name: String, url: String) -> Unit) {
+    val stream = source as? SavedSource.Stream
+    var name by remember { mutableStateOf(stream?.stream?.name.orEmpty()) }
+    var url by remember { mutableStateOf(source.url) }
+    // A playlist is downloaded over the web; a stream can use any of the stream addresses.
+    val valid = if (stream != null) isStreamAddress(url) else url.trim().startsWith("http")
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { first.requestFocusSafely() }
+    GlassDialog(if (stream != null) "Edit Stream" else "Edit Playlist", onDismiss, width = 760) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (stream != null) {
+                TvEntryField(
+                    value = name,
+                    onValueChange = { name = it.take(60) },
+                    placeholder = "Name (optional)",
+                    label = "Stream name (optional)",
+                    modifier = Modifier.fillMaxWidth().focusRequester(first),
+                )
+            }
+            TvEntryField(
+                value = url,
+                onValueChange = { url = it.trim() },
+                placeholder = if (stream != null) "http://… or udp://@239.0.0.1:1234" else "http://…",
+                label = if (stream != null) "Stream address" else "M3U playlist address",
+                keyboardType = KeyboardType.Uri,
+                modifier = Modifier.fillMaxWidth().then(if (stream == null) Modifier.focusRequester(first) else Modifier),
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                GlassButton("Save", onClick = { onSave(name, url) }, enabled = valid)
+                GlassButton("Cancel", onClick = onDismiss)
+            }
+        }
     }
 }
 

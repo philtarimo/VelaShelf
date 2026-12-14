@@ -1247,6 +1247,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         liveTv.refresh(rescan = false)
     }
 
+    fun editPlaylist(old: String, new: String) = viewModelScope.launch {
+        store.replacePlaylist(old, new.trim())
+        liveTv.refresh(rescan = false)
+    }
+
+    fun editCustomStream(old: CustomStream, name: String, url: String) = viewModelScope.launch {
+        store.replaceCustomStream(old, CustomStream(name.trim().ifEmpty { url.trim() }, url.trim()))
+        liveTv.refresh(rescan = false)
+    }
+
     override fun onCleared() {
         nowPlayingSource.stop()
     }

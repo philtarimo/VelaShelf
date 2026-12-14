@@ -622,6 +622,19 @@ class SettingsStore internal constructor(private val store: DataStore<Preference
 
     suspend fun removePlaylist(url: String) = editList(Keys.PLAYLISTS) { list -> list.filter { it != url } }
 
+    /** Changes a saved playlist's address in place, keeping its spot in the list. */
+    suspend fun replacePlaylist(old: String, new: String) = editList(Keys.PLAYLISTS) { list ->
+        val cleaned = new.clean()
+        list.map { if (it == old) cleaned else it }.distinct()
+    }
+
+    /** Changes a saved stream's name and address in place, keeping its spot in the list. */
+    suspend fun replaceCustomStream(old: CustomStream, new: CustomStream) = editList(Keys.CUSTOM_STREAMS) { list ->
+        val oldLine = "${old.name.clean()}\t${old.url.clean()}"
+        val newLine = "${new.name.clean()}\t${new.url.clean()}"
+        list.map { if (it == oldLine) newLine else it }.distinct()
+    }
+
     suspend fun setLastChannel(number: String, name: String, url: String) = store.edit { p ->
         p[Keys.LAST_URL] = url
         p[Keys.LAST_NAME] = name

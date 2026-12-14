@@ -709,6 +709,8 @@ class MainActivity : ComponentActivity() {
                                 onRemoveStream = { vm.removeCustomStream(it) },
                                 onAddPlaylist = { vm.addPlaylist(it) },
                                 onRemovePlaylist = { vm.removePlaylist(it) },
+                                onEditStream = { old, name, url -> vm.editCustomStream(old, name, url) },
+                                onEditPlaylist = { old, url -> vm.editPlaylist(old, url) },
                                 onStereoAudio = { vm.setStereoAudio(it) },
                                 onWatch = { openLiveTv() },
                                 onAcceptNotice = { vm.acceptStreamsNotice() },
