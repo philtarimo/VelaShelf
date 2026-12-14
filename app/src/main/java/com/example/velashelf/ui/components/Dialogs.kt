@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -67,17 +68,30 @@ fun GlassDialog(
     onDismiss: () -> Unit,
     message: String? = null,
     width: Int = 560,
+    // For ones with a text box: pinned to the top, since TV keyboards rise from the bottom and
+    // would cover a centred box.
+    top: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        GlassCard(Modifier.width(width.dp), padding = PaddingValues(28.dp)) {
-            Text(title, style = MaterialTheme.typography.headlineMedium, color = TextPrimary)
-            if (message != null) {
-                Spacer(Modifier.height(6.dp))
-                Text(message, style = MaterialTheme.typography.bodyLarge, color = TextSecondary)
+        val card = @Composable {
+            GlassCard(Modifier.width(width.dp), padding = PaddingValues(28.dp)) {
+                Text(title, style = MaterialTheme.typography.headlineMedium, color = TextPrimary)
+                if (message != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(message, style = MaterialTheme.typography.bodyLarge, color = TextSecondary)
+                }
+                Spacer(Modifier.height(20.dp))
+                content()
             }
-            Spacer(Modifier.height(20.dp))
-            content()
+        }
+        if (top) {
+            androidx.compose.foundation.layout.Box(
+                Modifier.fillMaxSize().padding(top = 40.dp),
+                contentAlignment = androidx.compose.ui.Alignment.TopCenter,
+            ) { card() }
+        } else {
+            card()
         }
     }
 }
@@ -171,7 +185,7 @@ fun TextEntryDialog(
     var text by remember { mutableStateOf(initial) }
     val field = remember { FocusRequester() }
     LaunchedEffect(Unit) { field.requestFocusSafely() }
-    GlassDialog(title, onDismiss, message) {
+    GlassDialog(title, onDismiss, message, top = true) {
         TvTextField(
             value = text,
             onValueChange = { text = it.take(80) },

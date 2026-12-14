@@ -235,7 +235,7 @@ private fun ReminderDialog(onDismiss: () -> Unit, onSave: (String, Long) -> Unit
     val tomorrow = target.get(Calendar.DAY_OF_YEAR) != now.get(Calendar.DAY_OF_YEAR)
     val timeText = DateFormat.getTimeFormat(context).format(target.time)
 
-    GlassDialog("Add a Reminder", onDismiss, width = 620) {
+    GlassDialog("Add a Reminder", onDismiss, width = 620, top = true) {
         TvTextField(
             value = text,
             onValueChange = { text = it.take(80) },

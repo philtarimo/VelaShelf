@@ -32,6 +32,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -392,6 +393,39 @@ fun TvEntryField(
     if (editing) {
         val field = remember { FocusRequester() }
         LaunchedEffect(Unit) { field.requestFocusSafely() }
+
+        // Typing from a phone, for long addresses: its page is served only once asked for, and
+        // only while this panel is open.
+        var phone by remember { mutableStateOf<com.example.velashelf.phone.PhoneKeyboard?>(null) }
+        var phoneDialog by remember { mutableStateOf(false) }
+        val latest by androidx.compose.runtime.rememberUpdatedState(value)
+        val change by androidx.compose.runtime.rememberUpdatedState(onValueChange)
+        androidx.compose.runtime.DisposableEffect(phone) {
+            val running = phone
+            onDispose { running?.stop() }
+        }
+        phone?.let { keyboard ->
+            val typed by keyboard.text.collectAsState()
+            val connected by keyboard.connected.collectAsState()
+            // The first letters from the phone close the code, so the box shows them as they come.
+            LaunchedEffect(typed) {
+                typed?.let {
+                    change(it)
+                    phoneDialog = false
+                }
+            }
+            if (phoneDialog) {
+                PhoneLinkDialog(
+                    title = "Type from Your Phone",
+                    steps = "1. Scan the code with your phone's camera.\n2. Type or paste on the phone and it appears here as you go.",
+                    address = keyboard.address,
+                    status = if (connected) "Phone connected. Start typing." else "Waiting for your phone… It must be on the same Wi-Fi as the TV.",
+                    done = connected,
+                    onClose = { phoneDialog = false },
+                )
+            }
+        }
+
         Dialog(
             onDismissRequest = { editing = false },
             properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -413,6 +447,25 @@ fun TvEntryField(
                     Spacer(Modifier.size(12.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         GlassButton("Done", onClick = { editing = false })
+                        Spacer(Modifier.width(16.dp))
+                        GlassButton(
+                            "Type on Phone",
+                            icon = ExtraIcons.Phone,
+                            onClick = {
+                                if (phone == null) {
+                                    val isAddress = keyboardType == KeyboardType.Uri
+                                    phone = com.example.velashelf.phone.PhoneKeyboard(
+                                        current = { latest },
+                                        title = label,
+                                        hint = "What you type or paste here goes into the box on your TV straight away.",
+                                        placeholder = placeholder,
+                                        maxChars = if (isAddress) 2048 else 200,
+                                        inputType = if (isAddress) "url" else "text",
+                                    ).also { it.start() }
+                                }
+                                phoneDialog = true
+                            },
+                        )
                         Spacer(Modifier.width(16.dp))
                         Text(
                             "Press ✓ on the keyboard when you've finished.",

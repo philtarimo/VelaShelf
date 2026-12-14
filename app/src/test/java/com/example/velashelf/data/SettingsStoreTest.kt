@@ -144,6 +144,34 @@ class SettingsStoreTest {
         assertEquals(listOf(SavedPlaylist("", "http://old/news.m3u", "http://g/epg.xml.gz")), store.tv.first().playlists)
         store.replacePlaylist("http://old/news.m3u", SavedPlaylist("News", "http://old/news.m3u", ""))
         assertEquals(listOf(SavedPlaylist("News", "http://old/news.m3u")), store.tv.first().playlists)
+
+        // Editing one onto another's address is refused, and both stay as they were.
+        store.addPlaylist(SavedPlaylist("Movies", "http://m/movies.m3u", "http://g/m.xml"))
+        assertEquals(false, store.replacePlaylist("http://m/movies.m3u", SavedPlaylist("Movies", "http://old/news.m3u")))
+        assertEquals(
+            listOf(SavedPlaylist("News", "http://old/news.m3u"), SavedPlaylist("Movies", "http://m/movies.m3u", "http://g/m.xml")),
+            store.tv.first().playlists,
+        )
+        assertEquals(true, store.replacePlaylist("http://m/movies.m3u", SavedPlaylist("Films", "http://m/movies.m3u", "http://g/m.xml")))
+        assertEquals("Films", store.tv.first().playlists[1].name)
+    }
+
+    @Test fun playlistListStaysPlainAddressesForOlderBuilds() = runBlocking {
+        val (store, data) = newStore("playlistsOld")
+        store.addPlaylist(SavedPlaylist("Sports", "http://a/sports.m3u", "http://g/epg.xml"))
+        store.addPlaylist(SavedPlaylist("", "http://b/plain.m3u"))
+        // What an older build reads: one address per line, nothing else on it.
+        assertEquals("http://a/sports.m3u\nhttp://b/plain.m3u", data.data.first()[androidx.datastore.preferences.core.stringPreferencesKey("tv_playlists")])
+
+        // A line from the test build that kept everything in the list still reads.
+        data.updateData { p ->
+            p.toMutablePreferences().apply {
+                this[androidx.datastore.preferences.core.stringPreferencesKey("tv_playlists")] = "News\thttp://n/news.m3u\thttp://g/n.xml"
+                remove(androidx.datastore.preferences.core.stringPreferencesKey("tv_playlist_names"))
+                remove(androidx.datastore.preferences.core.stringPreferencesKey("tv_playlist_guides"))
+            }
+        }
+        assertEquals(listOf(SavedPlaylist("News", "http://n/news.m3u", "http://g/n.xml")), store.tv.first().playlists)
     }
 
     @Test fun playlistHeaderGivesEveryGuide() {

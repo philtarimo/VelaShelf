@@ -839,8 +839,16 @@ class MainActivity : ComponentActivity() {
                     // Shortcuts already work without the service only from here: do the job.
                     mapped != null -> SideEffect {
                         appButton = null
-                        if (mapped.action == com.example.velashelf.data.RemoteAction.OPEN_APP && mapped.target != null) {
-                            pendingRequest = EXTRA_LAUNCH to mapped.target
+                        when (mapped.action) {
+                            com.example.velashelf.data.RemoteAction.OPEN_APP -> mapped.target?.let { pendingRequest = EXTRA_LAUNCH to it }
+                            com.example.velashelf.data.RemoteAction.LIVE_TV -> pendingRequest = EXTRA_OPEN to OPEN_LIVE_TV
+                            com.example.velashelf.data.RemoteAction.SETTINGS -> pendingRequest = EXTRA_OPEN to OPEN_SETTINGS
+                            com.example.velashelf.data.RemoteAction.SEARCH -> pendingRequest = EXTRA_OPEN to OPEN_SEARCH
+                            com.example.velashelf.data.RemoteAction.CONTROL_CENTER -> pendingRequest = EXTRA_OPEN to OPEN_CONTROL_CENTER
+                            com.example.velashelf.data.RemoteAction.AMBIENT -> startActivity(Intent(this@MainActivity, AmbientActivity::class.java))
+                            // Already on Home; and the Quick Shelf is for over other apps, drawn by
+                            // the Accessibility service, so on Home there's nothing to show.
+                            com.example.velashelf.data.RemoteAction.HOME, com.example.velashelf.data.RemoteAction.QUICK_SHELF -> Unit
                         }
                     }
                     // Kids, or Settings behind the PIN: buttons are set up by a grown-up in Settings.

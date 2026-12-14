@@ -283,13 +283,17 @@ fun LiveTvSettingsScreen(
                                 message = "Added stream ${name.ifBlank { url }}"
                                 streamName = ""
                                 streamUrl = ""
+                                // A guide belongs to playlists; don't leave one behind for the next add.
+                                guideUrl = ""
+                                showGuide = false
                             }
                         },
                     )
                     GlassButton(
                         "Import as M3U Playlist",
                         icon = Icons.AutoMirrored.Filled.List,
-                        enabled = urlValid && streamUrl.startsWith("http") && (guideUrl.isBlank() || guideUrl.startsWith("http")),
+                        enabled = urlValid && streamUrl.startsWith("http") && (guideUrl.isBlank() || guideUrl.startsWith("http")) &&
+                            prefs.playlists.none { it.url == streamUrl.trim() },
                         onClick = {
                             val name = streamName
                             val url = streamUrl
@@ -311,6 +315,18 @@ fun LiveTvSettingsScreen(
                             onClick = { showGuide = true },
                         )
                     }
+                }
+                // Why a button is off, rather than one that silently does nothing.
+                val hint = when {
+                    streamUrl.isNotBlank() && !urlValid -> "The address must start with http://, https://, udp://, rtp://, rtsp:// or rtmp://."
+                    streamUrl.isNotBlank() && !streamUrl.startsWith("http") -> "Only http:// and https:// addresses can be imported as playlists."
+                    prefs.playlists.any { it.url == streamUrl.trim() } -> "This playlist is already added. Press it in the list below to edit it."
+                    guideUrl.isNotBlank() && !guideUrl.startsWith("http") -> "The guide address must start with http:// or https://."
+                    else -> null
+                }
+                hint?.let {
+                    Spacer(Modifier.height(8.dp))
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
                 }
                 if (prefs.customStreams.isNotEmpty() || prefs.playlists.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
@@ -414,6 +430,11 @@ fun LiveTvSettingsScreen(
         EditSourceDialog(
             source = source,
             startWithGuide = editingGuide,
+            // Addresses the other saved playlists or streams already use.
+            taken = when (source) {
+                is SavedSource.Playlist -> prefs.playlists.map { it.url }.filter { it != source.url }.toSet()
+                is SavedSource.Stream -> prefs.customStreams.filter { it != source.stream }.map { it.url }.toSet()
+            },
             onDismiss = { editing = null },
             onSave = { name, url, guide ->
                 editing = null
@@ -480,6 +501,7 @@ private fun isStreamAddress(url: String) = url.trim().let {
 private fun EditSourceDialog(
     source: SavedSource,
     startWithGuide: Boolean,
+    taken: Set<String>,
     onDismiss: () -> Unit,
     onSave: (name: String, url: String, guide: String) -> Unit,
 ) {
@@ -499,7 +521,14 @@ private fun EditSourceDialog(
     var guideShown by remember { mutableStateOf(startWithGuide || guide.isNotBlank()) }
     val guideBox = remember { FocusRequester() }
     // A playlist and its guide are downloaded over the web; a stream can use any of the stream addresses.
-    val valid = if (stream != null) isStreamAddress(url) else url.trim().startsWith("http") && (guide.isBlank() || guide.startsWith("http"))
+    val problem = when {
+        stream != null && !isStreamAddress(url) -> "The address must start with http://, https://, udp://, rtp://, rtsp:// or rtmp://."
+        stream == null && !url.trim().startsWith("http") -> "A playlist address must start with http:// or https://."
+        url.trim() in taken -> "Another ${kind.lowercase()} already uses this address."
+        stream == null && guideShown && guide.isNotBlank() && !guide.startsWith("http") -> "A guide address must start with http:// or https://."
+        else -> null
+    }
+    val valid = problem == null
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { first.requestFocusSafely() }
     GlassDialog("Edit $kind", onDismiss, width = 760) {
@@ -531,6 +560,8 @@ private fun EditSourceDialog(
                 // Opened to add a guide: start on its box.
                 if (startWithGuide) LaunchedEffect(Unit) { guideBox.requestFocusSafely() }
             }
+            // Why Save is off, rather than a button that silently does nothing.
+            problem?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = TextSecondary) }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 GlassButton("Save", onClick = { onSave(name, url, if (guideShown) guide else "") }, enabled = valid)

@@ -121,7 +121,7 @@ class LiveTvRepository(
             val playlistStatus = loaded.associate { (saved, result) ->
                 saved.url to result.fold(
                     onSuccess = { PlaylistStatus(channels = it.channels.size, hasGuide = guidesFor[saved.url].orEmpty().isNotEmpty()) },
-                    onFailure = { PlaylistStatus(error = it.message?.takeIf(String::isNotBlank) ?: "Couldn't be read") },
+                    onFailure = { PlaylistStatus(error = shortReason(it)) },
                 )
             }
             // Off the main thread: a playlist can hold thousands of channels, and sorting and
@@ -222,7 +222,7 @@ class LiveTvRepository(
                             }
                             .onFailure {
                                 failed = true
-                                guideErrors[url] = it.message?.takeIf(String::isNotBlank) ?: "Couldn't be read"
+                                guideErrors[url] = shortReason(it)
                                 Log.w(TAG, "guide failed: $url", it)
                             }
                     }
@@ -254,6 +254,23 @@ class LiveTvRepository(
                 delay(if (failed) 5.minutes else 30.minutes)
                 visible.first { it }
             }
+        }
+    }
+
+    /**
+     * Why a playlist or guide couldn't be read, briefly: Settings already shows the address, and
+     * an IPTV address often carries a login that shouldn't be repeated on screen.
+     */
+    private fun shortReason(e: Throwable): String {
+        val message = e.message.orEmpty()
+        return when {
+            e is java.net.UnknownHostException -> "server not found"
+            e is java.net.SocketTimeoutException -> "the server didn't answer in time"
+            e is java.net.ConnectException -> "couldn't connect to the server"
+            e is javax.net.ssl.SSLException -> "secure connection failed"
+            message.startsWith("HTTP ") -> message.substringBefore(" from ")
+            message.isBlank() || message.contains("://") -> "couldn't be read"
+            else -> message.take(80)
         }
     }
 

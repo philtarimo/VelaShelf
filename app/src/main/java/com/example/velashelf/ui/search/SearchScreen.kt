@@ -192,7 +192,7 @@ fun SearchScreen(
             GlassButton(
                 "Phone",
                 onClick = {
-                    if (phone == null) phone = PhoneKeyboard { latestQuery }.also { it.start() }
+                    if (phone == null) phone = PhoneKeyboard(current = { latestQuery }).also { it.start() }
                     phoneDialog = true
                 },
                 icon = ExtraIcons.Phone,

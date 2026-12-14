@@ -187,20 +187,43 @@ class RemoteKeyService : AccessibilityService() {
      */
     private fun takeOverHome(event: AccessibilityEvent) {
         val pkg = event.packageName?.toString() ?: return
-        if (pkg == packageName || !HomeTakeover.replaceHome(this)) return
+        if (pkg == packageName || !HomeTakeover.replaceHome(this)) {
+            if (pkg == packageName) leftAlone = false
+            return
+        }
         val cls = event.className?.toString() ?: return
-        if (cls !in HomeTakeover.homeActivities(this, pkg)) return
+        if (cls !in HomeTakeover.homeActivities(this, pkg)) {
+            // Another app came to the front: the TV's home screen was left behind for good.
+            if (isApp(pkg)) leftAlone = false
+            return
+        }
         val now = SystemClock.uptimeMillis()
         if (now - lastTakeover < TAKEOVER_GAP_MS) return
-        // App and feature buttons (Netflix, YouTube, Apps, Guide…) are handled by the TV's own home
-        // screen, which comes up for a moment and then opens what was asked for. Covering it then
-        // would cancel that, so the TV's home is left alone just after such a press.
+        // App and feature buttons (Netflix, YouTube, Apps, Settings…) are handled by the TV's own
+        // home screen, which comes up and then opens what was asked for, or shows its own panel.
+        // Covering it then would cancel that, so the TV's home is left alone after such a press,
+        // and for as long as the viewer stays in it: until Back or Home, or another app opens.
         if (now - lastKeyAt < SPECIAL_KEY_GRACE_MS && lastKey !in ORDINARY_KEYS) {
+            leftAlone = true
             if (com.example.velashelf.BuildConfig.DEBUG) android.util.Log.d(TAG, "Left $pkg/$cls alone after ${KeyEvent.keyCodeToString(lastKey)}")
             return
         }
+        if (leftAlone && lastKey !in LEAVE_KEYS) return
+        leftAlone = false
         lastTakeover = now
         openHome(null, null)
+    }
+
+    /** True while the TV's own home screen is in use after an app or feature button. */
+    @Volatile private var leftAlone = false
+
+    private val apps = HashMap<String, Boolean>()
+
+    /** Whether [pkg] is an app the viewer opens, not the keyboard, a volume panel or other system window. */
+    private fun isApp(pkg: String): Boolean = apps.getOrPut(pkg) {
+        runCatching {
+            packageManager.getLeanbackLaunchIntentForPackage(pkg) != null || packageManager.getLaunchIntentForPackage(pkg) != null
+        }.getOrDefault(false)
     }
 
     private var lastTakeover = 0L
@@ -242,6 +265,9 @@ class RemoteKeyService : AccessibilityService() {
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_REWIND,
             KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_DEL,
         ) + (KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9)
+        /** The buttons that mean "leave the TV's own home screen", so VelaShelf steps back in. */
+        private val LEAVE_KEYS = setOf(KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_HOME, KeyEvent.KEYCODE_BUTTON_B)
+
         /** A service starting this soon after power-on counts as the TV starting up. */
         private const val BOOT_WINDOW_MS = 120_000L
 

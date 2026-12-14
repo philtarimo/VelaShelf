@@ -89,7 +89,12 @@ class SettingsStore internal constructor(private val store: DataStore<Preference
 
         val MANUAL_IPS = stringPreferencesKey("tv_manual_ips")
         val CUSTOM_STREAMS = stringPreferencesKey("tv_custom_streams")
+        // Playlist addresses only, one per line, as every build has read them; names and guide
+        // addresses live in their own keys ("address<TAB>value" lines), so going back to an older
+        // build still finds working playlists.
         val PLAYLISTS = stringPreferencesKey("tv_playlists")
+        val PLAYLIST_NAMES = stringPreferencesKey("tv_playlist_names")
+        val PLAYLIST_GUIDES = stringPreferencesKey("tv_playlist_guides")
         val LAST_URL = stringPreferencesKey("tv_last_url")
         val LAST_NAME = stringPreferencesKey("tv_last_name")
         val LAST_NUMBER = stringPreferencesKey("tv_last_number")
@@ -591,7 +596,7 @@ class SettingsStore internal constructor(private val store: DataStore<Preference
                 val parts = line.split('\t', limit = 2)
                 if (parts.size == 2) CustomStream(parts[0], parts[1]) else null
             },
-            playlists = p[Keys.PLAYLISTS].toList().map(::playlistFromLine).distinctBy { it.url },
+            playlists = readPlaylists(p),
             lastChannelUrl = p[Keys.LAST_URL],
             lastChannelName = p[Keys.LAST_NAME],
             lastChannelNumber = p[Keys.LAST_NUMBER],
@@ -618,34 +623,58 @@ class SettingsStore internal constructor(private val store: DataStore<Preference
         list.filter { it != line }
     }
 
-    // Playlists are saved as "name<TAB>address", plus "<TAB>guide address" when one was given.
-    // Ones saved before they had names are just the address.
-    private fun playlistFromLine(line: String): SavedPlaylist {
-        val parts = line.split('\t', limit = 3)
-        return when (parts.size) {
-            1 -> SavedPlaylist("", line)
-            2 -> SavedPlaylist(parts[0], parts[1])
-            else -> SavedPlaylist(parts[0], parts[1], parts[2])
-        }
+    private fun Preferences.byAddress(key: Preferences.Key<String>): Map<String, String> =
+        this[key].toList().mapNotNull { line ->
+            val parts = line.split('\t', limit = 2)
+            if (parts.size == 2) parts[0] to parts[1] else null
+        }.toMap()
+
+    private fun readPlaylists(p: Preferences): List<SavedPlaylist> {
+        val names = p.byAddress(Keys.PLAYLIST_NAMES)
+        val guides = p.byAddress(Keys.PLAYLIST_GUIDES)
+        return p[Keys.PLAYLISTS].toList().map { line ->
+            // A test build briefly kept "name<TAB>address<TAB>guide" in the list itself.
+            val parts = line.split('\t', limit = 3)
+            val url = if (parts.size >= 2) parts[1] else line
+            SavedPlaylist(
+                name = names[url] ?: parts.getOrNull(0)?.takeIf { parts.size >= 2 }.orEmpty(),
+                url = url,
+                guide = guides[url] ?: parts.getOrNull(2).orEmpty(),
+            )
+        }.distinctBy { it.url }
     }
 
-    private fun SavedPlaylist.line() = when {
-        guide.isNotBlank() -> "${name.clean()}\t${url.clean()}\t${guide.clean()}"
-        name.isNotBlank() -> "${name.clean()}\t${url.clean()}"
-        else -> url.clean()
+    /** Rewrites the playlists: addresses in their list, names and guide addresses beside it. */
+    private suspend fun editPlaylists(transform: (List<SavedPlaylist>) -> List<SavedPlaylist>) = store.edit { p ->
+        val playlists = transform(readPlaylists(p)).map { SavedPlaylist(it.name.clean(), it.url.clean(), it.guide.clean()) }
+            .distinctBy { it.url }
+        fun put(key: Preferences.Key<String>, lines: List<String>) {
+            if (lines.isEmpty()) p.remove(key) else p[key] = lines.encode()
+        }
+        put(Keys.PLAYLISTS, playlists.map { it.url })
+        put(Keys.PLAYLIST_NAMES, playlists.filter { it.name.isNotBlank() }.map { "${it.url}\t${it.name}" })
+        put(Keys.PLAYLIST_GUIDES, playlists.filter { it.guide.isNotBlank() }.map { "${it.url}\t${it.guide}" })
     }
 
     /** Adds a playlist; one already saved at [SavedPlaylist.url] isn't added twice. */
-    suspend fun addPlaylist(playlist: SavedPlaylist) = editList(Keys.PLAYLISTS) { list ->
-        if (list.any { playlistFromLine(it).url == playlist.url.clean() }) list else list + playlist.line()
+    suspend fun addPlaylist(playlist: SavedPlaylist) = editPlaylists { list ->
+        if (list.any { it.url == playlist.url.clean() }) list else list + playlist
     }
 
-    suspend fun removePlaylist(url: String) = editList(Keys.PLAYLISTS) { list -> list.filter { playlistFromLine(it).url != url } }
+    suspend fun removePlaylist(url: String) = editPlaylists { list -> list.filter { it.url != url } }
 
-    /** Changes the playlist saved at [oldUrl] (name and address) in place, keeping its spot in the list. */
-    suspend fun replacePlaylist(oldUrl: String, new: SavedPlaylist) = editList(Keys.PLAYLISTS) { list ->
-        list.map { if (playlistFromLine(it).url == oldUrl) new.line() else it }
-            .distinctBy { playlistFromLine(it).url }
+    /**
+     * Changes the playlist saved at [oldUrl] (name, address and guide) in place, keeping its spot
+     * in the list. Refused (false) when another playlist already has the new address.
+     */
+    suspend fun replacePlaylist(oldUrl: String, new: SavedPlaylist): Boolean {
+        var done = false
+        editPlaylists { list ->
+            if (list.any { it.url != oldUrl && it.url == new.url.clean() }) return@editPlaylists list
+            done = true
+            list.map { if (it.url == oldUrl) new else it }
+        }
+        return done
     }
 
     /** Changes a saved stream's name and address in place, keeping its spot in the list. */
