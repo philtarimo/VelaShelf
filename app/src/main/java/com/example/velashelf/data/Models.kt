@@ -401,11 +401,20 @@ const val STREAMS_DISCLAIMER =
 
 data class CustomStream(val name: String, val url: String)
 
+/**
+ * An M3U playlist the viewer added. [name] is blank for one saved before playlists had names.
+ * [guide] is a programme guide (XMLTV) address the viewer gave; blank means use the guides the
+ * playlist names itself.
+ */
+data class SavedPlaylist(val name: String, val url: String, val guide: String = "") {
+    val title: String get() = name.ifBlank { "M3U Playlist" }
+}
+
 /** Persisted Live TV configuration. */
 data class TvPrefs(
     val manualIps: List<String> = emptyList(),
     val customStreams: List<CustomStream> = emptyList(),
-    val playlists: List<String> = emptyList(),
+    val playlists: List<SavedPlaylist> = emptyList(),
     val lastChannelUrl: String? = null,
     val lastChannelName: String? = null,
     val lastChannelNumber: String? = null,

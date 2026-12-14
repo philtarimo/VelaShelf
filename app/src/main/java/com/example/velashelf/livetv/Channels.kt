@@ -23,8 +23,8 @@ data class Channel(
     val audioUnsupported: Boolean get() = audioCodec.equals("AC4", ignoreCase = true)
 }
 
-/** A parsed M3U playlist. [guideUrl] is the XMLTV programme guide its header points to, if any. */
-class Playlist(val channels: List<Channel>, val guideUrl: String?)
+/** A parsed M3U playlist. [guideUrls] are the XMLTV programme guides its header points to, if any. */
+class Playlist(val channels: List<Channel>, val guideUrls: List<String>)
 
 data class Tuner(
     val ip: String,
@@ -71,7 +71,7 @@ object ChannelSources {
         var pendingNumber: String? = null
         var pendingId: String? = null
         var pendingLogo: String? = null
-        var guideUrl: String? = null
+        var guideUrls: List<String> = emptyList()
         val chnoRegex = Regex("""tvg-chno="([^"]*)"""")
         val idRegex = Regex("""tvg-id="([^"]*)"""")
         val logoRegex = Regex("""tvg-logo="([^"]*)"""")
@@ -80,9 +80,10 @@ object ChannelSources {
             when {
                 line.isEmpty() -> Unit
                 line.startsWith("#EXTM3U", ignoreCase = true) -> {
-                    // The header may list several guides separated by commas; use the first.
-                    guideUrl = guideRegex.find(line)?.groupValues?.get(1)
-                        ?.split(',')?.firstOrNull()?.trim()?.ifEmpty { null }
+                    // The header may list several guides separated by commas; each one is read.
+                    guideUrls = guideRegex.find(line)?.groupValues?.get(1)
+                        ?.split(',')?.map { it.trim() }?.filter { it.startsWith("http") }?.distinct()
+                        .orEmpty()
                 }
                 line.startsWith("#EXTINF", ignoreCase = true) -> {
                     pendingName = line.substringAfterLast(',', "").trim().ifEmpty { null }
@@ -107,7 +108,7 @@ object ChannelSources {
                 }
             }
         }
-        return Playlist(channels, guideUrl)
+        return Playlist(channels, guideUrls)
     }
 
     /**

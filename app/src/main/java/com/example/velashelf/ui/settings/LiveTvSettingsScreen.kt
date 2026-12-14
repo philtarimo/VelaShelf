@@ -38,6 +38,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.example.velashelf.data.CustomStream
 import com.example.velashelf.data.STREAMS_DISCLAIMER
+import com.example.velashelf.data.SavedPlaylist
 import com.example.velashelf.data.TvPrefs
 import com.example.velashelf.livetv.LiveTvState
 import com.example.velashelf.ui.components.ChoiceDialog
@@ -63,12 +64,13 @@ fun LiveTvSettingsScreen(
     onRemoveIp: (String) -> Unit,
     onAddStream: (String, String) -> Unit,
     onRemoveStream: (CustomStream) -> Unit,
-    onAddPlaylist: (String) -> Unit,
+    /** A new playlist's name and address, and its guide address (name and guide may be blank). */
+    onAddPlaylist: (String, String, String) -> Unit,
     onRemovePlaylist: (String) -> Unit,
     /** A saved stream's new name and address. */
     onEditStream: (CustomStream, String, String) -> Unit,
-    /** A saved playlist's new address. */
-    onEditPlaylist: (String, String) -> Unit,
+    /** A saved playlist's address, then its new name, address and guide address. */
+    onEditPlaylist: (String, String, String, String) -> Unit,
     onStereoAudio: (Boolean) -> Unit,
     onWatch: () -> Unit,
     /** The user acknowledged [STREAMS_DISCLAIMER]; it isn't asked again. */
@@ -77,12 +79,16 @@ fun LiveTvSettingsScreen(
     var ip by rememberSaveable { mutableStateOf("") }
     var streamName by rememberSaveable { mutableStateOf("") }
     var streamUrl by rememberSaveable { mutableStateOf("") }
+    var guideUrl by rememberSaveable { mutableStateOf("") }
+    var showGuide by rememberSaveable { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     // The add waiting for the user to acknowledge the streams notice (first time only).
     var pendingAdd by remember { mutableStateOf<(() -> Unit)?>(null) }
     // A saved stream or playlist that was pressed: its options, then possibly its edit box.
     var optionsFor by remember { mutableStateOf<SavedSource?>(null) }
     var editing by remember { mutableStateOf<SavedSource?>(null) }
+    // Edit opened from "Add Guide Address": the guide box shows straight away.
+    var editingGuide by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
 
     fun afterNotice(add: () -> Unit) {
@@ -239,7 +245,7 @@ fun LiveTvSettingsScreen(
                         value = streamName,
                         onValueChange = { streamName = it.take(60) },
                         placeholder = "Name (optional)",
-                        label = "Stream name (optional)",
+                        label = "Stream or playlist name (optional)",
                         modifier = Modifier.widthIn(max = 320.dp).weight(0.4f),
                     )
                     TvEntryField(
@@ -249,6 +255,18 @@ fun LiveTvSettingsScreen(
                         label = "Stream or M3U playlist address",
                         keyboardType = KeyboardType.Uri,
                         modifier = Modifier.weight(1f),
+                    )
+                }
+                // The guide is an option: its box only appears when asked for.
+                if (showGuide) {
+                    Spacer(Modifier.height(12.dp))
+                    TvEntryField(
+                        value = guideUrl,
+                        onValueChange = { guideUrl = it.trim() },
+                        placeholder = "Leave empty to use the guide the playlist names, if any",
+                        label = "Programme guide (EPG / XMLTV) address, for playlists (optional)",
+                        keyboardType = KeyboardType.Uri,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
                 Spacer(Modifier.height(12.dp))
@@ -271,17 +289,28 @@ fun LiveTvSettingsScreen(
                     GlassButton(
                         "Import as M3U Playlist",
                         icon = Icons.AutoMirrored.Filled.List,
-                        enabled = urlValid && streamUrl.startsWith("http"),
+                        enabled = urlValid && streamUrl.startsWith("http") && (guideUrl.isBlank() || guideUrl.startsWith("http")),
                         onClick = {
+                            val name = streamName
                             val url = streamUrl
+                            val guide = guideUrl
                             afterNotice {
-                                onAddPlaylist(url)
-                                message = "Importing playlist…"
+                                onAddPlaylist(name, url, guide)
+                                message = "Importing ${name.ifBlank { "playlist" }}…"
                                 streamName = ""
                                 streamUrl = ""
+                                guideUrl = ""
+                                showGuide = false
                             }
                         },
                     )
+                    if (!showGuide) {
+                        GlassButton(
+                            "Add Programme Guide (optional)",
+                            icon = Icons.Filled.Add,
+                            onClick = { showGuide = true },
+                        )
+                    }
                 }
                 if (prefs.customStreams.isNotEmpty() || prefs.playlists.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
@@ -298,13 +327,32 @@ fun LiveTvSettingsScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        items(prefs.playlists, key = { "p:$it" }) { url ->
-            val count = state.channels.count { it.source == com.example.velashelf.livetv.ChannelSource.PLAYLIST }
+        items(prefs.playlists, key = { "p:" + it.url }) { playlist ->
+            val status = state.playlistStatus[playlist.url]
+            val loaded = when {
+                status == null -> if (state.scanning) "Loading…" else "Not loaded yet"
+                status.error != null -> "Couldn't load: ${status.error}"
+                status.channels == 1 -> "1 channel"
+                else -> "${status.channels} channels"
+            }
+            val guide = when {
+                status == null || status.error != null -> null
+                !status.hasGuide -> "No guide"
+                status.guideError != null -> "Guide couldn't load: ${status.guideError}"
+                status.guideMatched == null -> "Guide loading…"
+                else -> "Guide: ${status.guideMatched} of ${status.channels} channels"
+            }
             GlassRow(
-                title = "M3U Playlist",
-                subtitle = "$url · $count playlist channels total · Press OK to edit, copy or delete",
+                title = playlist.title,
+                subtitle = listOfNotNull(
+                    playlist.url,
+                    loaded,
+                    guide,
+                    playlist.guide.takeIf { it.isNotBlank() }?.let { "Guide address: $it" },
+                    "Press OK to edit, copy or delete",
+                ).joinToString(" · "),
                 icon = Icons.Filled.Edit,
-                onClick = { optionsFor = SavedSource.Playlist(url) },
+                onClick = { optionsFor = SavedSource.Playlist(playlist) },
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -314,17 +362,41 @@ fun LiveTvSettingsScreen(
         ChoiceDialog(
             title = source.title,
             message = source.url,
-            options = SourceAction.entries,
+            // Guide choices only for playlists: Add when it has no guide address of its own,
+            // Copy and Remove when it has one.
+            options = run {
+                val guide = (source as? SavedSource.Playlist)?.playlist?.guide
+                SourceAction.entries.filter {
+                    when (it.guide) {
+                        GuideChoice.NONE -> true
+                        GuideChoice.WITHOUT -> guide != null && guide.isBlank()
+                        GuideChoice.WITH -> !guide.isNullOrBlank()
+                    }
+                }
+            },
             label = { it.label },
             onDismiss = { optionsFor = null },
             onPick = { action ->
                 optionsFor = null
+                fun copy(text: String) {
+                    val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+                    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText(source.title, text))
+                    message = "Copied $text"
+                }
                 when (action) {
-                    SourceAction.EDIT -> editing = source
-                    SourceAction.COPY -> {
-                        val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
-                        clipboard?.setPrimaryClip(android.content.ClipData.newPlainText(source.title, source.url))
-                        message = "Copied ${source.url}"
+                    SourceAction.EDIT -> {
+                        editingGuide = false
+                        editing = source
+                    }
+                    SourceAction.ADD_GUIDE -> {
+                        editingGuide = true
+                        editing = source
+                    }
+                    SourceAction.COPY -> copy(source.url)
+                    SourceAction.COPY_GUIDE -> (source as? SavedSource.Playlist)?.let { copy(it.playlist.guide) }
+                    SourceAction.REMOVE_GUIDE -> (source as? SavedSource.Playlist)?.playlist?.let { p ->
+                        onEditPlaylist(p.url, p.name, p.url, "")
+                        message = "Removed the guide address. ${p.title} uses the guide it names, if any."
                     }
                     SourceAction.DELETE -> {
                         when (source) {
@@ -341,12 +413,13 @@ fun LiveTvSettingsScreen(
     editing?.let { source ->
         EditSourceDialog(
             source = source,
+            startWithGuide = editingGuide,
             onDismiss = { editing = null },
-            onSave = { name, url ->
+            onSave = { name, url, guide ->
                 editing = null
                 when (source) {
                     is SavedSource.Stream -> onEditStream(source.stream, name, url)
-                    is SavedSource.Playlist -> onEditPlaylist(source.url, url)
+                    is SavedSource.Playlist -> onEditPlaylist(source.url, name, url, guide)
                 }
                 message = "Saved. Refreshing channels…"
             },
@@ -375,14 +448,25 @@ private sealed interface SavedSource {
         override val url get() = stream.url
     }
 
-    data class Playlist(override val url: String) : SavedSource {
-        override val title get() = "M3U Playlist"
+    data class Playlist(val playlist: SavedPlaylist) : SavedSource {
+        override val title get() = playlist.title
+        override val url get() = playlist.url
     }
 }
 
-private enum class SourceAction(val label: String) {
+/** Which saved sources a guide choice is offered for. */
+private enum class GuideChoice { NONE, WITHOUT, WITH }
+
+/**
+ * A saved stream or playlist's options. Guide ones are for playlists only: [GuideChoice.WITHOUT]
+ * when it has no guide address of its own, [GuideChoice.WITH] when it has one.
+ */
+private enum class SourceAction(val label: String, val guide: GuideChoice = GuideChoice.NONE) {
     EDIT("Edit"),
     COPY("Copy Address"),
+    ADD_GUIDE("Add Guide Address", GuideChoice.WITHOUT),
+    COPY_GUIDE("Copy Guide Address", GuideChoice.WITH),
+    REMOVE_GUIDE("Remove Guide Address", GuideChoice.WITH),
     DELETE("Delete"),
 }
 
@@ -391,38 +475,68 @@ private fun isStreamAddress(url: String) = url.trim().let {
         it.startsWith("rtp://") || it.startsWith("rtsp://") || it.startsWith("rtmp://")
 }
 
-/** Changes a saved stream's name and address, or a playlist's address. */
+/** Changes a saved stream's name and address, or a playlist's name, address and guide address. */
 @Composable
-private fun EditSourceDialog(source: SavedSource, onDismiss: () -> Unit, onSave: (name: String, url: String) -> Unit) {
+private fun EditSourceDialog(
+    source: SavedSource,
+    startWithGuide: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (name: String, url: String, guide: String) -> Unit,
+) {
     val stream = source as? SavedSource.Stream
-    var name by remember { mutableStateOf(stream?.stream?.name.orEmpty()) }
+    val kind = if (stream != null) "Stream" else "Playlist"
+    var name by remember {
+        mutableStateOf(
+            when (source) {
+                is SavedSource.Stream -> source.stream.name
+                is SavedSource.Playlist -> source.playlist.name
+            },
+        )
+    }
     var url by remember { mutableStateOf(source.url) }
-    // A playlist is downloaded over the web; a stream can use any of the stream addresses.
-    val valid = if (stream != null) isStreamAddress(url) else url.trim().startsWith("http")
+    var guide by remember { mutableStateOf((source as? SavedSource.Playlist)?.playlist?.guide.orEmpty()) }
+    // The guide is an option: its box shows when there's an address already or it was asked for.
+    var guideShown by remember { mutableStateOf(startWithGuide || guide.isNotBlank()) }
+    val guideBox = remember { FocusRequester() }
+    // A playlist and its guide are downloaded over the web; a stream can use any of the stream addresses.
+    val valid = if (stream != null) isStreamAddress(url) else url.trim().startsWith("http") && (guide.isBlank() || guide.startsWith("http"))
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { first.requestFocusSafely() }
-    GlassDialog(if (stream != null) "Edit Stream" else "Edit Playlist", onDismiss, width = 760) {
+    GlassDialog("Edit $kind", onDismiss, width = 760) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (stream != null) {
-                TvEntryField(
-                    value = name,
-                    onValueChange = { name = it.take(60) },
-                    placeholder = "Name (optional)",
-                    label = "Stream name (optional)",
-                    modifier = Modifier.fillMaxWidth().focusRequester(first),
-                )
-            }
+            TvEntryField(
+                value = name,
+                onValueChange = { name = it.take(60) },
+                placeholder = "Name (optional)",
+                label = "$kind name (optional)",
+                modifier = Modifier.fillMaxWidth().focusRequester(first),
+            )
             TvEntryField(
                 value = url,
                 onValueChange = { url = it.trim() },
                 placeholder = if (stream != null) "http://… or udp://@239.0.0.1:1234" else "http://…",
                 label = if (stream != null) "Stream address" else "M3U playlist address",
                 keyboardType = KeyboardType.Uri,
-                modifier = Modifier.fillMaxWidth().then(if (stream == null) Modifier.focusRequester(first) else Modifier),
+                modifier = Modifier.fillMaxWidth(),
             )
+            if (stream == null && guideShown) {
+                TvEntryField(
+                    value = guide,
+                    onValueChange = { guide = it.trim() },
+                    placeholder = "Empty: the guide the playlist names, if any",
+                    label = "Programme guide (EPG / XMLTV) address (optional)",
+                    keyboardType = KeyboardType.Uri,
+                    modifier = Modifier.fillMaxWidth().focusRequester(guideBox),
+                )
+                // Opened to add a guide: start on its box.
+                if (startWithGuide) LaunchedEffect(Unit) { guideBox.requestFocusSafely() }
+            }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                GlassButton("Save", onClick = { onSave(name, url) }, enabled = valid)
+                GlassButton("Save", onClick = { onSave(name, url, if (guideShown) guide else "") }, enabled = valid)
+                if (stream == null && !guideShown) {
+                    GlassButton("Add Programme Guide (optional)", onClick = { guideShown = true }, icon = Icons.Filled.Add)
+                }
                 GlassButton("Cancel", onClick = onDismiss)
             }
         }

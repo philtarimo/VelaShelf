@@ -28,6 +28,21 @@ data class LiveTvState(
     val guide: Map<String, List<Programme>> = emptyMap(),
     /** Channel logos by channel URL, from playlists and guides. */
     val logos: Map<String, String> = emptyMap(),
+    /** How each saved playlist loaded last time, by its address. */
+    val playlistStatus: Map<String, PlaylistStatus> = emptyMap(),
+)
+
+/**
+ * One playlist's last load: its channel count, or why it couldn't be read; and its programme
+ * guide: whether it has one, how many of its channels the guide covers once loaded, or why a
+ * guide couldn't be read.
+ */
+data class PlaylistStatus(
+    val channels: Int = 0,
+    val error: String? = null,
+    val hasGuide: Boolean = false,
+    val guideMatched: Int? = null,
+    val guideError: String? = null,
 )
 
 /** Merges auto-discovered HDHomeRun tuners, manual tuner IPs, custom streams and M3U playlists. */
@@ -87,14 +102,27 @@ class LiveTvRepository(
                 results.map { it.first } to results.flatMap { it.second }
             }
 
-            val playlists = coroutineScope {
-                prefs.playlists.map { url ->
+            val loaded = coroutineScope {
+                prefs.playlists.map { saved ->
                     async {
-                        runCatching { ChannelSources.fetchPlaylist(url) }
-                            .onFailure { Log.w(TAG, "playlist failed: $url", it) }
-                            .getOrNull()
+                        saved to runCatching { ChannelSources.fetchPlaylist(saved.url) }
+                            .onFailure { Log.w(TAG, "playlist failed: ${saved.url}", it) }
                     }
-                }.awaitAll().filterNotNull()
+                }.awaitAll()
+            }
+            val playlists = loaded.mapNotNull { it.second.getOrNull() }
+            // Each playlist's guides: the address the viewer gave, or else every one the playlist names.
+            val guidesFor = loaded.associate { (saved, result) ->
+                saved.url to (saved.guide.takeIf { it.isNotBlank() }?.let(::listOf) ?: result.getOrNull()?.guideUrls.orEmpty())
+            }
+            val channelsFor = loaded.associate { (saved, result) ->
+                saved.url to result.getOrNull()?.channels?.map { it.url }.orEmpty()
+            }
+            val playlistStatus = loaded.associate { (saved, result) ->
+                saved.url to result.fold(
+                    onSuccess = { PlaylistStatus(channels = it.channels.size, hasGuide = guidesFor[saved.url].orEmpty().isNotEmpty()) },
+                    onFailure = { PlaylistStatus(error = it.message?.takeIf(String::isNotBlank) ?: "Couldn't be read") },
+                )
             }
             // Off the main thread: a playlist can hold thousands of channels, and sorting and
             // de-duplicating them there would freeze the remote while it ran.
@@ -124,13 +152,27 @@ class LiveTvRepository(
                 guide = _state.value.guide.filterKeys { it in urls },
                 logos = _state.value.logos.filterKeys { it in urls } +
                     channels.mapNotNull { c -> c.logo?.let { c.url to it } },
+                playlistStatus = playlistStatus,
             )
-            loadGuide(tuners, channels, urls, playlists.mapNotNull { it.guideUrl }.distinct())
+            loadGuide(tuners, channels, urls, guidesFor, channelsFor)
         }
     }
 
-    /** Loads the programme guide in the background and refreshes it every half hour. */
-    private fun loadGuide(tuners: List<Tuner>, channels: List<Channel>, urls: Set<String>, guideUrls: List<String>) {
+    /**
+     * Loads the programme guide in the background and refreshes it every half hour.
+     * @param guidesFor each playlist's guide addresses, by playlist address
+     * @param channelsFor each playlist's channel addresses, by playlist address (for its guide count)
+     */
+    private fun loadGuide(
+        tuners: List<Tuner>,
+        channels: List<Channel>,
+        urls: Set<String>,
+        guidesFor: Map<String, List<String>>,
+        channelsFor: Map<String, List<String>>,
+    ) {
+        // One after another: a big guide is real work for a TV stick, and several at once would
+        // slow down whatever is playing.
+        val guideUrls = guidesFor.values.flatten().distinct()
         guideJob?.cancel()
         if (channels.isEmpty()) return
         // Matching thousands of playlist channels to guide entries is CPU work: keep it off the
@@ -142,6 +184,7 @@ class LiveTvRepository(
                 val logos = HashMap<String, String>()
                 for (channel in channels) channel.logo?.let { logos[channel.url] = it }
                 var failed = false
+                val guideErrors = HashMap<String, String>()
 
                 val byNumber = HashMap<String, List<Programme>>()
                 val logoByNumber = HashMap<String, String>()
@@ -179,6 +222,7 @@ class LiveTvRepository(
                             }
                             .onFailure {
                                 failed = true
+                                guideErrors[url] = it.message?.takeIf(String::isNotBlank) ?: "Couldn't be read"
                                 Log.w(TAG, "guide failed: $url", it)
                             }
                     }
@@ -191,7 +235,20 @@ class LiveTvRepository(
                     } else {
                         byUrl
                     }
-                    s.copy(guide = guide, logos = if (failed) s.logos.filterKeys { it in urls } + logos else logos)
+                    // How much of each playlist the guide covers, for Settings.
+                    val status = s.playlistStatus.mapValues { (playlistUrl, st) ->
+                        val sources = guidesFor[playlistUrl].orEmpty()
+                        if (sources.isEmpty() || st.error != null) return@mapValues st
+                        st.copy(
+                            guideMatched = channelsFor[playlistUrl].orEmpty().count { it in guide },
+                            guideError = sources.firstNotNullOfOrNull { guideErrors[it] },
+                        )
+                    }
+                    s.copy(
+                        guide = guide,
+                        logos = if (failed) s.logos.filterKeys { it in urls } + logos else logos,
+                        playlistStatus = status,
+                    )
                 }
                 // Retry sooner after a failure.
                 delay(if (failed) 5.minutes else 30.minutes)

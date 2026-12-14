@@ -1237,8 +1237,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         liveTv.refresh(rescan = false)
     }
 
-    fun addPlaylist(url: String) = viewModelScope.launch {
-        store.addPlaylist(url.trim())
+    fun addPlaylist(name: String, url: String, guide: String) = viewModelScope.launch {
+        store.addPlaylist(com.example.velashelf.data.SavedPlaylist(name.trim(), url.trim(), guide.trim()))
         liveTv.refresh(rescan = false)
     }
 
@@ -1247,8 +1247,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         liveTv.refresh(rescan = false)
     }
 
-    fun editPlaylist(old: String, new: String) = viewModelScope.launch {
-        store.replacePlaylist(old, new.trim())
+    fun editPlaylist(oldUrl: String, name: String, url: String, guide: String) = viewModelScope.launch {
+        store.replacePlaylist(oldUrl, com.example.velashelf.data.SavedPlaylist(name.trim(), url.trim(), guide.trim()))
         liveTv.refresh(rescan = false)
     }
 

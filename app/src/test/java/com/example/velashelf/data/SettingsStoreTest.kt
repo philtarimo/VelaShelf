@@ -116,4 +116,45 @@ class SettingsStoreTest {
         assertEquals(200, saved.size)
         assertEquals(1L, saved.first().title.tmdbId)
     }
+
+    @Test fun playlistsKeepNamesAndOldOnesStillRead() = runBlocking {
+        val (store, _) = newStore("playlists")
+        // Saved without a name, as every playlist was before names existed: just the address.
+        store.addPlaylist(SavedPlaylist("", "http://old/list.m3u"))
+        store.addPlaylist(SavedPlaylist("Sports", "http://a/sports.m3u"))
+        store.addPlaylist(SavedPlaylist("Sports again", "http://a/sports.m3u"))
+        assertEquals(
+            listOf(SavedPlaylist("", "http://old/list.m3u"), SavedPlaylist("Sports", "http://a/sports.m3u")),
+            store.tv.first().playlists,
+        )
+        assertEquals("M3U Playlist", store.tv.first().playlists.first().title)
+
+        // Naming the old one keeps its place in the list.
+        store.replacePlaylist("http://old/list.m3u", SavedPlaylist("News", "http://old/news.m3u"))
+        assertEquals(
+            listOf(SavedPlaylist("News", "http://old/news.m3u"), SavedPlaylist("Sports", "http://a/sports.m3u")),
+            store.tv.first().playlists,
+        )
+
+        store.removePlaylist("http://a/sports.m3u")
+        assertEquals(listOf(SavedPlaylist("News", "http://old/news.m3u")), store.tv.first().playlists)
+
+        // A guide address is kept, with or without a name, and removing it leaves the rest.
+        store.replacePlaylist("http://old/news.m3u", SavedPlaylist("", "http://old/news.m3u", "http://g/epg.xml.gz"))
+        assertEquals(listOf(SavedPlaylist("", "http://old/news.m3u", "http://g/epg.xml.gz")), store.tv.first().playlists)
+        store.replacePlaylist("http://old/news.m3u", SavedPlaylist("News", "http://old/news.m3u", ""))
+        assertEquals(listOf(SavedPlaylist("News", "http://old/news.m3u")), store.tv.first().playlists)
+    }
+
+    @Test fun playlistHeaderGivesEveryGuide() {
+        val playlist = com.example.velashelf.livetv.ChannelSources.parseM3u(
+            """
+            #EXTM3U url-tvg="http://a/one.xml, http://b/two.xml.gz,http://a/one.xml"
+            #EXTINF:-1 tvg-id="news.uk",News
+            http://s/news
+            """.trimIndent(),
+        )
+        assertEquals(listOf("http://a/one.xml", "http://b/two.xml.gz"), playlist.guideUrls)
+        assertEquals(1, playlist.channels.size)
+    }
 }
