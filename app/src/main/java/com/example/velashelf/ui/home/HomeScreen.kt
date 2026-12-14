@@ -755,9 +755,11 @@ fun HomeScreen(
     fun savedFor(packageName: String?): List<MediaItem> =
         if (packageName == null) emptyList() else saved.filter { packageName in it.packages }.map { it.toMediaItem(packageName) }
     val shelfContent: ShelfContent = run {
-        // For any other app, the first of: its own shows, what's popular on it, the apps opened
-        // last, what's on TV now, what's popular on another of the viewer's streaming apps, and the
-        // live-TV apps installed. Never a "Connect" prompt: device access lives in Settings.
+        // For any other app, the first of: its own shows, what's popular on it, what's on TV now,
+        // what's popular on another of the viewer's streaming apps, the apps opened last, and the
+        // live-TV apps installed. Jump Back In comes late because its app tiles mostly repeat
+        // Favorites just below; it's there for when nothing else is (offline, kids viewers).
+        // Never a "Connect" prompt: device access lives in Settings.
         val app = shelfApp
         val ownShelf = app != null && !app.isFolder
         val otherPopular = popularPackages.firstOrNull { it != app?.packageName && popular[it] != null }
@@ -770,9 +772,9 @@ fun HomeScreen(
             }
             ownShelf && rows.appShows && !tvContent.needsShell && shelfItemsFor(app).isNotEmpty() -> ShelfContent.Shows(app!!.id)
             ownShelf && (popular[app!!.packageName] != null || savedFor(app.packageName).isNotEmpty()) -> ShelfContent.Popular(app.id)
-            recents.isNotEmpty() -> ShelfContent.Recents
             liveOnHome && onNow.isNotEmpty() -> ShelfContent.OnNow
             otherPopular != null -> ShelfContent.Popular(otherPopular.id)
+            recents.isNotEmpty() -> ShelfContent.Recents
             liveApps.isNotEmpty() -> ShelfContent.LiveApps
             else -> ShelfContent.None
         }
