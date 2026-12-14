@@ -334,7 +334,7 @@ fun LiveTvSettingsScreen(
             }
         }
 
-        items(prefs.customStreams, key = { "s:" + it.url + it.name }) { stream ->
+        items(prefs.customStreams, key = { "s:" + it.url + "\t" + it.name }) { stream ->
             GlassRow(
                 title = stream.name,
                 subtitle = "${stream.url} · Press OK to edit, copy or delete",

@@ -120,7 +120,14 @@ class LiveTvRepository(
             }
             val playlistStatus = loaded.associate { (saved, result) ->
                 saved.url to result.fold(
-                    onSuccess = { PlaylistStatus(channels = it.channels.size, hasGuide = guidesFor[saved.url].orEmpty().isNotEmpty()) },
+                    // A playlist with no channels has nothing for a guide to cover, and no guide is
+                    // loaded for it: "No guide" rather than "loading" forever.
+                    onSuccess = {
+                        PlaylistStatus(
+                            channels = it.channels.size,
+                            hasGuide = it.channels.isNotEmpty() && guidesFor[saved.url].orEmpty().isNotEmpty(),
+                        )
+                    },
                     onFailure = { PlaylistStatus(error = shortReason(it)) },
                 )
             }
