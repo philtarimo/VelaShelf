@@ -364,67 +364,88 @@ fun TvEntryField(
         if (wasEditing[0] && !editing) box.requestFocusSafely()
         wasEditing[0] = editing
     }
-    Surface(
-        onClick = { editing = true },
-        modifier = modifier.focusRequester(box),
-        shape = ClickableSurfaceDefaults.shape(shape),
-        scale = TvFocus.scale(1f),
-        border = ClickableSurfaceDefaults.border(
-            border = Border(BorderStroke(1.dp, GlassStroke), shape = shape),
-            focusedBorder = Border(focusStroke(), shape = shape),
-        ),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = GlassFill,
-            contentColor = TextPrimary,
-            focusedContainerColor = tint?.copy(alpha = 0.35f) ?: GlassFillFocused,
-            focusedContentColor = TextPrimary,
-        ),
-    ) {
-        Text(
-            value.ifEmpty { placeholder },
-            color = if (value.isEmpty()) TextTertiary else TextPrimary,
-            fontSize = 18.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+
+    // Typing from a phone: a button beside the box, not in the typing panel, because a TV's
+    // keyboard takes the remote as soon as it opens and nothing past it can be reached. The page
+    // is served only once asked for, until its code is closed.
+    var phone by remember { mutableStateOf<com.example.velashelf.phone.PhoneKeyboard?>(null) }
+    val latest by androidx.compose.runtime.rememberUpdatedState(value)
+    val change by androidx.compose.runtime.rememberUpdatedState(onValueChange)
+    androidx.compose.runtime.DisposableEffect(phone) {
+        val running = phone
+        onDispose { running?.stop() }
+    }
+
+    // The caller's modifier (width, weight, focus requester) is the row's: a focus requester on
+    // it lands on the box, the row's first focusable part.
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Surface(
+            onClick = { editing = true },
+            modifier = Modifier.weight(1f).focusRequester(box),
+            shape = ClickableSurfaceDefaults.shape(shape),
+            scale = TvFocus.scale(1f),
+            border = ClickableSurfaceDefaults.border(
+                border = Border(BorderStroke(1.dp, GlassStroke), shape = shape),
+                focusedBorder = Border(focusStroke(), shape = shape),
+            ),
+            colors = ClickableSurfaceDefaults.colors(
+                containerColor = GlassFill,
+                contentColor = TextPrimary,
+                focusedContainerColor = tint?.copy(alpha = 0.35f) ?: GlassFillFocused,
+                focusedContentColor = TextPrimary,
+            ),
+        ) {
+            Text(
+                value.ifEmpty { placeholder },
+                color = if (value.isEmpty()) TextTertiary else TextPrimary,
+                fontSize = 18.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        GlassButton(
+            "Phone",
+            icon = ExtraIcons.Phone,
+            onClick = {
+                val isAddress = keyboardType == KeyboardType.Uri
+                phone = com.example.velashelf.phone.PhoneKeyboard(
+                    current = { latest },
+                    title = label,
+                    hint = "What you type or paste here goes into the box on your TV straight away.",
+                    placeholder = placeholder,
+                    maxChars = if (isAddress) 2048 else 200,
+                    inputType = if (isAddress) "url" else "text",
+                ).also { it.start() }
+            },
+        )
+    }
+
+    phone?.let { keyboard ->
+        val typed by keyboard.text.collectAsState()
+        val connected by keyboard.connected.collectAsState()
+        LaunchedEffect(typed) { typed?.let { change(it) } }
+        // Stays open while the phone types, showing what's arrived; Done closes it, and the
+        // phone's page with it.
+        val shown = typed
+        PhoneLinkDialog(
+            title = "Type from Your Phone",
+            steps = "1. Scan the code with your phone's camera.\n2. Type or paste on the phone.\n3. Press Done here when it's in.",
+            address = keyboard.address,
+            status = when {
+                shown != null -> "On the TV: " + if (shown.length > 80) shown.take(80) + "…" else shown
+                connected -> "Phone connected. Start typing."
+                else -> "Waiting for your phone… It must be on the same Wi-Fi as the TV."
+            },
+            done = connected,
+            onClose = { phone = null },
         )
     }
 
     if (editing) {
         val field = remember { FocusRequester() }
         LaunchedEffect(Unit) { field.requestFocusSafely() }
-
-        // Typing from a phone, for long addresses: its page is served only once asked for, and
-        // only while this panel is open.
-        var phone by remember { mutableStateOf<com.example.velashelf.phone.PhoneKeyboard?>(null) }
-        var phoneDialog by remember { mutableStateOf(false) }
-        val latest by androidx.compose.runtime.rememberUpdatedState(value)
-        val change by androidx.compose.runtime.rememberUpdatedState(onValueChange)
-        androidx.compose.runtime.DisposableEffect(phone) {
-            val running = phone
-            onDispose { running?.stop() }
-        }
-        phone?.let { keyboard ->
-            val typed by keyboard.text.collectAsState()
-            val connected by keyboard.connected.collectAsState()
-            // The first letters from the phone close the code, so the box shows them as they come.
-            LaunchedEffect(typed) {
-                typed?.let {
-                    change(it)
-                    phoneDialog = false
-                }
-            }
-            if (phoneDialog) {
-                PhoneLinkDialog(
-                    title = "Type from Your Phone",
-                    steps = "1. Scan the code with your phone's camera.\n2. Type or paste on the phone and it appears here as you go.",
-                    address = keyboard.address,
-                    status = if (connected) "Phone connected. Start typing." else "Waiting for your phone… It must be on the same Wi-Fi as the TV.",
-                    done = connected,
-                    onClose = { phoneDialog = false },
-                )
-            }
-        }
 
         Dialog(
             onDismissRequest = { editing = false },
@@ -448,27 +469,8 @@ fun TvEntryField(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         GlassButton("Done", onClick = { editing = false })
                         Spacer(Modifier.width(16.dp))
-                        GlassButton(
-                            "Type on Phone",
-                            icon = ExtraIcons.Phone,
-                            onClick = {
-                                if (phone == null) {
-                                    val isAddress = keyboardType == KeyboardType.Uri
-                                    phone = com.example.velashelf.phone.PhoneKeyboard(
-                                        current = { latest },
-                                        title = label,
-                                        hint = "What you type or paste here goes into the box on your TV straight away.",
-                                        placeholder = placeholder,
-                                        maxChars = if (isAddress) 2048 else 200,
-                                        inputType = if (isAddress) "url" else "text",
-                                    ).also { it.start() }
-                                }
-                                phoneDialog = true
-                            },
-                        )
-                        Spacer(Modifier.width(16.dp))
                         Text(
-                            "Press ✓ on the keyboard when you've finished.",
+                            "Press ✓ on the keyboard when you've finished. Long addresses are easier with Phone, beside the box.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = TextSecondary,
                         )
