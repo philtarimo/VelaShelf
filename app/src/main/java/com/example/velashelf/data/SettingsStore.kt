@@ -131,6 +131,7 @@ class SettingsStore internal constructor(private val store: DataStore<Preference
         val IDLE_FADE = intPreferencesKey("ambient_idle_fade")
         val AMBIENT_CLOCK = booleanPreferencesKey("ambient_clock")
         val AMBIENT_WEATHER = booleanPreferencesKey("ambient_weather")
+        val AMBIENT_NOW_PLAYING = booleanPreferencesKey("ambient_now_playing")
         const val AMBIENT_STYLE = "ambient_style"
         const val GALLERY_SOURCE = "gallery_source"
         const val GALLERY_FRAME = "gallery_frame"
@@ -521,6 +522,7 @@ class SettingsStore internal constructor(private val store: DataStore<Preference
             caption = p[Keys.GALLERY_CAPTION] ?: true,
             brightness = p[stringPreferencesKey(Keys.AMBIENT_BRIGHTNESS)].toEnum(ScreensaverBrightness.DIM),
             dimLevel = p[stringPreferencesKey(Keys.AMBIENT_DIM_LEVEL)].toEnum(DimLevel.MEDIUM),
+            showNowPlaying = p[Keys.AMBIENT_NOW_PLAYING] ?: false,
         )
     }.distinctUntilChanged()
 
@@ -536,6 +538,7 @@ class SettingsStore internal constructor(private val store: DataStore<Preference
         p[Keys.GALLERY_CAPTION] = prefs.caption
         p[stringPreferencesKey(Keys.AMBIENT_BRIGHTNESS)] = prefs.brightness.name
         p[stringPreferencesKey(Keys.AMBIENT_DIM_LEVEL)] = prefs.dimLevel.name
+        p[Keys.AMBIENT_NOW_PLAYING] = prefs.showNowPlaying
     }
 
     // ---- Remote shortcuts ----

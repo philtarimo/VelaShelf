@@ -328,6 +328,8 @@ data class AmbientPrefs(
     val brightness: ScreensaverBrightness = ScreensaverBrightness.DIM,
     /** How much darker the screensaver is when dimmed (by Dim, or Dim at Night after dark). */
     val dimLevel: DimLevel = DimLevel.MEDIUM,
+    /** The song or podcast playing (Spotify and the like), beside the clock. Needs media access. */
+    val showNowPlaying: Boolean = false,
 )
 
 /**

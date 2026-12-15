@@ -30,6 +30,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import com.example.velashelf.glance.NowPlaying
+import com.example.velashelf.glance.NowPlayingSource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -119,9 +124,10 @@ fun AmbientScene() {
             delay(30.minutes)
         }
     }
+    val song = rememberSong(prefs.showNowPlaying)
     if (prefs.style == AmbientStyle.GALLERY) {
         Box(Modifier.fillMaxSize()) {
-            GalleryScene(prefs, image) { modifier, ink -> GalleryCorner(prefs.showClock, weather, modifier, ink) }
+            GalleryScene(prefs, image) { modifier, ink -> GalleryCorner(prefs.showClock, weather, song, modifier, ink) }
             DimLayer(if (dim) level.shade else 0f)
         }
         return
@@ -157,7 +163,7 @@ fun AmbientScene() {
             ) { drawWallpaper(paint, size) }
             if (look.wallpaper == Wallpaper.FLOW) FlowWallpaper(Modifier.fillMaxSize())
         }
-        if (prefs.showClock || weather != null) {
+        if (prefs.showClock || weather != null || song != null) {
             Box(Modifier.fillMaxSize().padding(72.dp)) {
                 val alignment = when (spot) {
                     0 -> Alignment.BottomStart
@@ -172,7 +178,7 @@ fun AmbientScene() {
                     label = "spot",
                 ) { target ->
                     Box(Modifier.fillMaxSize(), contentAlignment = target) {
-                        ClockBlock(prefs.showClock, weather, target)
+                        ClockBlock(prefs.showClock, weather, song, target)
                     }
                 }
             }
@@ -191,10 +197,30 @@ private fun DimLayer(shade: Float) {
     if (alpha > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = alpha)))
 }
 
+/**
+ * What's playing (Spotify, a podcast…), while it plays; null when [on] is off, nothing plays, or
+ * VelaShelf has no media access. Follows the TV's media sessions only while the screensaver shows.
+ */
+@Composable
+private fun rememberSong(on: Boolean): NowPlaying? {
+    if (!on) return null
+    val context = LocalContext.current
+    val source = remember { NowPlayingSource(context.applicationContext) }
+    androidx.compose.runtime.DisposableEffect(source) {
+        source.start()
+        onDispose { source.stop() }
+    }
+    val now by source.state.collectAsState()
+    return now?.takeIf { it.playing }
+}
+
+/** The song line: "♪ Title · Artist". */
+private fun NowPlaying.line(): String = "♪  $title" + (artist?.takeIf { it.isNotBlank() }?.let { "  ·  $it" } ?: "")
+
 /** Gallery's quiet corner: a small time and the weather, so the picture keeps the stage. */
 @Composable
-private fun GalleryCorner(showClock: Boolean, weather: WeatherNow?, modifier: Modifier, ink: Color) {
-    if (!showClock && weather == null) return
+private fun GalleryCorner(showClock: Boolean, weather: WeatherNow?, song: NowPlaying?, modifier: Modifier, ink: Color) {
+    if (!showClock && weather == null && song == null) return
     val clock = rememberClock()
     // Light text gets a soft shadow so it reads over a picture that fills the screen.
     val shadow = if (ink == Color.White) Shadow(Color.Black.copy(alpha = 0.55f), Offset(0f, 2f), blurRadius = 12f) else null
@@ -215,11 +241,21 @@ private fun GalleryCorner(showClock: Boolean, weather: WeatherNow?, modifier: Mo
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        if (song != null) {
+            Text(
+                song.line(),
+                style = TextStyle(fontFamily = ClockFont, fontSize = 17.sp, shadow = shadow),
+                color = ink.copy(alpha = 0.65f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 420.dp),
+            )
+        }
     }
 }
 
 @Composable
-private fun ClockBlock(showClock: Boolean, weather: WeatherNow?, alignment: Alignment) {
+private fun ClockBlock(showClock: Boolean, weather: WeatherNow?, song: NowPlaying?, alignment: Alignment) {
     val clock = rememberClock()
     val shadow = Shadow(Color.Black.copy(alpha = 0.5f), Offset(0f, 2f), blurRadius = 18f)
     val end = alignment == Alignment.BottomEnd || alignment == Alignment.TopEnd
@@ -245,6 +281,40 @@ private fun ClockBlock(showClock: Boolean, weather: WeatherNow?, alignment: Alig
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.offset(y = 8.dp),
             )
+        }
+        if (song != null) {
+            // Moves with the clock every minute, so the artwork never stays in one spot.
+            androidx.compose.foundation.layout.Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(top = 18.dp),
+            ) {
+                song.art?.let {
+                    androidx.compose.foundation.Image(
+                        it,
+                        contentDescription = null,
+                        modifier = Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)),
+                    )
+                    androidx.compose.foundation.layout.Spacer(Modifier.size(14.dp))
+                }
+                Column {
+                    Text(
+                        "♪  ${song.title}",
+                        style = TextStyle(fontFamily = ClockFont, fontSize = 24.sp, shadow = shadow),
+                        color = Color.White.copy(alpha = 0.9f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    song.artist?.takeIf { it.isNotBlank() }?.let {
+                        Text(
+                            it,
+                            style = TextStyle(fontFamily = ClockFont, fontSize = 18.sp, shadow = shadow),
+                            color = Color.White.copy(alpha = 0.7f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
         }
     }
 }

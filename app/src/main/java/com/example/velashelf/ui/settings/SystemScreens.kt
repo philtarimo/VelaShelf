@@ -251,6 +251,16 @@ fun AmbientScreen(vm: LauncherViewModel, onBrowse: () -> Unit = {}, onMyPhotos: 
             }
             ToggleRow("Clock", prefs.showClock, { vm.setAmbient(prefs.copy(showClock = it)) }, subtitle = "The time, moving a little with each picture")
             ToggleRow("Weather", prefs.showWeather, { vm.setAmbient(prefs.copy(showWeather = it)) }, subtitle = "Needs a city in Weather settings")
+            ToggleRow(
+                "Now Playing",
+                prefs.showNowPlaying,
+                { vm.setAmbient(prefs.copy(showNowPlaying = it)) },
+                subtitle = if (vm.nowPlayingSource.hasAccess) {
+                    "The song or podcast playing (Spotify and others), beside the clock, while it plays"
+                } else {
+                    "Needs media access: Settings › Device Access › Give Media Access"
+                },
+            )
         }
         SettingsSection("When the TV Is Idle") {
             if (isTvScreensaver == true) {
