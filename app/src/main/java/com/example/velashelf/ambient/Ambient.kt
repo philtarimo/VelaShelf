@@ -205,7 +205,9 @@ private fun DimLayer(shade: Float) {
 private fun rememberSong(on: Boolean): NowPlaying? {
     if (!on) return null
     val context = LocalContext.current
-    val source = remember { NowPlayingSource(context.applicationContext) }
+    // Shown at 56 dp, about 112 px on most TVs (up to 168 on 4K-density ones): kept sharper than
+    // Home's small thumbnail.
+    val source = remember { NowPlayingSource(context.applicationContext, artWidth = 192) }
     androidx.compose.runtime.DisposableEffect(source) {
         source.start()
         onDispose { source.stop() }

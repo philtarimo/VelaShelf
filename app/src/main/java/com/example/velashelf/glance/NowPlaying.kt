@@ -32,8 +32,11 @@ data class NowPlaying(
     val art: ImageBitmap?,
 )
 
-/** Follows whichever media session is active (music, podcasts, a cast video…). */
-class NowPlayingSource(private val context: Context) {
+/**
+ * Follows whichever media session is active (music, podcasts, a cast video…). [artWidth] is how
+ * wide, in pixels, the artwork is kept: small for Home's thumbnail, larger for the screensaver.
+ */
+class NowPlayingSource(private val context: Context, private val artWidth: Int = 96) {
 
     private val _state = MutableStateFlow<NowPlaying?>(null)
     val state: StateFlow<NowPlaying?> = _state
@@ -108,12 +111,14 @@ class NowPlayingSource(private val context: Context) {
         publish()
     }
 
-    /** The session's artwork, small: Now Playing shows it as a thumbnail. */
+    /** The session's artwork, [artWidth] wide: shown as a thumbnail. */
     private fun scaledArt(meta: MediaMetadata?): ImageBitmap? {
         val art: Bitmap = meta?.getBitmap(MediaMetadata.METADATA_KEY_ART) ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: return null
-        // Kept within 1-288 px tall: a very wide banner would otherwise round to 0 (a crash)
-        // and a very tall one would waste memory.
-        return runCatching { art.scale(96, (96 * art.height / art.width.coerceAtLeast(1)).coerceIn(1, 288)).asImageBitmap() }.getOrNull()
+        // Never wider than the app gave it (scaling up only blurs), and kept within 1 to 3 widths
+        // tall: a very wide banner would otherwise round to 0 (a crash) and a very tall one would
+        // waste memory.
+        val width = artWidth.coerceAtMost(art.width).coerceAtLeast(1)
+        return runCatching { art.scale(width, (width * art.height / art.width.coerceAtLeast(1)).coerceIn(1, width * 3)).asImageBitmap() }.getOrNull()
     }
 
     private fun publish() {
