@@ -13,6 +13,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.focus.onFocusChanged
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -279,100 +283,114 @@ fun LiveTvSettingsScreen(
                 // One row each, playlist first: what's being added is named above its own boxes,
                 // with its own button at the end. A playlist's guide is added afterwards, from its
                 // entry in the list below (Add Guide Address).
-                Spacer(Modifier.height(20.dp))
-                PhoneAddPanel(phoneForm.address, phoneConnected)
-                Spacer(Modifier.height(24.dp))
-                Text("M3U Playlist", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TvEntryField(
-                        value = playlistName,
-                        onValueChange = { playlistName = it.take(60) },
-                        placeholder = "Name (optional)",
-                        label = "Playlist name (optional)",
-                        showPhone = false,
-                        modifier = Modifier.weight(0.3f),
-                    )
-                    TvEntryField(
-                        value = playlistUrl,
-                        onValueChange = { playlistUrl = it.trim() },
-                        placeholder = "https://…/playlist.m3u",
-                        label = "M3U playlist address",
-                        keyboardType = KeyboardType.Uri,
-                        showPhone = false,
-                        modifier = Modifier.weight(0.7f),
-                    )
-                    GlassButton(
-                        "Import Playlist",
-                        icon = Icons.AutoMirrored.Filled.List,
-                        enabled = playlistValid,
-                        onClick = {
-                            val name = playlistName
-                            val url = playlistUrl
-                            afterNotice {
-                                onAddPlaylist(name, url, "")
-                                message = "Importing ${name.ifBlank { "playlist" }}…"
-                                playlistName = ""
-                                playlistUrl = ""
-                            }
+                // The QR panel and both add rows scroll into view together: coming down from the
+                // HDHomeRun box, focus lands on the first row, which alone would leave the panel cut off.
+                val addGroup = remember { BringIntoViewRequester() }
+                val addScope = androidx.compose.runtime.rememberCoroutineScope()
+                var addFocused by remember { mutableStateOf(false) }
+                Column(
+                    Modifier
+                        .bringIntoViewRequester(addGroup)
+                        .onFocusChanged {
+                            if (it.hasFocus && !addFocused) addScope.launch { addGroup.bringIntoView() }
+                            addFocused = it.hasFocus
                         },
-                    )
-                }
-                // Why Import is off, rather than a button that silently does nothing.
-                when {
-                    playlistTaken -> "This playlist is already added. Press it in the list below to edit it."
-                    playlistUrl.isNotBlank() && !playlistValid -> "A playlist address starts with http:// or https://."
-                    else -> null
-                }?.let {
+                ) {
+                    Spacer(Modifier.height(20.dp))
+                    PhoneAddPanel(phoneForm.address, phoneConnected)
+                    Spacer(Modifier.height(24.dp))
+                    Text("M3U Playlist", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                     Spacer(Modifier.height(6.dp))
-                    Text(it, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
-                }
-
-                // Breathing room between the two groups; each title stays close to its own row.
-                Spacer(Modifier.height(28.dp))
-                Text("Single Stream", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TvEntryField(
-                        value = streamName,
-                        onValueChange = { streamName = it.take(60) },
-                        placeholder = "Name (optional)",
-                        label = "Stream name (optional)",
-                        showPhone = false,
-                        modifier = Modifier.weight(0.3f),
-                    )
-                    TvEntryField(
-                        value = streamUrl,
-                        onValueChange = { streamUrl = it.trim() },
-                        placeholder = "http://… or udp://@239.0.0.1:1234",
-                        label = "Stream address",
-                        keyboardType = KeyboardType.Uri,
-                        showPhone = false,
-                        modifier = Modifier.weight(0.7f),
-                    )
-                    GlassButton(
-                        "Add Stream",
-                        icon = Icons.Filled.Add,
-                        enabled = streamValid,
-                        onClick = {
-                            val name = streamName
-                            val url = streamUrl
-                            afterNotice {
-                                onAddStream(name, url)
-                                message = "Added stream ${name.ifBlank { url }}"
-                                streamName = ""
-                                streamUrl = ""
-                            }
-                        },
-                    )
-                }
-                if (streamUrl.isNotBlank() && !streamValid) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        TvEntryField(
+                            value = playlistName,
+                            onValueChange = { playlistName = it.take(60) },
+                            placeholder = "Name (optional)",
+                            label = "Playlist name (optional)",
+                            showPhone = false,
+                            modifier = Modifier.weight(0.3f),
+                        )
+                        TvEntryField(
+                            value = playlistUrl,
+                            onValueChange = { playlistUrl = it.trim() },
+                            placeholder = "https://…/playlist.m3u",
+                            label = "M3U playlist address",
+                            keyboardType = KeyboardType.Uri,
+                            showPhone = false,
+                            modifier = Modifier.weight(0.7f),
+                        )
+                        GlassButton(
+                            "Import Playlist",
+                            icon = Icons.AutoMirrored.Filled.List,
+                            enabled = playlistValid,
+                            onClick = {
+                                val name = playlistName
+                                val url = playlistUrl
+                                afterNotice {
+                                    onAddPlaylist(name, url, "")
+                                    message = "Importing ${name.ifBlank { "playlist" }}…"
+                                    playlistName = ""
+                                    playlistUrl = ""
+                                }
+                            },
+                        )
+                    }
+                    // Why Import is off, rather than a button that silently does nothing.
+                    when {
+                        playlistTaken -> "This playlist is already added. Press it in the list below to edit it."
+                        playlistUrl.isNotBlank() && !playlistValid -> "A playlist address starts with http:// or https://."
+                        else -> null
+                    }?.let {
+                        Spacer(Modifier.height(6.dp))
+                        Text(it, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                    }
+    
+                    // Breathing room between the two groups; each title stays close to its own row.
+                    Spacer(Modifier.height(28.dp))
+                    Text("Single Stream", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                     Spacer(Modifier.height(6.dp))
-                    Text(
-                        "A stream address starts with http://, https://, udp://, rtp://, rtsp:// or rtmp://.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary,
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        TvEntryField(
+                            value = streamName,
+                            onValueChange = { streamName = it.take(60) },
+                            placeholder = "Name (optional)",
+                            label = "Stream name (optional)",
+                            showPhone = false,
+                            modifier = Modifier.weight(0.3f),
+                        )
+                        TvEntryField(
+                            value = streamUrl,
+                            onValueChange = { streamUrl = it.trim() },
+                            placeholder = "http://… or udp://@239.0.0.1:1234",
+                            label = "Stream address",
+                            keyboardType = KeyboardType.Uri,
+                            showPhone = false,
+                            modifier = Modifier.weight(0.7f),
+                        )
+                        GlassButton(
+                            "Add Stream",
+                            icon = Icons.Filled.Add,
+                            enabled = streamValid,
+                            onClick = {
+                                val name = streamName
+                                val url = streamUrl
+                                afterNotice {
+                                    onAddStream(name, url)
+                                    message = "Added stream ${name.ifBlank { url }}"
+                                    streamName = ""
+                                    streamUrl = ""
+                                }
+                            },
+                        )
+                    }
+                    if (streamUrl.isNotBlank() && !streamValid) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "A stream address starts with http://, https://, udp://, rtp://, rtsp:// or rtmp://.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextSecondary,
+                        )
+                    }
                 }
                 if (prefs.customStreams.isNotEmpty() || prefs.playlists.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
