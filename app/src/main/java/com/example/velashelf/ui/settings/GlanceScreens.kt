@@ -75,18 +75,7 @@ fun GlancesScreen(
 ) {
     val prefs by vm.glances.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    var mediaMessage by remember { mutableStateOf<String?>(null) }
-    // Re-checked on coming back from the TV's Notification access page.
-    var mediaOn by remember { mutableStateOf(vm.nowPlayingSource.hasAccess) }
-    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    androidx.compose.runtime.DisposableEffect(lifecycle) {
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) mediaOn = vm.nowPlayingSource.hasAccess
-        }
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer) }
-    }
+    val media = rememberMediaAccess(vm)
     var editTeam by remember { mutableStateOf(false) }
     var pickFeed by remember { mutableStateOf(false) }
     var customFeed by remember { mutableStateOf(false) }
@@ -101,14 +90,16 @@ fun GlancesScreen(
                 prefs.nowPlaying,
                 { on ->
                     vm.updateGlances { it.copy(nowPlaying = on) }
-                    if (on && !mediaOn) {
-                        scope.launchMedia(vm) { mediaMessage = it }
-                    }
+                    if (on) media.request()
                 },
-                subtitle = (if (mediaOn) null else mediaMessage)
-                    ?: if (mediaOn) "Music, podcasts and casts, with play / pause" else "Needs media access: turning this on opens the TV's Notification access",
+                subtitle = when {
+                    media.on -> "Music, podcasts and casts, with play / pause"
+                    prefs.nowPlaying -> "Needs media access, below"
+                    else -> "Needs media access: turning this on opens the TV's Notification access"
+                },
                 modifier = Modifier.focusRequester(first),
             )
+            MediaNeededRows(media, prefs.nowPlaying)
         }
         SettingsSection("Connection") {
             ToggleRow(
@@ -218,10 +209,6 @@ fun GlancesScreen(
             },
         )
     }
-}
-
-private fun kotlinx.coroutines.CoroutineScope.launchMedia(vm: LauncherViewModel, report: (String) -> Unit) {
-    launch { report(vm.turnOnMediaAccess() ?: "Media access is on.") }
 }
 
 /** What to be reminded of, and when (the next time that clock time comes round). */

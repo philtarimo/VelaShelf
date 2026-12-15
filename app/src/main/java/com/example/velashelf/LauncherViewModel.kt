@@ -100,7 +100,7 @@ import kotlin.time.Duration.Companion.milliseconds
 private const val SCREENSAVER_COMPONENTS = "screensaver_components"
 
 /** Shown when the TV's Notification access page opened for the viewer to switch VelaShelf on. */
-const val MEDIA_SETTINGS_OPENED = "In Notification access, turn on VelaShelf and allow it, then come back."
+const val MEDIA_SETTINGS_OPENED = "In Notification access, turn on VelaShelf Now Playing and allow it, then come back."
 private const val KEY_PREVIOUS_DREAM = "previous"
 
 /** How long Jump Back In keeps its order after an app opens (see [LauncherViewModel.recentApps]). */

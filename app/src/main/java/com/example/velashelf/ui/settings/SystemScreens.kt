@@ -173,6 +173,8 @@ fun AmbientScreen(vm: LauncherViewModel, onBrowse: () -> Unit = {}, onMyPhotos: 
     var working by remember { mutableStateOf(false) }
     var tvMessage by remember { mutableStateOf<String?>(null) }
     var noSettings by remember { mutableStateOf(false) }
+    var noPowerSettings by remember { mutableStateOf(false) }
+    val media = rememberMediaAccess(vm)
     val gallery = prefs.style == AmbientStyle.GALLERY
 
     SettingsPage(
@@ -254,13 +256,18 @@ fun AmbientScreen(vm: LauncherViewModel, onBrowse: () -> Unit = {}, onMyPhotos: 
             ToggleRow(
                 "Now Playing",
                 prefs.showNowPlaying,
-                { vm.setAmbient(prefs.copy(showNowPlaying = it)) },
-                subtitle = if (vm.nowPlayingSource.hasAccess) {
-                    "The song or podcast playing (Spotify and others), beside the clock, while it plays"
-                } else {
-                    "Needs media access: Settings › Start-up & Access › Give Media Access"
+                { on ->
+                    vm.setAmbient(prefs.copy(showNowPlaying = on))
+                    // Like the Glances switch: turning it on asks for media access where it's missing.
+                    if (on) media.request()
+                },
+                subtitle = when {
+                    media.on -> "The song or podcast playing (Spotify and others), beside the clock, while it plays"
+                    prefs.showNowPlaying -> "Needs media access, below"
+                    else -> "Needs media access: turning this on opens the TV's Notification access"
                 },
             )
+            MediaNeededRows(media, prefs.showNowPlaying)
         }
         SettingsSection("When the TV Is Idle") {
             if (isTvScreensaver == true) {
@@ -310,6 +317,19 @@ fun AmbientScreen(vm: LauncherViewModel, onBrowse: () -> Unit = {}, onMyPhotos: 
                 { vm.setAmbient(prefs.copy(idleFadeSeconds = it)) },
                 describe = { if (it == 0) "Home always shows its rows" else "The rows fade out to show the wallpaper; any button brings them back" },
             )
+            // The TV's own idle power-off ignores apps keeping the screen on, so the screensaver
+            // ends when it does: only the TV's setting can change that.
+            ActionRow(
+                "Keep the Screensaver On Longer",
+                { noPowerSettings = !vm.startSafely(Intent(android.provider.Settings.ACTION_SETTINGS)) },
+                subtitle = if (noPowerSettings) {
+                    "This TV's Settings couldn't be opened from here. Use the Settings button on the remote."
+                } else {
+                    "The TV turns itself off after a while with no button presses, screensaver or not. To change that, open the TV's " +
+                        "Settings › Power & Energy › Idle TV standby (on some TVs: System › Power › When inactive) and choose a longer time, or Off."
+                },
+                icon = Icons.Filled.Settings,
+            )
         }
     }
 }
@@ -322,7 +342,6 @@ fun StartupScreen(vm: LauncherViewModel) {
     val scope = rememberCoroutineScope()
     var picking by remember { mutableStateOf(false) }
     var shellMessage by remember { mutableStateOf<String?>(null) }
-    var mediaMessage by remember { mutableStateOf<String?>(null) }
     var serviceMessage by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val apps = home.all.filter { it.isInstalledApp }
@@ -330,8 +349,7 @@ fun StartupScreen(vm: LauncherViewModel) {
     val context = LocalContext.current
     // Re-checked on coming back from Accessibility settings.
     var serviceOn by remember { mutableStateOf(RemoteKeyService.isEnabled(context)) }
-    // Also re-checked on coming back, from Notification access.
-    var mediaOn by remember { mutableStateOf(vm.nowPlayingSource.hasAccess) }
+    val media = rememberMediaAccess(vm)
     var replaceHome by remember { mutableStateOf(HomeTakeover.replaceHome(context)) }
     var openOnBoot by remember { mutableStateOf(HomeTakeover.openOnBoot(context)) }
     // Went to Accessibility and came back with the service still off: the switch likely flipped back.
@@ -348,8 +366,6 @@ fun StartupScreen(vm: LauncherViewModel) {
                 if (leftForAccessibility && !serviceOn && HomeTakeover.CAN_BE_RESTRICTED) tried = true
                 leftForAccessibility = false
                 if (serviceOn) serviceMessage = null
-                mediaOn = vm.nowPlayingSource.hasAccess
-                if (mediaOn) mediaMessage = null
             }
         }
         lifecycle.addObserver(observer)
@@ -460,20 +476,17 @@ fun StartupScreen(vm: LauncherViewModel) {
 
         SettingsSection("Media Access") {
             ActionRow(
-                if (mediaOn) "Media Access: On" else "Give Media Access",
-                {
-                    if (!mediaOn) scope.launch {
-                        mediaMessage = vm.turnOnMediaAccess()
-                        mediaOn = vm.nowPlayingSource.hasAccess
-                    }
-                },
-                subtitle = mediaMessage ?: if (mediaOn) {
+                if (media.on) "Media Access: On" else "Give Media Access",
+                { media.request() },
+                subtitle = if (media.on) {
                     "Now Playing on Home and the screensaver can see what's playing and pause it"
                 } else {
-                    "Opens the TV's Notification access: turn on VelaShelf. It only looks at what's playing, never your notifications"
+                    media.message
+                        ?: "Opens the TV's Notification access: turn on VelaShelf Now Playing. It only looks at what's playing, never your notifications"
                 },
-                icon = if (mediaOn) Icons.Filled.Check else Icons.Filled.PlayArrow,
+                icon = if (media.on) Icons.Filled.Check else Icons.Filled.PlayArrow,
             )
+            MediaBlockedRow(media)
         }
 
         SettingsSection("Device Access (Optional)") {

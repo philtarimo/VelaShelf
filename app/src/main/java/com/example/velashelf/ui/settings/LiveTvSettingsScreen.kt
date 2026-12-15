@@ -88,8 +88,8 @@ fun LiveTvSettingsScreen(
     var streamName by rememberSaveable { mutableStateOf("") }
     var streamUrl by rememberSaveable { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
-    // The add waiting for the user to acknowledge the streams notice (first time only).
-    var pendingAdd by remember { mutableStateOf<(() -> Unit)?>(null) }
+    // Adds waiting for the user to acknowledge the streams notice (first time only), in order.
+    val pendingAdds = remember { androidx.compose.runtime.mutableStateListOf<() -> Unit>() }
     // A saved stream or playlist that was pressed: its options, then possibly its edit box.
     var optionsFor by remember { mutableStateOf<SavedSource?>(null) }
     var editing by remember { mutableStateOf<SavedSource?>(null) }
@@ -98,30 +98,37 @@ fun LiveTvSettingsScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
 
     fun afterNotice(add: () -> Unit) {
-        if (prefs.streamsNoticeAccepted) add() else pendingAdd = add
+        if (prefs.streamsNoticeAccepted) add() else pendingAdds += add
     }
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { first.requestFocusSafely() }
 
     // Adding from a phone: the add card's QR code opens a form there. Runs while this screen is open.
     val savedPlaylists by androidx.compose.runtime.rememberUpdatedState(prefs.playlists)
-    val phoneForm = remember { PhoneAddForm(taken = { url -> savedPlaylists.any { it.url == url } }) }
+    val noticeAccepted by androidx.compose.runtime.rememberUpdatedState(prefs.streamsNoticeAccepted)
+    val phoneForm = remember {
+        PhoneAddForm(taken = { url -> savedPlaylists.any { it.url == url } }, waitsForNotice = { !noticeAccepted })
+    }
     androidx.compose.runtime.DisposableEffect(phoneForm) {
         phoneForm.start()
         onDispose { phoneForm.stop() }
     }
     val phoneConnected by phoneForm.connected.collectAsState()
+    // This runs for the whole visit, so it reads the latest of these rather than the ones from when it started.
+    val addPlaylist by androidx.compose.runtime.rememberUpdatedState(onAddPlaylist)
+    val addStream by androidx.compose.runtime.rememberUpdatedState(onAddStream)
     LaunchedEffect(phoneForm) {
         phoneForm.added.collect { add ->
-            afterNotice {
+            val run = {
                 if (add.playlist) {
-                    onAddPlaylist(add.name, add.url, add.guide)
+                    addPlaylist(add.name, add.url, add.guide)
                     message = "Importing ${add.name.ifBlank { "playlist" }} from your phone…"
                 } else {
-                    onAddStream(add.name, add.url)
+                    addStream(add.name, add.url)
                     message = "Added stream ${add.name.ifBlank { add.url }} from your phone"
                 }
             }
+            if (noticeAccepted) run() else pendingAdds += run
         }
     }
 
@@ -487,14 +494,15 @@ fun LiveTvSettingsScreen(
         )
     }
 
-    pendingAdd?.let { add ->
+    if (pendingAdds.isNotEmpty()) {
         StreamsNoticeDialog(
             onAccept = {
                 onAcceptNotice()
-                pendingAdd = null
-                add()
+                val adds = pendingAdds.toList()
+                pendingAdds.clear()
+                adds.forEach { it() }
             },
-            onDismiss = { pendingAdd = null },
+            onDismiss = { pendingAdds.clear() },
         )
     }
 }

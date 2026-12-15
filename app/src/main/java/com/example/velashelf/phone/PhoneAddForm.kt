@@ -13,8 +13,13 @@ import org.json.JSONObject
  * TV. Long addresses are pasted on the phone instead of typed with the remote.
  *
  * [taken] says whether a playlist address is already saved, so the phone can say so at once.
+ * The first add waits on the TV for the streams notice, and the phone says so.
  */
-class PhoneAddForm(private val taken: (String) -> Boolean) {
+class PhoneAddForm(
+    private val taken: (String) -> Boolean,
+    /** True until the streams notice has been accepted on the TV; adds then wait for it there. */
+    private val waitsForNotice: () -> Boolean,
+) {
 
     /** What the phone asked to add. [guide] is blank for a stream, or a playlist without one. */
     data class Submission(val playlist: Boolean, val name: String, val url: String, val guide: String)
@@ -51,8 +56,9 @@ class PhoneAddForm(private val taken: (String) -> Boolean) {
                     else -> null
                 }
                 if (problem != null) return@LanServer reply(problem)
-                _added.tryEmit(Submission(playlist, name, url, guide))
-                Response.json("""{"ok":true}""")
+                val waiting = waitsForNotice()
+                if (!_added.tryEmit(Submission(playlist, name, url, guide))) return@LanServer reply("The TV is busy. Try again in a moment.")
+                Response.json("""{"ok":true,"waiting":$waiting}""")
             }
             else -> Response.text(404, "Not found")
         }
@@ -118,7 +124,7 @@ ${'$'}('form').addEventListener('submit',e=>{e.preventDefault();
   fetch('/add?k={{CODE}}',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({kind,name:${'$'}('name').value,url:${'$'}('url').value,guide:${'$'}('guide').value})})
   .then(r=>r.json()).then(j=>{
-    if(j.ok){s.className='ok';s.textContent='Added on the TV ✓ Add another, or put the phone down.';${'$'}('name').value='';${'$'}('url').value='';${'$'}('guide').value=''}
+    if(j.ok){s.className='ok';s.textContent=j.waiting?'Sent. To finish, accept the notice on the TV (only asked the first time).':'Added on the TV ✓ Add another, or put the phone down.';${'$'}('name').value='';${'$'}('url').value='';${'$'}('guide').value=''}
     else{s.className='bad';s.textContent=j.error}})
   .catch(()=>{s.className='bad';s.textContent='Couldn\'t reach the TV. Is Live TV settings still open on it?'})
   .finally(()=>{${'$'}('add').disabled=false});

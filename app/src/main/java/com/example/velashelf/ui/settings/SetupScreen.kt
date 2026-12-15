@@ -343,41 +343,37 @@ private fun HomeAppPage(vm: LauncherViewModel, onNext: () -> Unit) {
  */
 @Composable
 private fun MediaPage(vm: LauncherViewModel, onNext: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    var message by remember { mutableStateOf<String?>(null) }
-    var on by remember { mutableStateOf(vm.nowPlayingSource.hasAccess) }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) on = vm.nowPlayingSource.hasAccess
-        }
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer) }
-    }
+    val media = rememberMediaAccess(vm)
+    val context = LocalContext.current
     Heading(
         "Show what's playing",
-        "Home and the screensaver can show the song, podcast or show playing, with play and pause. Turn on VelaShelf in the TV's " +
-            "Notification access, then come back. VelaShelf only looks at what's playing, never your notifications.",
+        "Home and the screensaver can show the song, podcast or show playing, with play and pause. In the TV's Notification access, " +
+            "turn on VelaShelf Now Playing, then come back. VelaShelf only looks at what's playing, never your notifications.",
     )
-    if (on) {
+    if (media.on) {
         Text("Media access is on.", style = MaterialTheme.typography.titleMedium, color = Accent)
         Spacer(Modifier.height(24.dp))
         Buttons("Next", onNext)
     } else {
-        message?.let {
+        val note = when {
+            media.blocked -> MEDIA_BLOCKED_HELP
+            // The settings rows say "Select this"; here it's a button.
+            media.message == MEDIA_STILL_OFF -> "VelaShelf Now Playing is still off. Choose Open Notification Access to try again."
+            else -> media.message
+        }
+        note?.let {
             Text(it, style = MaterialTheme.typography.bodyLarge, color = TextSecondary, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 820.dp))
             Spacer(Modifier.height(20.dp))
         }
-        Buttons(
-            "Open Notification Access",
-            {
-                scope.launch {
-                    message = vm.turnOnMediaAccess()
-                    on = vm.nowPlayingSource.hasAccess
-                }
-            },
-            "Not Now", onNext,
-        )
+        if (media.blocked) {
+            Buttons(
+                "Open App Info", { HomeTakeover.openAppInfo(context) },
+                "Open Notification Access", { media.request() },
+                "Not Now", onNext,
+            )
+        } else {
+            Buttons("Open Notification Access", { media.request() }, "Not Now", onNext)
+        }
     }
 }
 
