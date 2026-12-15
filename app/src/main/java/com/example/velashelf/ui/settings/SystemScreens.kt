@@ -258,7 +258,7 @@ fun AmbientScreen(vm: LauncherViewModel, onBrowse: () -> Unit = {}, onMyPhotos: 
                 subtitle = if (vm.nowPlayingSource.hasAccess) {
                     "The song or podcast playing (Spotify and others), beside the clock, while it plays"
                 } else {
-                    "Needs media access: Settings › Device Access › Give Media Access"
+                    "Needs media access: Settings › Start-up & Access › Give Media Access"
                 },
             )
         }
@@ -330,6 +330,8 @@ fun StartupScreen(vm: LauncherViewModel) {
     val context = LocalContext.current
     // Re-checked on coming back from Accessibility settings.
     var serviceOn by remember { mutableStateOf(RemoteKeyService.isEnabled(context)) }
+    // Also re-checked on coming back, from Notification access.
+    var mediaOn by remember { mutableStateOf(vm.nowPlayingSource.hasAccess) }
     var replaceHome by remember { mutableStateOf(HomeTakeover.replaceHome(context)) }
     var openOnBoot by remember { mutableStateOf(HomeTakeover.openOnBoot(context)) }
     // Went to Accessibility and came back with the service still off: the switch likely flipped back.
@@ -346,6 +348,8 @@ fun StartupScreen(vm: LauncherViewModel) {
                 if (leftForAccessibility && !serviceOn && HomeTakeover.CAN_BE_RESTRICTED) tried = true
                 leftForAccessibility = false
                 if (serviceOn) serviceMessage = null
+                mediaOn = vm.nowPlayingSource.hasAccess
+                if (mediaOn) mediaMessage = null
             }
         }
         lifecycle.addObserver(observer)
@@ -454,10 +458,30 @@ fun StartupScreen(vm: LauncherViewModel) {
             )
         }
 
-        SettingsSection("Device Access") {
+        SettingsSection("Media Access") {
+            ActionRow(
+                if (mediaOn) "Media Access: On" else "Give Media Access",
+                {
+                    if (!mediaOn) scope.launch {
+                        mediaMessage = vm.turnOnMediaAccess()
+                        mediaOn = vm.nowPlayingSource.hasAccess
+                    }
+                },
+                subtitle = mediaMessage ?: if (mediaOn) {
+                    "Now Playing on Home and the screensaver can see what's playing and pause it"
+                } else {
+                    "Opens the TV's Notification access: turn on VelaShelf. It only looks at what's playing, never your notifications"
+                },
+                icon = if (mediaOn) Icons.Filled.Check else Icons.Filled.PlayArrow,
+            )
+        }
+
+        SettingsSection("Device Access (Optional)") {
             Text(
-                "Your apps' shows (above Favorites), Picks and some switches below need VelaShelf to talk to the TV's own debugging service. " +
-                    "Turn on USB debugging (or Network debugging) in Developer options, then Connect and choose Always allow.",
+                "Extras that only the TV's debugging service allows: your apps' shows and Picks above Favorites, making VelaShelf the screensaver " +
+                    "on Google TV, and switching the stock home screen off. Everything else works without it.\n\n" +
+                    "Turn on USB debugging or Network debugging in Developer options (which one works depends on the TV), then Connect and choose " +
+                    "Always allow. TVs that only offer Wireless debugging, with a pairing code, can't use Device Access yet.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = TextSecondary,
                 modifier = Modifier.fillMaxWidth(),
@@ -479,18 +503,10 @@ fun StartupScreen(vm: LauncherViewModel) {
                 ActionRow(
                     "Open Developer Options",
                     { if (!vm.openDeveloperOptions()) shellMessage = DEVELOPER_OPTIONS_LOCKED },
-                    subtitle = "Where USB debugging and Network debugging are turned on",
+                    subtitle = "Where USB debugging or Network debugging is turned on",
                     icon = Icons.Filled.Settings,
                 )
             }
-            ActionRow(
-                if (vm.nowPlayingSource.hasAccess) "Media Access: On" else "Give Media Access",
-                {
-                    scope.launch { mediaMessage = vm.grantMediaAccess() ?: "Done. Now Playing can follow your music and videos." }
-                },
-                subtitle = mediaMessage ?: "Lets the Now Playing glance see what's playing and pause it",
-                icon = if (vm.nowPlayingSource.hasAccess) Icons.Filled.Check else Icons.Filled.PlayArrow,
-            )
         }
     }
 

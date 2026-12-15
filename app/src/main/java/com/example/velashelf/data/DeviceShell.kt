@@ -94,7 +94,11 @@ class DeviceShell(private val context: Context) {
     private fun describe(e: Exception): String = if (e is SocketTimeoutException) {
         "No answer from ADB. When \"Allow USB debugging?\" appears, tick Always allow and choose Allow, then try again."
     } else {
-        "Couldn't reach ADB on this device. Turn on USB debugging (or Network debugging) in Developer options, then try again."
+        // Nothing answered on the debugging port. Wireless debugging (Android 11+, with a pairing
+        // code) listens elsewhere and needs pairing first, which VelaShelf can't do yet.
+        "Couldn't reach the TV's debugging service. Turn on USB debugging or Network debugging in Developer options (which one " +
+            "works depends on the TV), then try again. Wireless debugging, with a pairing code, isn't supported yet: on TVs that " +
+            "only offer that, Device Access isn't available, and the rest of VelaShelf works without it."
     }
 
     companion object {

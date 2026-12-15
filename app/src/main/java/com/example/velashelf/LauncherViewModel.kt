@@ -98,6 +98,9 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Duration.Companion.milliseconds
 
 private const val SCREENSAVER_COMPONENTS = "screensaver_components"
+
+/** Shown when the TV's Notification access page opened for the viewer to switch VelaShelf on. */
+const val MEDIA_SETTINGS_OPENED = "In Notification access, turn on VelaShelf and allow it, then come back."
 private const val KEY_PREVIOUS_DREAM = "previous"
 
 /** How long Jump Back In keeps its order after an app opens (see [LauncherViewModel.recentApps]). */
@@ -415,6 +418,34 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun removeReminder(id: Long) = updateGlances { g -> g.copy(reminders = g.reminders.filter { it.id != id }) }
+
+    /**
+     * Opens the TV's own Notification access page (where media access is switched on), at
+     * VelaShelf's entry where Android allows that. False where the TV hides the page.
+     */
+    fun openMediaAccessSettings(): Boolean {
+        val component = android.content.ComponentName(context, com.example.velashelf.glance.MediaListener::class.java)
+        val detail = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R &&
+            appRepo.startSafely(
+                Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                    .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, component.flattenToString()),
+            )
+        return detail || appRepo.startSafely(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+    }
+
+    /**
+     * Turns media access on (for Now Playing): by itself where Device Access is already connected,
+     * otherwise by opening the TV's Notification access page for the viewer to switch VelaShelf on,
+     * and only where the TV hides that page, through Device Access (which may ask to allow it).
+     * Null once it's on; otherwise what to tell the viewer (including what to do on that page).
+     */
+    suspend fun turnOnMediaAccess(): String? {
+        if (nowPlayingSource.hasAccess) return null
+        if (shell.approved && grantMediaAccess() == null) return null
+        if (openMediaAccessSettings()) return MEDIA_SETTINGS_OPENED
+        val error = grantMediaAccess() ?: return null
+        return "This TV hides its Notification access settings, so this needs Device Access. $error"
+    }
 
     /** Grants VelaShelf access to the media sessions (for Now Playing) through the device shell. */
     suspend fun grantMediaAccess(): String? = try {

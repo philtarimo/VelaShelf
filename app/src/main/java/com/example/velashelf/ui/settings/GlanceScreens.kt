@@ -77,6 +77,16 @@ fun GlancesScreen(
     val context = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var mediaMessage by remember { mutableStateOf<String?>(null) }
+    // Re-checked on coming back from the TV's Notification access page.
+    var mediaOn by remember { mutableStateOf(vm.nowPlayingSource.hasAccess) }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) mediaOn = vm.nowPlayingSource.hasAccess
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     var editTeam by remember { mutableStateOf(false) }
     var pickFeed by remember { mutableStateOf(false) }
     var customFeed by remember { mutableStateOf(false) }
@@ -91,11 +101,12 @@ fun GlancesScreen(
                 prefs.nowPlaying,
                 { on ->
                     vm.updateGlances { it.copy(nowPlaying = on) }
-                    if (on && !vm.nowPlayingSource.hasAccess) {
+                    if (on && !mediaOn) {
                         scope.launchMedia(vm) { mediaMessage = it }
                     }
                 },
-                subtitle = mediaMessage ?: if (vm.nowPlayingSource.hasAccess) "Music, podcasts and casts, with play / pause" else "Needs media access (set up through Device Access)",
+                subtitle = (if (mediaOn) null else mediaMessage)
+                    ?: if (mediaOn) "Music, podcasts and casts, with play / pause" else "Needs media access: turning this on opens the TV's Notification access",
                 modifier = Modifier.focusRequester(first),
             )
         }
@@ -210,7 +221,7 @@ fun GlancesScreen(
 }
 
 private fun kotlinx.coroutines.CoroutineScope.launchMedia(vm: LauncherViewModel, report: (String) -> Unit) {
-    launch { report(vm.grantMediaAccess() ?: "Media access is on.") }
+    launch { report(vm.turnOnMediaAccess() ?: "Media access is on.") }
 }
 
 /** What to be reminded of, and when (the next time that clock time comes round). */

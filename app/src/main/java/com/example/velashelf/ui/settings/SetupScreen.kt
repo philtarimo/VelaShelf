@@ -71,7 +71,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.example.velashelf.remote.RemoteKeyService
 import com.example.velashelf.remote.HomeTakeover
 
-private enum class Step { WELCOME, NAME, FAVORITES, WEATHER, HOME_APP, ACCESS, DONE }
+private enum class Step { WELCOME, NAME, FAVORITES, WEATHER, HOME_APP, MEDIA, DONE }
 
 /**
  * The first time VelaShelf starts: a few quiet pages, one choice each, that set up what Home
@@ -105,7 +105,7 @@ fun SetupScreen(vm: LauncherViewModel, onFinish: () -> Unit) {
                 Step.FAVORITES -> FavoritesPage(vm, onNext = ::next)
                 Step.WEATHER -> WeatherPage(vm, onNext = ::next)
                 Step.HOME_APP -> HomeAppPage(vm, onNext = ::next)
-                Step.ACCESS -> AccessPage(vm, onNext = ::next)
+                Step.MEDIA -> MediaPage(vm, onNext = ::next)
                 Step.DONE -> DonePage(onFinish = ::finish)
             }
             if (step != Step.WELCOME && step != Step.DONE) {
@@ -337,19 +337,30 @@ private fun HomeAppPage(vm: LauncherViewModel, onNext: () -> Unit) {
     }
 }
 
+/**
+ * Media access, for Now Playing: switched on in the TV's own Notification access page, no
+ * debugging needed. Where the TV hides that page, the next step (Device Access) brings it.
+ */
 @Composable
-private fun AccessPage(vm: LauncherViewModel, onNext: () -> Unit) {
+private fun MediaPage(vm: LauncherViewModel, onNext: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    var connected by remember { mutableStateOf(vm.shell.approved) }
+    var on by remember { mutableStateOf(vm.nowPlayingSource.hasAccess) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) on = vm.nowPlayingSource.hasAccess
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     Heading(
-        "Let VelaShelf see your shows",
-        "With Device Access, Home shows where you are in your apps' series, Control Center shows what's playing" + (if (BuildConfig.SIDELOAD) ", and updates install by themselves. " else ". ") +
-            "It uses the TV's own debugging service: turn on USB debugging (or Network debugging) in Developer options, choose Connect, then Always allow.",
+        "Show what's playing",
+        "Home and the screensaver can show the song, podcast or show playing, with play and pause. Turn on VelaShelf in the TV's " +
+            "Notification access, then come back. VelaShelf only looks at what's playing, never your notifications.",
     )
-    if (connected) {
-        Text("Connected.", style = MaterialTheme.typography.titleMedium, color = Accent)
+    if (on) {
+        Text("Media access is on.", style = MaterialTheme.typography.titleMedium, color = Accent)
         Spacer(Modifier.height(24.dp))
         Buttons("Next", onNext)
     } else {
@@ -358,28 +369,20 @@ private fun AccessPage(vm: LauncherViewModel, onNext: () -> Unit) {
             Spacer(Modifier.height(20.dp))
         }
         Buttons(
-            if (busy) "Waiting for the TV…" else "Connect",
+            "Open Notification Access",
             {
-                if (!busy) {
-                    busy = true
-                    scope.launch {
-                        val error = vm.connectShell()
-                        // One step on: Now Playing's media access comes with it.
-                        if (error == null) vm.grantMediaAccess()
-                        message = error
-                        connected = error == null
-                        busy = false
-                    }
+                scope.launch {
+                    message = vm.turnOnMediaAccess()
+                    on = vm.nowPlayingSource.hasAccess
                 }
-            },
-            "Developer Options",
-            {
-                if (!vm.openDeveloperOptions()) message = DEVELOPER_OPTIONS_LOCKED
             },
             "Not Now", onNext,
         )
     }
 }
+
+// Device Access isn't a setup step: it needs Developer options, and TVs that only offer Wireless
+// debugging can't use it, so it waits in Settings › Start-up & Access for whoever wants it.
 
 /** Shown when Developer options isn't unlocked yet, so About opened in its place. */
 internal const val DEVELOPER_OPTIONS_LOCKED =
