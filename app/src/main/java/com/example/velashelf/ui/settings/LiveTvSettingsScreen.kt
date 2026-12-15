@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -22,6 +24,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +33,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.KeyboardType
@@ -40,6 +44,7 @@ import com.example.velashelf.data.CustomStream
 import com.example.velashelf.data.STREAMS_DISCLAIMER
 import com.example.velashelf.data.SavedPlaylist
 import com.example.velashelf.data.TvPrefs
+import com.example.velashelf.phone.PhoneAddForm
 import com.example.velashelf.livetv.LiveTvState
 import com.example.velashelf.ui.components.ChoiceDialog
 import com.example.velashelf.ui.components.GlassButton
@@ -77,10 +82,11 @@ fun LiveTvSettingsScreen(
     onAcceptNotice: () -> Unit,
 ) {
     var ip by rememberSaveable { mutableStateOf("") }
+    // A playlist and a single stream are added on rows of their own.
+    var playlistName by rememberSaveable { mutableStateOf("") }
+    var playlistUrl by rememberSaveable { mutableStateOf("") }
     var streamName by rememberSaveable { mutableStateOf("") }
     var streamUrl by rememberSaveable { mutableStateOf("") }
-    var guideUrl by rememberSaveable { mutableStateOf("") }
-    var showGuide by rememberSaveable { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     // The add waiting for the user to acknowledge the streams notice (first time only).
     var pendingAdd by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -97,7 +103,31 @@ fun LiveTvSettingsScreen(
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { first.requestFocusSafely() }
 
-    val urlValid = isStreamAddress(streamUrl)
+    // Adding from a phone: the add card's QR code opens a form there. Runs while this screen is open.
+    val savedPlaylists by androidx.compose.runtime.rememberUpdatedState(prefs.playlists)
+    val phoneForm = remember { PhoneAddForm(taken = { url -> savedPlaylists.any { it.url == url } }) }
+    androidx.compose.runtime.DisposableEffect(phoneForm) {
+        phoneForm.start()
+        onDispose { phoneForm.stop() }
+    }
+    val phoneConnected by phoneForm.connected.collectAsState()
+    LaunchedEffect(phoneForm) {
+        phoneForm.added.collect { add ->
+            afterNotice {
+                if (add.playlist) {
+                    onAddPlaylist(add.name, add.url, add.guide)
+                    message = "Importing ${add.name.ifBlank { "playlist" }} from your phone…"
+                } else {
+                    onAddStream(add.name, add.url)
+                    message = "Added stream ${add.name.ifBlank { add.url }} from your phone"
+                }
+            }
+        }
+    }
+
+    val playlistTaken = prefs.playlists.any { it.url == playlistUrl.trim() }
+    val playlistValid = playlistUrl.trim().startsWith("http") && !playlistTaken
+    val streamValid = isStreamAddress(streamUrl)
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -239,42 +269,84 @@ fun LiveTvSettingsScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextTertiary,
                 )
-                Spacer(Modifier.height(16.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                // One row each, playlist first: what's being added is named above its own boxes,
+                // with its own button at the end. A playlist's guide is added afterwards, from its
+                // entry in the list below (Add Guide Address).
+                Spacer(Modifier.height(20.dp))
+                PhoneAddPanel(phoneForm.address, phoneConnected)
+                Spacer(Modifier.height(24.dp))
+                Text("M3U Playlist", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TvEntryField(
+                        value = playlistName,
+                        onValueChange = { playlistName = it.take(60) },
+                        placeholder = "Name (optional)",
+                        label = "Playlist name (optional)",
+                        showPhone = false,
+                        modifier = Modifier.weight(0.3f),
+                    )
+                    TvEntryField(
+                        value = playlistUrl,
+                        onValueChange = { playlistUrl = it.trim() },
+                        placeholder = "https://…/playlist.m3u",
+                        label = "M3U playlist address",
+                        keyboardType = KeyboardType.Uri,
+                        showPhone = false,
+                        modifier = Modifier.weight(0.7f),
+                    )
+                    GlassButton(
+                        "Import Playlist",
+                        icon = Icons.AutoMirrored.Filled.List,
+                        enabled = playlistValid,
+                        onClick = {
+                            val name = playlistName
+                            val url = playlistUrl
+                            afterNotice {
+                                onAddPlaylist(name, url, "")
+                                message = "Importing ${name.ifBlank { "playlist" }}…"
+                                playlistName = ""
+                                playlistUrl = ""
+                            }
+                        },
+                    )
+                }
+                // Why Import is off, rather than a button that silently does nothing.
+                when {
+                    playlistTaken -> "This playlist is already added. Press it in the list below to edit it."
+                    playlistUrl.isNotBlank() && !playlistValid -> "A playlist address starts with http:// or https://."
+                    else -> null
+                }?.let {
+                    Spacer(Modifier.height(6.dp))
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                }
+
+                // Breathing room between the two groups; each title stays close to its own row.
+                Spacer(Modifier.height(28.dp))
+                Text("Single Stream", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     TvEntryField(
                         value = streamName,
                         onValueChange = { streamName = it.take(60) },
                         placeholder = "Name (optional)",
-                        label = "Stream or playlist name (optional)",
-                        modifier = Modifier.widthIn(max = 320.dp).weight(0.4f),
+                        label = "Stream name (optional)",
+                        showPhone = false,
+                        modifier = Modifier.weight(0.3f),
                     )
                     TvEntryField(
                         value = streamUrl,
                         onValueChange = { streamUrl = it.trim() },
                         placeholder = "http://… or udp://@239.0.0.1:1234",
-                        label = "Stream or M3U playlist address",
+                        label = "Stream address",
                         keyboardType = KeyboardType.Uri,
-                        modifier = Modifier.weight(1f),
+                        showPhone = false,
+                        modifier = Modifier.weight(0.7f),
                     )
-                }
-                // The guide is an option: its box only appears when asked for.
-                if (showGuide) {
-                    Spacer(Modifier.height(12.dp))
-                    TvEntryField(
-                        value = guideUrl,
-                        onValueChange = { guideUrl = it.trim() },
-                        placeholder = "Leave empty to use the guide the playlist names, if any",
-                        label = "Programme guide (EPG / XMLTV) address, for playlists (optional)",
-                        keyboardType = KeyboardType.Uri,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     GlassButton(
                         "Add Stream",
                         icon = Icons.Filled.Add,
-                        enabled = urlValid,
+                        enabled = streamValid,
                         onClick = {
                             val name = streamName
                             val url = streamUrl
@@ -283,50 +355,17 @@ fun LiveTvSettingsScreen(
                                 message = "Added stream ${name.ifBlank { url }}"
                                 streamName = ""
                                 streamUrl = ""
-                                // A guide belongs to playlists; don't leave one behind for the next add.
-                                guideUrl = ""
-                                showGuide = false
                             }
                         },
                     )
-                    GlassButton(
-                        "Import as M3U Playlist",
-                        icon = Icons.AutoMirrored.Filled.List,
-                        enabled = urlValid && streamUrl.startsWith("http") && (guideUrl.isBlank() || guideUrl.startsWith("http")) &&
-                            prefs.playlists.none { it.url == streamUrl.trim() },
-                        onClick = {
-                            val name = streamName
-                            val url = streamUrl
-                            val guide = guideUrl
-                            afterNotice {
-                                onAddPlaylist(name, url, guide)
-                                message = "Importing ${name.ifBlank { "playlist" }}…"
-                                streamName = ""
-                                streamUrl = ""
-                                guideUrl = ""
-                                showGuide = false
-                            }
-                        },
+                }
+                if (streamUrl.isNotBlank() && !streamValid) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "A stream address starts with http://, https://, udp://, rtp://, rtsp:// or rtmp://.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondary,
                     )
-                    if (!showGuide) {
-                        GlassButton(
-                            "Add Programme Guide (optional)",
-                            icon = Icons.Filled.Add,
-                            onClick = { showGuide = true },
-                        )
-                    }
-                }
-                // Why a button is off, rather than one that silently does nothing.
-                val hint = when {
-                    streamUrl.isNotBlank() && !urlValid -> "The address must start with http://, https://, udp://, rtp://, rtsp:// or rtmp://."
-                    streamUrl.isNotBlank() && !streamUrl.startsWith("http") -> "Only http:// and https:// addresses can be imported as playlists."
-                    prefs.playlists.any { it.url == streamUrl.trim() } -> "This playlist is already added. Press it in the list below to edit it."
-                    guideUrl.isNotBlank() && !guideUrl.startsWith("http") -> "The guide address must start with http:// or https://."
-                    else -> null
-                }
-                hint?.let {
-                    Spacer(Modifier.height(8.dp))
-                    Text(it, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
                 }
                 if (prefs.customStreams.isNotEmpty() || prefs.playlists.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
@@ -588,6 +627,51 @@ private fun StreamsNoticeDialog(onAccept: () -> Unit, onDismiss: () -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             GlassButton("I Understand", onClick = onAccept)
             GlassButton("Cancel", onClick = onDismiss, modifier = Modifier.focusRequester(cancel))
+        }
+    }
+}
+
+/**
+ * Always in view on the add card, like modern TV apps: a QR code that opens the add form on a
+ * phone, so long addresses can be pasted there instead of typed with the remote.
+ */
+@Composable
+private fun PhoneAddPanel(address: String?, connected: Boolean) {
+    val qr = remember(address) { address?.let { com.example.velashelf.ui.components.qrCode(it, 360) } }
+    Row(
+        Modifier.fillMaxWidth()
+            .background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.06f), androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
+            .padding(18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (qr != null && address != null) {
+            androidx.compose.foundation.Image(
+                qr,
+                contentDescription = "QR code to add from your phone",
+                modifier = Modifier.size(132.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)),
+            )
+            Spacer(Modifier.width(24.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text("Easier on your phone", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+            Spacer(Modifier.height(4.dp))
+            if (address == null) {
+                Text(
+                    "Connect the TV to your home Wi-Fi or Ethernet to add from a phone. Or use the remote below.",
+                    style = MaterialTheme.typography.bodyMedium, color = TextSecondary,
+                )
+            } else {
+                Text(
+                    "Scan with your phone's camera to paste a playlist or stream address there. The phone needs to be on the same Wi-Fi. Or use the remote below.",
+                    style = MaterialTheme.typography.bodyMedium, color = TextSecondary,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    if (connected) "Phone connected ✓" else address,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (connected) com.example.velashelf.ui.theme.Accent else TextTertiary,
+                )
+            }
         }
     }
 }

@@ -354,6 +354,8 @@ fun TvEntryField(
     label: String,
     modifier: Modifier = Modifier,
     keyboardType: KeyboardType = KeyboardType.Text,
+    /** A Phone button beside the box, to type into it from a phone. Off for short ones, like a name. */
+    showPhone: Boolean = true,
 ) {
     var editing by rememberSaveable { mutableStateOf(false) }
     val box = remember { FocusRequester() }
@@ -404,8 +406,8 @@ fun TvEntryField(
                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
             )
         }
-        Spacer(Modifier.width(12.dp))
-        GlassButton(
+        if (showPhone) Spacer(Modifier.width(12.dp))
+        if (showPhone) GlassButton(
             "Phone",
             icon = ExtraIcons.Phone,
             onClick = {
