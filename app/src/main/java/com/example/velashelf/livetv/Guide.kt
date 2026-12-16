@@ -105,16 +105,32 @@ object GuideSources {
         return if (a == 0x1f && b == 0x8b) GZIPInputStream(stream) else stream
     }
 
+    private val OFFSET = Regex("""([+-])(\d{2}):?(\d{2})""")
+
+    /**
+     * An XMLTV time in epoch milliseconds, 0 when unreadable. The standard form is
+     * "20261216120000 +0000", but guides in the wild drop the space, put a colon in the offset,
+     * leave the offset out (UTC) or cut the seconds; all of those are read here.
+     * [utc] is a "yyyyMMddHHmmss" format in UTC, passed in so one parse run reuses it.
+     */
+    internal fun xmltvTime(
+        text: String?,
+        utc: SimpleDateFormat = SimpleDateFormat("yyyyMMddHHmmss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") },
+    ): Long {
+        val value = text?.trim().orEmpty()
+        val digits = value.takeWhile { it.isDigit() }
+        if (digits.length < 12) return 0L
+        val base = runCatching { utc.parse(digits.take(14).padEnd(14, '0'))?.time }.getOrNull() ?: return 0L
+        val offset = OFFSET.find(value.substring(digits.length))?.destructured?.let { (sign, h, m) ->
+            (h.toLong() * 60 + m.toLong()) * 60_000 * (if (sign == "-") -1 else 1)
+        } ?: 0L
+        return base - offset
+    }
+
     internal fun parseXmltv(stream: InputStream, ids: Set<String>, names: Set<String>, now: Long): XmltvGuide {
         val until = now + WINDOW_MS
-        val withZone = SimpleDateFormat("yyyyMMddHHmmss Z", Locale.US)
         val utc = SimpleDateFormat("yyyyMMddHHmmss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
-        fun time(text: String?): Long {
-            val value = text?.trim().orEmpty()
-            return runCatching {
-                (if (value.length > 14) withZone.parse(value) else utc.parse(value.take(14)))?.time
-            }.getOrNull() ?: 0L
-        }
+        fun time(text: String?): Long = xmltvTime(text, utc)
 
         val byId = HashMap<String, MutableList<Programme>>()
         val idByName = HashMap<String, String>()
