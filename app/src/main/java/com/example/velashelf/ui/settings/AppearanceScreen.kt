@@ -69,7 +69,7 @@ fun AppearanceScreen(
     SettingsPage("Appearance", "Changes apply to the Home Screen right away, for the current viewer.") { first ->
         // Several settings at once, to start from; each can still be changed below.
         SettingsSection("Ready-Made Looks") {
-            LookPicker(look, { preset -> vm.updateLook { preset.applyTo(it) } }, firstFocus = first)
+            LookPicker(look, { change -> vm.updateLook(change) }, firstFocus = first)
         }
         SettingsSection("Theme") {
             OptionRow(

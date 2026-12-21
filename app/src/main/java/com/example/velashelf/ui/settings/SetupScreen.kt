@@ -395,7 +395,7 @@ private fun LookPage(vm: LauncherViewModel, onNext: () -> Unit) {
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { first.requestFocusSafely() }
     Heading("Choose a look", "Pick one to start with. Every part of it can be changed later in Settings › Appearance.")
-    LookPicker(look, { preset -> vm.updateLook { preset.applyTo(it) } }, firstFocus = first, cardWidth = 196.dp)
+    LookPicker(look, { change -> vm.updateLook(change) }, firstFocus = first, cardWidth = 196.dp)
     Spacer(Modifier.height(12.dp))
     Buttons("Next", onNext, focusFirst = false)
 }

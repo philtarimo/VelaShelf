@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -291,6 +292,10 @@ fun RemoteShortcutsScreen(vm: LauncherViewModel) {
     var warnFor by remember { mutableStateOf<Int?>(null) }
     // The shortcut whose row was pressed once: a second press removes it.
     var removing by remember { mutableStateOf<Int?>(null) }
+    // Where focus goes after a shortcut is removed, since the row it was on goes away.
+    val addRow = remember { FocusRequester() }
+    var removedCount by remember { mutableStateOf(0) }
+    LaunchedEffect(removedCount) { if (removedCount > 0) addRow.requestFocusSafely() }
     var serviceMessage by remember { mutableStateOf<String?>(null) }
     val serviceOn = RemoteKeyService.isEnabled(context)
     val apps = home.all.filter { it.isInstalledApp }
@@ -321,7 +326,10 @@ fun RemoteShortcutsScreen(vm: LauncherViewModel) {
             )
         }
         SettingsSection("Buttons") {
-            ActionRow("Add a Shortcut", { capturing = true }, subtitle = "Then press the button you want to use", icon = Icons.Filled.Add)
+            ActionRow(
+                "Add a Shortcut", { capturing = true }, subtitle = "Then press the button you want to use", icon = Icons.Filled.Add,
+                modifier = Modifier.focusRequester(addRow),
+            )
             shortcuts.forEach { shortcut ->
                 val target = if (shortcut.action == RemoteAction.OPEN_APP) apps.firstOrNull { it.id == shortcut.target }?.label ?: shortcut.target else null
                 val confirming = removing == shortcut.keyCode
@@ -331,6 +339,7 @@ fun RemoteShortcutsScreen(vm: LauncherViewModel) {
                         if (confirming) {
                             removing = null
                             vm.setRemoteShortcuts(shortcuts - shortcut)
+                            removedCount++
                         } else {
                             removing = shortcut.keyCode
                         }
@@ -338,6 +347,8 @@ fun RemoteShortcutsScreen(vm: LauncherViewModel) {
                     subtitle = (target?.let { "Open $it" } ?: shortcut.action.title) + if (confirming) "" else " · Press OK to remove",
                     icon = Icons.Filled.Delete,
                     destructive = confirming,
+                    // Moving away disarms it, so a later single OK never removes it.
+                    modifier = Modifier.onFocusChanged { if (!it.hasFocus && removing == shortcut.keyCode) removing = null },
                 )
             }
         }

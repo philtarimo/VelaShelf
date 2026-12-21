@@ -7,7 +7,6 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,14 +14,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,7 +53,10 @@ import com.example.velashelf.data.LookPreset
 import com.example.velashelf.data.ThemeMode
 import com.example.velashelf.data.TileStyle
 import com.example.velashelf.data.Wallpaper
+import com.example.velashelf.ui.components.GlassButton
+import com.example.velashelf.ui.components.GlassDialog
 import com.example.velashelf.ui.components.LocalLook
+import com.example.velashelf.ui.components.requestFocusSafely
 import com.example.velashelf.ui.components.TileShape
 import com.example.velashelf.ui.components.TvFocus
 import com.example.velashelf.ui.home.focusPulse
@@ -70,26 +76,62 @@ import com.example.velashelf.ui.theme.TextSecondary
 @Composable
 fun LookPicker(
     current: AppearancePrefs,
-    onPick: (LookPreset) -> Unit,
+    /** Saves the look: called with the change to make to the viewer's Appearance settings. */
+    onApply: ((AppearancePrefs) -> AppearancePrefs) -> Unit,
     modifier: Modifier = Modifier,
     firstFocus: FocusRequester? = null,
     /** Width of each preview; narrower in Setup, where the page also holds a heading and buttons. */
     cardWidth: androidx.compose.ui.unit.Dp = 236.dp,
 ) {
     val focusIndex = LookPreset.entries.indexOfFirst { it.matches(current) }.coerceAtLeast(0)
-    LazyRow(
-        modifier = modifier.fillMaxWidth(),
+    // A look picked while Home shows the viewer's own photo or video, waiting for an answer: getting
+    // that wallpaper back would mean finding the file again, so it's never replaced without asking.
+    var askFor by remember { mutableStateOf<LookPreset?>(null) }
+    val ownWallpaper = current.wallpaper == Wallpaper.PHOTO || current.wallpaper == Wallpaper.VIDEO
+    // A plain scrolling Row, not a lazy one: with only five cards, all of them exist from the start,
+    // so [firstFocus] can land on the look in use even when it starts off screen. The padding
+    // leaves room for a focused card's zoom and glow, which the scrolling row would cut off.
+    Row(
+        modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 28.dp, vertical = 18.dp),
         horizontalArrangement = Arrangement.spacedBy(22.dp),
-        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 14.dp),
     ) {
-        itemsIndexed(LookPreset.entries) { index, preset ->
+        LookPreset.entries.forEachIndexed { index, preset ->
             LookCard(
                 preset,
                 chosen = preset.matches(current),
                 width = cardWidth,
-                onClick = { onPick(preset) },
+                onClick = { if (ownWallpaper) askFor = preset else onApply { preset.applyTo(it) } },
                 modifier = if (firstFocus != null && index == focusIndex) Modifier.focusRequester(firstFocus) else Modifier,
             )
+        }
+    }
+    askFor?.let { preset ->
+        val mine = if (current.wallpaper == Wallpaper.VIDEO) "video" else "photo"
+        GlassDialog(
+            "Keep your $mine?",
+            { askFor = null },
+            "${preset.title} comes with its own wallpaper. Keep your $mine behind it, or use the look's? " +
+                "To get your $mine back later, you'd choose it again from the device.",
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                val keep = remember { FocusRequester() }
+                LaunchedEffect(Unit) { keep.requestFocusSafely() }
+                GlassButton(
+                    "Keep My ${mine.replaceFirstChar { it.uppercase() }}",
+                    onClick = {
+                        askFor = null
+                        onApply { preset.applyTo(it, keepWallpaper = true) }
+                    },
+                    modifier = Modifier.focusRequester(keep),
+                )
+                GlassButton(
+                    "Use the Look's Wallpaper",
+                    onClick = {
+                        askFor = null
+                        onApply { preset.applyTo(it) }
+                    },
+                )
+            }
         }
     }
 }

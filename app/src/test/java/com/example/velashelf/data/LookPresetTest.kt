@@ -48,6 +48,21 @@ class LookPresetTest {
     }
 
     @Test
+    fun keepingTheWallpaperKeepsTheViewersPhotoDimAndBlur() {
+        val photo = mine.copy(wallpaper = Wallpaper.PHOTO, dim = 20, blur = 2)
+        LookPreset.entries.forEach { preset ->
+            val look = preset.applyTo(photo, keepWallpaper = true)
+            assertEquals(Wallpaper.PHOTO, look.wallpaper)
+            assertEquals(20, look.dim)
+            assertEquals(2, look.blur)
+            // Everything else is the look's.
+            assertEquals(preset.appsLayout, look.appsLayout)
+            assertEquals(preset.tileStyle, look.tileStyle)
+            assertEquals(preset.themeMode, look.themeMode)
+        }
+    }
+
+    @Test
     fun changingAMainPartMeansNoLookMatches() {
         val changed = LookPreset.GLASS.applyTo(mine).copy(wallpaper = Wallpaper.EMBER)
         assertFalse(LookPreset.entries.any { it.matches(changed) })

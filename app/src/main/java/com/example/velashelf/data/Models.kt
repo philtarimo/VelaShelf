@@ -281,10 +281,17 @@ enum class LookPreset(
     ),
     ;
 
-    fun applyTo(look: AppearancePrefs) = look.copy(
-        appsLayout = appsLayout, tileStyle = tileStyle, wallpaper = wallpaper, themeMode = themeMode,
-        focusZoom = focusZoom, dim = dim, homeClock = homeClock, backdrop = backdrop, blur = 0, matchWallpaper = true,
-    )
+    /**
+     * This look applied to [look]. With [keepWallpaper] the viewer's own wallpaper stays, with its
+     * dim and blur (for someone who chose their own photo or video).
+     */
+    fun applyTo(look: AppearancePrefs, keepWallpaper: Boolean = false): AppearancePrefs {
+        val laidOut = look.copy(
+            appsLayout = appsLayout, tileStyle = tileStyle, themeMode = themeMode,
+            focusZoom = focusZoom, homeClock = homeClock, backdrop = backdrop, matchWallpaper = true,
+        )
+        return if (keepWallpaper) laidOut else laidOut.copy(wallpaper = wallpaper, dim = dim, blur = 0)
+    }
 
     /** Whether [look] is this one as applied (the viewer hasn't changed its main parts since). */
     fun matches(look: AppearancePrefs) = look.appsLayout == appsLayout && look.tileStyle == tileStyle &&
