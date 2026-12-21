@@ -369,10 +369,10 @@ enum class GallerySource(val title: String, val description: String) {
 enum class FrameStyle(val title: String, val description: String) {
     /** No frame drawn: the picture fills the screen and the TV's own bezel is the frame. */
     TV("Your TV's Frame", "No frame drawn: the picture fills the screen, framed by your TV"),
-    BLACK("Black", "Satin black moulding round the edge of the screen"),
-    WHITE("White", "Painted white moulding round the edge of the screen"),
-    WOOD("Walnut", "Dark walnut moulding, mitred at the corners, round the edge of the screen"),
-    OAK("Oak", "Light oak moulding, mitred at the corners, round the edge of the screen"),
+    BLACK("Black", "Satin black lacquer, carved with a cove and bead, mitred at the corners, round the edge of the screen"),
+    WHITE("White", "Warm painted white, carved with a cove and bead, mitred at the corners, round the edge of the screen"),
+    WOOD("Walnut", "Dark oiled walnut, carved with a cove and bead, mitred at the corners, round the edge of the screen"),
+    OAK("Oak", "Honey oak, carved with a cove and bead, mitred at the corners, round the edge of the screen"),
     // "No Frame" (a smaller picture on a dark wall) became the same as Your TV's Frame once every
     // picture filled the screen; a saved "NONE" reads as TV.
 }
