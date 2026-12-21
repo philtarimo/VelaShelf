@@ -258,7 +258,24 @@ private val RESERVED = setOf(
     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_HOME,
     KeyEvent.KEYCODE_POWER, KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE,
     KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_ESCAPE,
+    // Back and select on some remotes and controllers, and backspace when typing a PIN or a name.
+    KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_DEL,
 )
+
+/**
+ * Buttons that can be given a job, but then stop doing their usual one in every app while
+ * Shortcuts is on: what they do now, to say so before the job is chosen.
+ */
+private fun usualJob(code: Int): String? = when (code) {
+    KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+    KeyEvent.KEYCODE_MEDIA_STOP, KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+    KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_REWIND -> "controls what's playing"
+    KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_CHANNEL_DOWN -> "changes channel"
+    in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> "types numbers and picks channels"
+    KeyEvent.KEYCODE_MENU -> "opens menus in apps"
+    KeyEvent.KEYCODE_SEARCH -> "opens search"
+    else -> null
+}
 
 /** Map remote buttons to things VelaShelf can do from anywhere. */
 @Composable
@@ -270,6 +287,10 @@ fun RemoteShortcutsScreen(vm: LauncherViewModel) {
     var capturing by remember { mutableStateOf(false) }
     var capturedKey by remember { mutableStateOf<Int?>(null) }
     var pickAppFor by remember { mutableStateOf<Int?>(null) }
+    // A button that normally does something, waiting for "use it anyway".
+    var warnFor by remember { mutableStateOf<Int?>(null) }
+    // The shortcut whose row was pressed once: a second press removes it.
+    var removing by remember { mutableStateOf<Int?>(null) }
     var serviceMessage by remember { mutableStateOf<String?>(null) }
     val serviceOn = RemoteKeyService.isEnabled(context)
     val apps = home.all.filter { it.isInstalledApp }
@@ -290,7 +311,11 @@ fun RemoteShortcutsScreen(vm: LauncherViewModel) {
             ActionRow(
                 if (serviceOn) "Shortcuts Are On" else "Turn On Shortcuts",
                 turnOn,
-                subtitle = serviceMessage ?: if (serviceOn) "VelaShelf only reacts to the buttons listed below" else "Uses Device Access, or the TV's Accessibility settings",
+                subtitle = serviceMessage ?: if (serviceOn) {
+                    "VelaShelf only reacts to the buttons listed below"
+                } else {
+                    "Until it's on, the buttons below only work on VelaShelf's Home. Uses Device Access, or the TV's Accessibility settings"
+                },
                 icon = if (serviceOn) Icons.Filled.Check else Icons.Filled.Settings,
                 modifier = Modifier.focusRequester(first),
             )
@@ -299,11 +324,20 @@ fun RemoteShortcutsScreen(vm: LauncherViewModel) {
             ActionRow("Add a Shortcut", { capturing = true }, subtitle = "Then press the button you want to use", icon = Icons.Filled.Add)
             shortcuts.forEach { shortcut ->
                 val target = if (shortcut.action == RemoteAction.OPEN_APP) apps.firstOrNull { it.id == shortcut.target }?.label ?: shortcut.target else null
+                val confirming = removing == shortcut.keyCode
                 ActionRow(
-                    keyName(shortcut.keyCode),
-                    { vm.setRemoteShortcuts(shortcuts - shortcut) },
-                    subtitle = (target?.let { "Open $it" } ?: shortcut.action.title) + " · Press OK to remove",
+                    if (confirming) "Press OK again to remove ${keyName(shortcut.keyCode)}" else keyName(shortcut.keyCode),
+                    {
+                        if (confirming) {
+                            removing = null
+                            vm.setRemoteShortcuts(shortcuts - shortcut)
+                        } else {
+                            removing = shortcut.keyCode
+                        }
+                    },
+                    subtitle = (target?.let { "Open $it" } ?: shortcut.action.title) + if (confirming) "" else " · Press OK to remove",
                     icon = Icons.Filled.Delete,
+                    destructive = confirming,
                 )
             }
         }
@@ -314,9 +348,37 @@ fun RemoteShortcutsScreen(vm: LauncherViewModel) {
             onDismiss = { capturing = false },
             onKey = { code ->
                 capturing = false
-                capturedKey = code
+                if (usualJob(code) != null) warnFor = code else capturedKey = code
             },
         )
+    }
+    warnFor?.let { code ->
+        GlassDialog(
+            "Use ${keyName(code)}?",
+            { warnFor = null },
+            "${keyName(code)} normally ${usualJob(code)}. With a shortcut, it does the new job instead, in every app, " +
+                "as long as Shortcuts is on.",
+        ) {
+            androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp)) {
+                val choose = remember { FocusRequester() }
+                LaunchedEffect(Unit) { choose.requestFocusSafely() }
+                com.example.velashelf.ui.components.GlassButton(
+                    "Choose Another Button",
+                    onClick = {
+                        warnFor = null
+                        capturing = true
+                    },
+                    modifier = Modifier.focusRequester(choose),
+                )
+                com.example.velashelf.ui.components.GlassButton(
+                    "Use It Anyway",
+                    onClick = {
+                        warnFor = null
+                        capturedKey = code
+                    },
+                )
+            }
+        }
     }
     capturedKey?.let { code ->
         ChoiceDialog(

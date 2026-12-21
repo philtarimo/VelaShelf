@@ -945,7 +945,11 @@ class MainActivity : ComponentActivity() {
         // Game controllers send the generic BUTTON_n codes too; only remotes count here.
         val fromController = event.isFromSource(android.view.InputDevice.SOURCE_GAMEPAD) ||
             event.isFromSource(android.view.InputDevice.SOURCE_JOYSTICK)
-        if (event.keyCode in APP_BUTTONS && !fromController && backStack.lastOrNull() == Screen.Home) {
+        // Any other mapped button too, while the Shortcuts service is off (when it's on, the service
+        // takes the press before it gets here, and does the job from anywhere).
+        val mappedHere = com.example.velashelf.remote.RemoteKeyService.running == null &&
+            viewModel.remoteShortcuts.value.any { it.keyCode == event.keyCode }
+        if ((event.keyCode in APP_BUTTONS || mappedHere) && !fromController && backStack.lastOrNull() == Screen.Home) {
             idle = false
             if (event.action == KeyEvent.ACTION_UP && event.repeatCount == 0) appButton = event.keyCode
             return true

@@ -73,6 +73,9 @@ class RemoteKeyService : AccessibilityService() {
         }
         if (capturing) return false
         val shortcut = shortcuts.firstOrNull { it.keyCode == event.keyCode } ?: return false
+        // VelaShelf handles this press, and the TV never sees it: it mustn't count as an app or
+        // feature button the TV's own home screen is answering (see takeOverHome).
+        lastKey = KeyEvent.KEYCODE_UNKNOWN
         // Swallow both halves of the press; act on release so a held button doesn't repeat.
         if (event.action == KeyEvent.ACTION_UP && event.repeatCount == 0) perform(shortcut)
         return true
