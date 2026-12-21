@@ -216,21 +216,29 @@ class LiveTvRepository(
                 if (listed.isNotEmpty()) {
                     val ids = listed.mapNotNull { it.guideId }.toSet()
                     val names = listed.flatMap { listOfNotNull(it.name, it.guideName) }.toSet()
+                    // Every guide is read before any is matched: a channel's tvg-id in a later guide
+                    // beats a match by name in an earlier one. (Each holds only the lineup's channels
+                    // for 12 hours, so keeping them all at once is small.)
+                    val read = ArrayList<XmltvGuide>()
                     for (url in guideUrls) {
                         runCatching { GuideSources.fetchXmltv(url, ids, names) }
-                            .onSuccess { xmltv ->
-                                for (channel in listed) {
-                                    if (channel.url in byUrl) continue
-                                    val id = xmltv.idFor(channel.guideId, channel.guideName, channel.name)
-                                    xmltv.byId[id]?.let { byUrl[channel.url] = it }
-                                    xmltv.logoById[id]?.let { logos.putIfAbsent(channel.url, it) }
-                                }
-                            }
+                            .onSuccess { read += it }
                             .onFailure {
                                 failed = true
                                 guideErrors[url] = shortReason(it)
                                 Log.w(TAG, "guide failed: $url", it)
                             }
+                    }
+                    fun attach(channel: Channel, xmltv: XmltvGuide, id: String?): Boolean {
+                        val shows = xmltv.byId[id] ?: return false
+                        byUrl[channel.url] = shows
+                        xmltv.logoById[id]?.let { logos.putIfAbsent(channel.url, it) }
+                        return true
+                    }
+                    for (channel in listed) {
+                        if (channel.url in byUrl) continue
+                        read.any { attach(channel, it, it.idForId(channel.guideId)) } ||
+                            read.any { attach(channel, it, it.idForName(channel.guideName, channel.name)) }
                     }
                 }
 

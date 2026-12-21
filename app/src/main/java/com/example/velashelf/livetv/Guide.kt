@@ -44,18 +44,28 @@ class XmltvGuide(
     val logoById: Map<String, String> = emptyMap(),
     /** [GuideMatch.base] of each channel id → a channel id with programmes ("cnn.us" → "cnn.us@east"). */
     val idByBase: Map<String, String> = emptyMap(),
+    /** [GuideMatch.exactName] of each display name → channel id. */
+    val idByExactName: Map<String, String> = emptyMap(),
 ) {
-    /**
-     * The guide's id for a playlist channel: its tvg-id as written (any case), then the same id
-     * without its feed (the part after @), then its tvg-name, then the name it shows.
-     */
-    fun idFor(guideId: String?, guideName: String?, name: String): String? {
-        val id = guideId?.let(GuideMatch::id)
-        return id?.takeIf { it in byId }
-            ?: id?.let { idByBase[GuideMatch.base(it)] }
-            ?: guideName?.let { idByName[GuideMatch.name(it)] }
-            ?: idByName[GuideMatch.name(name)]
+    /** The guide's id for a playlist channel by its tvg-id: as written (any case), then without its feed (after @). */
+    fun idForId(guideId: String?): String? {
+        val id = guideId?.let(GuideMatch::id) ?: return null
+        return id.takeIf { it in byId } ?: idByBase[GuideMatch.base(id)]
     }
+
+    /**
+     * The guide's id for a playlist channel by name: its tvg-name, then the name it shows, each
+     * exactly (any case) before simplified, so "Fox (West)" finds Fox West rather than plain Fox.
+     */
+    fun idForName(guideName: String?, name: String): String? {
+        val names = listOfNotNull(guideName, name)
+        return names.firstNotNullOfOrNull { idByExactName[GuideMatch.exactName(it)] }
+            ?: names.firstNotNullOfOrNull { idByName[GuideMatch.name(it)] }
+    }
+
+    /** By tvg-id, then by name. */
+    fun idFor(guideId: String?, guideName: String?, name: String): String? =
+        idForId(guideId) ?: idForName(guideName, name)
 }
 
 /**
@@ -64,7 +74,9 @@ class XmltvGuide(
  * ("CNN HD", "BBC One (720p) [Geo-blocked]") the guide doesn't.
  */
 object GuideMatch {
-    private val BRACKETS = Regex("""\([^)]*\)|\[[^\]]*]""")
+    private val BRACKETS = Regex("""\(([^)]*)\)|\[([^\]]*)]""")
+    // A feed's region in brackets is part of the channel: Fox (East) and Fox (West) differ by hours.
+    private val REGIONS = Regex("""\b(?:east|west|pacific|mountain|central|atlantic)\b""")
     private val TAGS = Regex("""\b(?:hd|fhd|uhd|sd|hq|4k|8k|hevc|h\.?265|h\.?264|\d{3,4}[pi]|50fps|60fps)\b""")
     private val SEPARATORS = Regex("""[^\p{L}\p{N}+&]+""")
 
@@ -73,10 +85,20 @@ object GuideMatch {
     /** An id without its feed: "cnn.us@east" → "cnn.us". */
     fun base(id: String): String = id.substringBefore('@')
 
-    /** A name reduced to what both sides share: lower case, no brackets, quality tags or punctuation. */
+    /** A name as written, only in lower case and trimmed. */
+    fun exactName(raw: String): String = raw.trim().lowercase()
+
+    /**
+     * A name reduced to what both sides share: lower case, no quality tags or punctuation, and
+     * no brackets unless they hold a feed's region ("Fox (West)" → "fox west").
+     */
     fun name(raw: String): String {
         val lower = raw.lowercase()
-        val cleaned = lower.replace(BRACKETS, " ").replace(TAGS, " ").replace(SEPARATORS, " ").trim()
+        val unbracketed = lower.replace(BRACKETS) { m ->
+            val inside = m.groupValues[1].ifEmpty { m.groupValues[2] }
+            if (REGIONS.containsMatchIn(inside)) " $inside " else " "
+        }
+        val cleaned = unbracketed.replace(TAGS, " ").replace(SEPARATORS, " ").trim()
         // A name that was nothing but tags ("HD") stays as it was rather than matching everything empty.
         return cleaned.ifEmpty { lower.trim() }
     }
@@ -187,9 +209,11 @@ object GuideSources {
 
         val byId = HashMap<String, MutableList<Programme>>()
         val idByName = HashMap<String, String>()
+        val idByExactName = HashMap<String, String>()
         val idByBase = HashMap<String, String>()
         val logoById = HashMap<String, String>()
         val wantedNames = names.mapTo(HashSet()) { GuideMatch.name(it) }
+        val wantedExactNames = names.mapTo(HashSet()) { GuideMatch.exactName(it) }
         val wanted = ids.mapTo(HashSet()) { GuideMatch.id(it) }
         val wantedBases = wanted.mapTo(HashSet()) { GuideMatch.base(it) }
         fun isWanted(id: String) = id in wanted || GuideMatch.base(id) in wantedBases
@@ -215,10 +239,13 @@ object GuideSources {
                     "channel" -> channelId = parser.getAttributeValue(null, "id")?.let(GuideMatch::id)
                     "display-name" -> {
                         val id = channelId
-                        val name = GuideMatch.name(parser.nextText())
+                        val text = parser.nextText()
+                        val name = GuideMatch.name(text)
+                        val exact = GuideMatch.exactName(text)
                         if (id != null && name.isNotEmpty()) {
                             if (name !in idByName) idByName[name] = id
-                            if (name in wantedNames) wanted += id
+                            if (exact !in idByExactName) idByExactName[exact] = id
+                            if (name in wantedNames || exact in wantedExactNames) wanted += id
                         }
                     }
                     "programme" -> {
@@ -288,7 +315,7 @@ object GuideSources {
                 if (base !in idByBase) idByBase[base] = id
             }
         }
-        return XmltvGuide(guide, idByName, logoById, idByBase)
+        return XmltvGuide(guide, idByName, logoById, idByBase, idByExactName)
     }
 
     private const val OPEN_ENDED_LOOKBACK_MS = 24 * 60 * 60_000L

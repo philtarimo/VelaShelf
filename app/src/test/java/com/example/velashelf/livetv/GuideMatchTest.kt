@@ -87,6 +87,48 @@ class GuideMatchTest {
         assertNull(g.idFor(null, null, "Fox News"))
     }
 
+    private val foxGuide = """
+        <tv>
+          <channel id="fox.east"><display-name>Fox (East)</display-name></channel>
+          <channel id="fox.west"><display-name>Fox (West)</display-name></channel>
+          <programme channel="fox.east" start="20261216113000 +0000" stop="20261216123000 +0000"><title>East Show</title></programme>
+          <programme channel="fox.west" start="20261216113000 +0000" stop="20261216123000 +0000"><title>West Show</title></programme>
+        </tv>
+    """.trimIndent()
+
+    @Test fun regionsInBracketsAreKept() {
+        assertEquals("fox west", GuideMatch.name("Fox (West) HD"))
+        assertEquals("fox", GuideMatch.name("Fox (1080p)"))
+    }
+
+    @Test fun eastAndWestFeedsGetTheirOwnSchedules() {
+        val g = guide(foxGuide, names = setOf("Fox (West)", "Fox (East) HD"))
+        assertEquals("West Show", g.byId[g.idFor(null, null, "Fox (West)")]?.single()?.title)
+        assertEquals("East Show", g.byId[g.idFor(null, null, "Fox (East) HD")]?.single()?.title)
+    }
+
+    @Test fun anExactNameBeatsASimplifiedOne() {
+        val g = guide(
+            """
+            <tv>
+              <channel id="a"><display-name>Sky News</display-name></channel>
+              <channel id="b"><display-name>Sky News HD</display-name></channel>
+              <programme channel="a" start="20261216113000 +0000" stop="20261216123000 +0000"><title>A</title></programme>
+              <programme channel="b" start="20261216113000 +0000" stop="20261216123000 +0000"><title>B</title></programme>
+            </tv>
+            """.trimIndent(),
+            names = setOf("Sky News HD"),
+        )
+        assertEquals("b", g.idFor(null, null, "Sky News HD"))
+    }
+
+    @Test fun idAndNameMatchingAreSeparate() {
+        val g = guide(cnnGuide, ids = setOf("CNN.us"), names = setOf("CNN"))
+        assertEquals("cnn.us@east", g.idForId("CNN.us"))
+        assertNull(g.idForId("Other.us"))
+        assertEquals("cnn.us@east", g.idForName(null, "CNN"))
+    }
+
     @Test fun showsWithoutStopTimesEndWhenTheNextStarts() {
         val g = guide(
             """

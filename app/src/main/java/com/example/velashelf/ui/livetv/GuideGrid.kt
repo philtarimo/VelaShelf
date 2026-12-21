@@ -28,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +48,7 @@ import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import kotlinx.coroutines.launch
 import com.example.velashelf.livetv.Channel
 import com.example.velashelf.livetv.Programme
 import com.example.velashelf.ui.components.GlassButton
@@ -131,12 +133,6 @@ internal fun GuideGrid(
     val ordered = remember(channels, shownFavorites) {
         channels.filter { it.url in shownFavorites } + channels.filter { it.url !in shownFavorites }
     }
-    // Called as focus lands on [channel]: catches the order up, unless it's the channel just changed.
-    fun settleOrder(channel: Channel) {
-        if (shownFavorites == favorites) return
-        val changed = (shownFavorites - favorites) + (favorites - shownFavorites)
-        if (channel.url !in changed) shownFavorites = favorites
-    }
     val currentRow = ordered.indexOfFirst { it.url == currentUrl }.coerceAtLeast(0)
 
     val scroll = rememberScrollState()
@@ -146,6 +142,26 @@ internal fun GuideGrid(
     var focusedCell by remember { mutableStateOf<GuideCell?>(null) }
     var options by remember { mutableStateOf<Channel?>(null) }
     LaunchedEffect(Unit) { startFocus.requestFocusSafely() }
+    val reorderScope = rememberCoroutineScope()
+    // Called as focus lands on [channel]: catches the order up, unless it's the channel just changed.
+    // The row being focused stays at the same height on screen: left alone, the list would keep
+    // whichever row was at its top in view, and when that's the one moving it would follow it away.
+    fun settleOrder(channel: Channel) {
+        if (shownFavorites == favorites) return
+        val changed = (shownFavorites - favorites) + (favorites - shownFavorites)
+        if (channel.url in changed) return
+        val layout = listState.layoutInfo
+        val row = layout.visibleItemsInfo.firstOrNull { it.key == channel.url }
+        shownFavorites = favorites
+        if (row == null) return
+        // Held where it is, but never partly off screen: at an edge, the list would have been
+        // scrolling it into view for this same press.
+        val lastFit = (layout.viewportEndOffset - layout.afterContentPadding - row.size).coerceAtLeast(0)
+        val offset = row.offset.coerceIn(0, lastFit)
+        val newOrder = channels.filter { it.url in favorites } + channels.filter { it.url !in favorites }
+        val index = newOrder.indexOfFirst { it.url == channel.url }
+        if (index >= 0) reorderScope.launch { listState.scrollToItem(index, -offset) }
+    }
 
     Column(
         Modifier
