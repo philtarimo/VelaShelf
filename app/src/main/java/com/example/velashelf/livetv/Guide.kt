@@ -32,13 +32,55 @@ fun List<Programme>.nowAndNext(time: Long): Pair<Programme?, Programme?> {
     return null to firstOrNull { it.start > time }
 }
 
-/** Programmes parsed from an XMLTV file: by XMLTV channel id, plus a display-name → id lookup. */
+/**
+ * Programmes parsed from an XMLTV file, by XMLTV channel id in lower case ([GuideMatch.id]),
+ * with lookups to find a playlist channel's id by its feed-less id or its name.
+ */
 class XmltvGuide(
     val byId: Map<String, List<Programme>>,
+    /** [GuideMatch.name] of each display name → channel id. */
     val idByName: Map<String, String>,
-    /** Channel logos by XMLTV channel id. */
+    /** Channel logos by channel id. */
     val logoById: Map<String, String> = emptyMap(),
-)
+    /** [GuideMatch.base] of each channel id → a channel id with programmes ("cnn.us" → "cnn.us@east"). */
+    val idByBase: Map<String, String> = emptyMap(),
+) {
+    /**
+     * The guide's id for a playlist channel: its tvg-id as written (any case), then the same id
+     * without its feed (the part after @), then its tvg-name, then the name it shows.
+     */
+    fun idFor(guideId: String?, guideName: String?, name: String): String? {
+        val id = guideId?.let(GuideMatch::id)
+        return id?.takeIf { it in byId }
+            ?: id?.let { idByBase[GuideMatch.base(it)] }
+            ?: guideName?.let { idByName[GuideMatch.name(it)] }
+            ?: idByName[GuideMatch.name(name)]
+    }
+}
+
+/**
+ * How playlist channels are matched to guide channels. Playlists and guides rarely agree exactly:
+ * ids differ in case or carry a feed ("CNN.us@East"), and names carry quality tags and notes
+ * ("CNN HD", "BBC One (720p) [Geo-blocked]") the guide doesn't.
+ */
+object GuideMatch {
+    private val BRACKETS = Regex("""\([^)]*\)|\[[^\]]*]""")
+    private val TAGS = Regex("""\b(?:hd|fhd|uhd|sd|hq|4k|8k|hevc|h\.?265|h\.?264|\d{3,4}[pi]|50fps|60fps)\b""")
+    private val SEPARATORS = Regex("""[^\p{L}\p{N}+&]+""")
+
+    fun id(raw: String): String = raw.trim().lowercase()
+
+    /** An id without its feed: "cnn.us@east" → "cnn.us". */
+    fun base(id: String): String = id.substringBefore('@')
+
+    /** A name reduced to what both sides share: lower case, no brackets, quality tags or punctuation. */
+    fun name(raw: String): String {
+        val lower = raw.lowercase()
+        val cleaned = lower.replace(BRACKETS, " ").replace(TAGS, " ").replace(SEPARATORS, " ").trim()
+        // A name that was nothing but tags ("HD") stays as it was rather than matching everything empty.
+        return cleaned.ifEmpty { lower.trim() }
+    }
+}
 
 /** An HDHomeRun guide: shows and logos, both by channel number. */
 class HdHomeRunGuide(val byNumber: Map<String, List<Programme>>, val logoByNumber: Map<String, String>)
@@ -88,7 +130,8 @@ object GuideSources {
 
     /**
      * Reads an XMLTV file (plain or gzipped), keeping only shows in the next 12 hours for channels
-     * whose id is in [ids] or whose display name (lower-case) is in [names].
+     * whose tvg-id is in [ids] or whose tvg-name or name is in [names] (as written: matching
+     * loosens both, see [GuideMatch]).
      */
     suspend fun fetchXmltv(url: String, ids: Set<String>, names: Set<String>): XmltvGuide =
         withContext(Dispatchers.IO) {
@@ -127,15 +170,31 @@ object GuideSources {
         return base - offset
     }
 
-    internal fun parseXmltv(stream: InputStream, ids: Set<String>, names: Set<String>, now: Long): XmltvGuide {
+    internal fun parseXmltv(
+        stream: InputStream,
+        ids: Set<String>,
+        names: Set<String>,
+        now: Long,
+        // Android's own; tests pass a plain kXML one, the parser Android's is built on.
+        parser: XmlPullParser = Xml.newPullParser(),
+    ): XmltvGuide {
         val until = now + WINDOW_MS
+        // A show without a stop time ends when the next one starts, so those are kept from a day
+        // back (one may still be on) and closed off once the whole file is read.
+        val openFrom = now - OPEN_ENDED_LOOKBACK_MS
         val utc = SimpleDateFormat("yyyyMMddHHmmss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
         fun time(text: String?): Long = xmltvTime(text, utc)
 
         val byId = HashMap<String, MutableList<Programme>>()
         val idByName = HashMap<String, String>()
+        val idByBase = HashMap<String, String>()
         val logoById = HashMap<String, String>()
-        val wanted = HashSet(ids)
+        val wantedNames = names.mapTo(HashSet()) { GuideMatch.name(it) }
+        val wanted = ids.mapTo(HashSet()) { GuideMatch.id(it) }
+        val wantedBases = wanted.mapTo(HashSet()) { GuideMatch.base(it) }
+        fun isWanted(id: String) = id in wanted || GuideMatch.base(id) in wantedBases
+        // The first start at or after the window, per channel: closes the last open-ended show in it.
+        val nextAfterWindow = HashMap<String, Long>()
         var kept = 0
 
         var channelId: String? = null
@@ -148,28 +207,32 @@ object GuideSources {
         var subtitle: String? = null
         var image: String? = null
 
-        val parser = Xml.newPullParser()
         parser.setInput(stream, null)
         var event = parser.eventType
         while (event != XmlPullParser.END_DOCUMENT) {
             if (event == XmlPullParser.START_TAG) {
                 when (parser.name) {
-                    "channel" -> channelId = parser.getAttributeValue(null, "id")
+                    "channel" -> channelId = parser.getAttributeValue(null, "id")?.let(GuideMatch::id)
                     "display-name" -> {
                         val id = channelId
-                        val name = parser.nextText().trim().lowercase()
+                        val name = GuideMatch.name(parser.nextText())
                         if (id != null && name.isNotEmpty()) {
                             if (name !in idByName) idByName[name] = id
-                            if (name in names) wanted += id
+                            if (name in wantedNames) wanted += id
                         }
                     }
                     "programme" -> {
                         inProgramme = true
-                        progChannel = parser.getAttributeValue(null, "channel").orEmpty()
+                        progChannel = GuideMatch.id(parser.getAttributeValue(null, "channel").orEmpty())
                         start = time(parser.getAttributeValue(null, "start"))
                         end = time(parser.getAttributeValue(null, "stop"))
-                        keep = progChannel in wanted && start > 0 && end > now && start < until &&
-                            kept < MAX_PROGRAMMES
+                        val wantedHere = start > 0 && isWanted(progChannel)
+                        if (wantedHere && start >= until) {
+                            val seen = nextAfterWindow[progChannel]
+                            if (seen == null || start < seen) nextAfterWindow[progChannel] = start
+                        }
+                        val inWindow = start < until && (if (end > 0) end > now else start > openFrom)
+                        keep = wantedHere && inWindow && kept < MAX_PROGRAMMES
                         title = null
                         subtitle = null
                         image = null
@@ -182,7 +245,7 @@ object GuideSources {
                             src == null -> Unit
                             inProgramme -> if (keep && image == null) image = src
                             // Only for channels in the lineup: a big guide lists thousands.
-                            id != null && id in wanted -> if (id !in logoById) logoById[id] = src
+                            id != null && isWanted(id) -> if (id !in logoById) logoById[id] = src
                         }
                     }
                     "title" -> if (inProgramme && keep && title == null) title = parser.nextText().trim()
@@ -209,6 +272,25 @@ object GuideSources {
             }
             event = parser.next()
         }
-        return XmltvGuide(byId.mapValues { (_, list) -> list.sortedBy { it.start } }, idByName, logoById)
+
+        val guide = HashMap<String, List<Programme>>(byId.size)
+        for ((id, list) in byId) {
+            val sorted = list.sortedBy { it.start }
+            val closed = sorted.mapIndexed { i, show ->
+                if (show.end > show.start) return@mapIndexed show
+                // No stop time: until the next show, or the first one past the window, or half an hour.
+                val next = sorted.getOrNull(i + 1)?.start ?: nextAfterWindow[id] ?: (show.start + OPEN_ENDED_DEFAULT_MS)
+                show.copy(end = next)
+            }.filter { it.end > now && it.end > it.start }
+            if (closed.isNotEmpty()) {
+                guide[id] = closed
+                val base = GuideMatch.base(id)
+                if (base !in idByBase) idByBase[base] = id
+            }
+        }
+        return XmltvGuide(guide, idByName, logoById, idByBase)
     }
+
+    private const val OPEN_ENDED_LOOKBACK_MS = 24 * 60 * 60_000L
+    private const val OPEN_ENDED_DEFAULT_MS = 30 * 60_000L
 }

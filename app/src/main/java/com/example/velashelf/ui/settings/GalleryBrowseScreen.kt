@@ -206,7 +206,7 @@ fun GalleryBrowseScreen(
                 list == null -> Message("Finding pictures…")
                 list.isEmpty() -> Message(
                     when (tab) {
-                        GallerySource.FAVOURITES -> "No favourites yet. Open any picture in the other collections and choose Add to Favourites."
+                        GallerySource.FAVOURITES -> "No favorites yet. Open any picture in the other collections and choose Add to Favorites."
                         GallerySource.PHOTOS -> if (photosOnly) "No photos yet. Send some from your phone, or add them from this TV."
                         else "No photos yet. Add your own in Screensaver › My Photos."
                         else -> "Couldn't reach the collection. Check the TV's internet connection."
@@ -320,7 +320,7 @@ private fun PictureCard(
                     Box(
                         Modifier.align(Alignment.TopEnd).padding(8.dp).size(28.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)),
                         contentAlignment = Alignment.Center,
-                    ) { Icon(Icons.Filled.Star, contentDescription = "Favourite", tint = Color(0xFFFFD166), modifier = Modifier.size(18.dp)) }
+                    ) { Icon(Icons.Filled.Star, contentDescription = "Favorite", tint = Color(0xFFFFD166), modifier = Modifier.size(18.dp)) }
                 }
             }
         }
@@ -380,8 +380,8 @@ private fun PictureViewer(
                 GlassButton(
                     when {
                         saving -> "Saving…"
-                        favourite -> "Remove from Favourites"
-                        else -> "Add to Favourites"
+                        favourite -> "Remove from Favorites"
+                        else -> "Add to Favorites"
                     },
                     onClick = {
                         if (saving) return@GlassButton

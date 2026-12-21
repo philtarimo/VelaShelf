@@ -89,8 +89,8 @@ enum class AppsLayout(val title: String, val description: String) {
 
 /** How each app box is drawn. */
 enum class TileStyle(val title: String, val description: String) {
-    GLASS("Glass", "Frosted glass in the app's colour, with its icon, a soft shine and a light edge"),
-    COLOUR("Full Colour", "Edge-to-edge cards in each app's own banner art"),
+    GLASS("Glass", "Frosted glass in the app's color, with its icon, a soft shine and a light edge"),
+    COLOUR("Full Color", "Edge-to-edge cards in each app's own banner art"),
 }
 
 /** Outline of app icons on Glass boxes, in folders and in lists. */
@@ -141,7 +141,7 @@ enum class TopBarPosition(val title: String, val description: String) {
 
 /** What fills the top of Home behind the rows: pictures of what's highlighted, or just the wallpaper. */
 enum class BackdropMode(val title: String, val description: String) {
-    EVERYTHING("Everything", "The highlighted app's colour or show, the highlighted card's picture, and Live TV"),
+    EVERYTHING("Everything", "The highlighted app's color or show, the highlighted card's picture, and Live TV"),
     LIVE_TV("Live TV Only", "A muted live picture while Live TV is highlighted; the wallpaper otherwise"),
     OFF("Off", "Always the wallpaper. Lightest on slower TV boxes"),
 }
@@ -188,7 +188,7 @@ enum class Wallpaper(val title: String, val colors: List<Color>) {
     FOREST("Forest", listOf(Color(0xFF1F4A36), Color(0xFF10241C), Color(0xFF060B09))),
     EMBER("Ember", listOf(Color(0xFF6A3018), Color(0xFF2A1410), Color(0xFF0B0707))),
     /** Soft colours drifting slowly over a deep background (drawn by [FlowWallpaper]). */
-    FLOW("Flowing Colours", listOf(Color(0xFF15183A), Color(0xFF0C0E24), Color(0xFF06070F))),
+    FLOW("Flowing Colors", listOf(Color(0xFF15183A), Color(0xFF0C0E24), Color(0xFF06070F))),
     PHOTO("Your Photo", MIDNIGHT_COLORS),
     VIDEO("Your Video", MIDNIGHT_COLORS),
     DAILY("Picture of the Day", MIDNIGHT_COLORS),
@@ -264,7 +264,7 @@ enum class LookPreset(
         AppsLayout.CAROUSEL, TileStyle.COLOUR, Wallpaper.DAILY, ThemeMode.NIGHT, FocusZoom.BOLD, 50, HomeClock.HEADING, BackdropMode.EVERYTHING,
     ),
     GLASS(
-        "Glass", "Frosted glass boxes over slowly drifting colour",
+        "Glass", "Frosted glass boxes over slowly drifting color",
         AppsLayout.GRID, TileStyle.GLASS, Wallpaper.FLOW, ThemeMode.NIGHT, FocusZoom.STANDARD, 30, HomeClock.CORNER, BackdropMode.EVERYTHING,
     ),
     EASY(
@@ -283,14 +283,15 @@ enum class LookPreset(
 
     /**
      * This look applied to [look]. With [keepWallpaper] the viewer's own wallpaper stays, with its
-     * dim and blur (for someone who chose their own photo or video).
+     * dim (for someone who chose their own photo or video). Blur and Colours from Wallpaper are
+     * always the viewer's own.
      */
     fun applyTo(look: AppearancePrefs, keepWallpaper: Boolean = false): AppearancePrefs {
         val laidOut = look.copy(
             appsLayout = appsLayout, tileStyle = tileStyle, themeMode = themeMode,
-            focusZoom = focusZoom, homeClock = homeClock, backdrop = backdrop, matchWallpaper = true,
+            focusZoom = focusZoom, homeClock = homeClock, backdrop = backdrop,
         )
-        return if (keepWallpaper) laidOut else laidOut.copy(wallpaper = wallpaper, dim = dim, blur = 0)
+        return if (keepWallpaper) laidOut else laidOut.copy(wallpaper = wallpaper, dim = dim)
     }
 
     /** Whether [look] is this one as applied (the viewer hasn't changed its main parts since). */
@@ -413,12 +414,12 @@ enum class AmbientStyle(val title: String, val description: String) {
 
 enum class GallerySource(val title: String, val description: String) {
     MUSEUM("Famous Paintings", "Highlights of the Art Institute of Chicago, the Met in New York and the Cleveland Museum of Art"),
-    IMPRESSIONISTS("Impressionists", "Light and colour: Monet, Renoir, Pissarro, Sargent and their circle"),
+    IMPRESSIONISTS("Impressionists", "Light and color: Monet, Renoir, Pissarro, Sargent and their circle"),
     LANDSCAPES("Landscapes", "Mountains, rivers and open country"),
     JAPANESE_PRINTS("Japanese Prints", "Woodblock prints by Hokusai, Hiroshige and other masters, from three museums"),
     SPACE("Space", "Nebulas, galaxies and Earth from orbit, from NASA"),
     SEASONAL("Seasonal", "Paintings that follow the time of year: winter snow, spring flowers, summer seas, autumn"),
-    FAVOURITES("My Favourites", "Only the pictures you've starred in Browse the Gallery"),
+    FAVOURITES("My Favorites", "Only the pictures you've starred in Browse the Gallery"),
     PHOTOS("My Photos", "Your own photos, added from this TV or sent from your phone"),
     WALLPAPER("Your Wallpaper", "The picture you chose for Home"),
 }

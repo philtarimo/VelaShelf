@@ -78,10 +78,10 @@ fun AppearanceScreen(
                 describe = { it.description },
             )
             ToggleRow(
-                "Colours from Wallpaper",
+                "Colors from Wallpaper",
                 look.matchWallpaper,
                 { on -> vm.updateLook { it.copy(matchWallpaper = on) } },
-                subtitle = "Tints focus glow, panels and highlights with a colour picked from your wallpaper",
+                subtitle = "Tints focus glow, panels and highlights with a color picked from your wallpaper",
             )
         }
 
@@ -143,7 +143,7 @@ fun AppearanceScreen(
             )
             OptionRow("Icon Shape", IconShape.entries, look.iconShape, { it.title }, { s -> vm.updateLook { it.copy(iconShape = s) } })
             Text(
-                "Shapes app icons on Glass boxes, on cards for phone apps, in folders and in lists. Full Colour boxes of TV apps show the app's own banner, so those don't change.",
+                "Shapes app icons on Glass boxes, on cards for phone apps, in folders and in lists. Full Color boxes of TV apps show the app's own banner, so those don't change.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = TextSecondary,
                 modifier = Modifier.fillMaxWidth(),
@@ -176,7 +176,7 @@ fun AppearanceScreen(
                     },
                     subtitle = when (wallpaper) {
                         Wallpaper.PHOTO, Wallpaper.VIDEO -> if (pickerMissing) "No file picker app was found on this device" else "From this device or a connected drive"
-                        Wallpaper.FLOW -> "Soft colours drifting slowly behind Home"
+                        Wallpaper.FLOW -> "Soft colors drifting slowly behind Home"
                         Wallpaper.DAILY -> "A different featured photo from Wikimedia Commons"
                         Wallpaper.SUBREDDIT -> if (look.subreddit.equals(DEFAULT_SUBREDDIT, ignoreCase = true)) "Nature photos from Reddit" else "Top pictures from r/${look.subreddit}"
                         else -> null

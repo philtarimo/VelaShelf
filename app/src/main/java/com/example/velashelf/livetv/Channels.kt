@@ -14,6 +14,8 @@ data class Channel(
     val source: ChannelSource,
     /** The channel's id in its playlist's programme guide (tvg-id), when it has one. */
     val guideId: String? = null,
+    /** The channel's name for the guide (tvg-name), often cleaner than its shown name. */
+    val guideName: String? = null,
     /** Audio codec the tuner reports (e.g. "AC3", "AC4"), when it reports one. */
     val audioCodec: String? = null,
     /** The channel's logo from its playlist (tvg-logo), when it has one. */
@@ -70,12 +72,14 @@ object ChannelSources {
         var pendingName: String? = null
         var pendingNumber: String? = null
         var pendingId: String? = null
+        var pendingGuideName: String? = null
         var pendingLogo: String? = null
         var guideUrls: List<String> = emptyList()
         val chnoRegex = Regex("""tvg-chno="([^"]*)"""")
         val idRegex = Regex("""tvg-id="([^"]*)"""")
+        val tvgNameRegex = Regex("""tvg-name="([^"]*)"""")
         val logoRegex = Regex("""tvg-logo="([^"]*)"""")
-        val guideRegex = Regex("""(?:url-tvg|x-tvg-url)="([^"]*)"""")
+        val guideRegex = Regex("""(?:url-tvg|x-tvg-url|tvg-url)="([^"]*)"""")
         text.lineSequence().map { it.trim() }.forEach { line ->
             when {
                 line.isEmpty() -> Unit
@@ -86,9 +90,10 @@ object ChannelSources {
                         .orEmpty()
                 }
                 line.startsWith("#EXTINF", ignoreCase = true) -> {
-                    pendingName = line.substringAfterLast(',', "").trim().ifEmpty { null }
+                    pendingName = extinfName(line)
                     pendingNumber = chnoRegex.find(line)?.groupValues?.get(1)?.trim()?.ifEmpty { null }
                     pendingId = idRegex.find(line)?.groupValues?.get(1)?.trim()?.ifEmpty { null }
+                    pendingGuideName = tvgNameRegex.find(line)?.groupValues?.get(1)?.trim()?.ifEmpty { null }
                     pendingLogo = logoRegex.find(line)?.groupValues?.get(1)?.trim()?.takeIf { it.startsWith("http") }
                 }
                 line.startsWith("#") -> Unit
@@ -99,16 +104,34 @@ object ChannelSources {
                         url = line,
                         source = ChannelSource.PLAYLIST,
                         guideId = pendingId,
+                        guideName = pendingGuideName,
                         logo = pendingLogo,
                     )
                     pendingName = null
                     pendingLogo = null
                     pendingNumber = null
                     pendingId = null
+                    pendingGuideName = null
                 }
             }
         }
         return Playlist(channels, guideUrls)
+    }
+
+    /**
+     * The channel name on an #EXTINF line: everything after the first comma outside the quoted
+     * attributes, so a name with its own comma ("News, Weather & Traffic") stays whole and a comma
+     * inside an attribute (group-title="News, Sports") isn't taken for the start of the name.
+     */
+    internal fun extinfName(line: String): String? {
+        var quoted = false
+        for (i in line.indices) {
+            when (line[i]) {
+                '"' -> quoted = !quoted
+                ',' -> if (!quoted) return line.substring(i + 1).trim().ifEmpty { null }
+            }
+        }
+        return null
     }
 
     /**

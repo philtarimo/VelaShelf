@@ -317,7 +317,7 @@ fun SystemSettingsScreen(
             }
         }
         if (uninstallCancelled) {
-            SettingsSection("The Uninstall Was Cancelled") {
+            SettingsSection("The Uninstall Was Canceled") {
                 GlassRow(
                     title = "Switch the Stock Home Screen Off Again",
                     subtitle = "It was switched back on in case VelaShelf was removed",

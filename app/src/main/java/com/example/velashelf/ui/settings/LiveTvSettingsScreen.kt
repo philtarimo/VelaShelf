@@ -619,7 +619,7 @@ private fun EditSourceDialog(
                     value = guide,
                     onValueChange = { guide = it.trim() },
                     placeholder = "Empty: the guide the playlist names, if any",
-                    label = "Programme guide (EPG / XMLTV) address (optional)",
+                    label = "Program guide (EPG / XMLTV) address (optional)",
                     keyboardType = KeyboardType.Uri,
                     modifier = Modifier.fillMaxWidth().focusRequester(guideBox),
                 )
@@ -632,7 +632,7 @@ private fun EditSourceDialog(
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 GlassButton("Save", onClick = { onSave(name, url, if (guideShown) guide else "") }, enabled = valid)
                 if (stream == null && !guideShown) {
-                    GlassButton("Add Programme Guide (optional)", onClick = { guideShown = true }, icon = Icons.Filled.Add)
+                    GlassButton("Add Program Guide (optional)", onClick = { guideShown = true }, icon = Icons.Filled.Add)
                 }
                 GlassButton("Cancel", onClick = onDismiss)
             }

@@ -215,14 +215,13 @@ class LiveTvRepository(
                 val listed = channels.filter { it.source == ChannelSource.PLAYLIST }
                 if (listed.isNotEmpty()) {
                     val ids = listed.mapNotNull { it.guideId }.toSet()
-                    val names = listed.map { it.name.lowercase() }.toSet()
+                    val names = listed.flatMap { listOfNotNull(it.name, it.guideName) }.toSet()
                     for (url in guideUrls) {
                         runCatching { GuideSources.fetchXmltv(url, ids, names) }
                             .onSuccess { xmltv ->
                                 for (channel in listed) {
                                     if (channel.url in byUrl) continue
-                                    val id = channel.guideId?.takeIf { it in xmltv.byId }
-                                        ?: xmltv.idByName[channel.name.lowercase()]
+                                    val id = xmltv.idFor(channel.guideId, channel.guideName, channel.name)
                                     xmltv.byId[id]?.let { byUrl[channel.url] = it }
                                     xmltv.logoById[id]?.let { logos.putIfAbsent(channel.url, it) }
                                 }

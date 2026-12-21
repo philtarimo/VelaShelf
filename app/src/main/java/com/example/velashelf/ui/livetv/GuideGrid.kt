@@ -124,9 +124,18 @@ internal fun GuideGrid(
         val rounded = (last + SLOT_MS - 1) / SLOT_MS * SLOT_MS
         rounded.coerceIn(from + 3 * HOUR_MS, from + 12 * HOUR_MS)
     }
-    // Starred channels first, each group in channel order.
-    val ordered = remember(channels, favorites) {
-        channels.filter { it.url in favorites } + channels.filter { it.url !in favorites }
+    // Starred channels first, each group in channel order. Starring or un-starring a channel shows
+    // its star at once, but it only moves once focus goes to another channel: moving it while it
+    // has focus would carry focus off to the top, away from the channels still to be starred.
+    var shownFavorites by remember { mutableStateOf(favorites) }
+    val ordered = remember(channels, shownFavorites) {
+        channels.filter { it.url in shownFavorites } + channels.filter { it.url !in shownFavorites }
+    }
+    // Called as focus lands on [channel]: catches the order up, unless it's the channel just changed.
+    fun settleOrder(channel: Channel) {
+        if (shownFavorites == favorites) return
+        val changed = (shownFavorites - favorites) + (favorites - shownFavorites)
+        if (channel.url !in changed) shownFavorites = favorites
     }
     val currentRow = ordered.indexOfFirst { it.url == currentUrl }.coerceAtLeast(0)
 
@@ -223,6 +232,7 @@ internal fun GuideGrid(
                         onClick = { onSelect(channel) },
                         onLongClick = { options = channel },
                         onFocused = {
+                            settleOrder(channel)
                             focusedChannel = channel
                             focusedCell = cells.getOrNull(startIndex)
                         },
@@ -244,6 +254,7 @@ internal fun GuideGrid(
                                     onClick = { onSelect(channel) },
                                     onLongClick = { options = channel },
                                     onFocused = {
+                                        settleOrder(channel)
                                         focusedChannel = channel
                                         focusedCell = cell
                                     },
@@ -392,7 +403,11 @@ internal fun ChannelOptionsDialog(
     GlassDialog(
         title = listOf(channel.number, channel.name).filter { it.isNotBlank() }.joinToString("  "),
         onDismiss = onDismiss,
-        message = if (favorite) "In your favorites, at the top of the guide." else "Favorites sit at the top of the guide and come first when you surf.",
+        message = if (favorite) {
+            "In your favorites, at the top of the guide."
+        } else {
+            "Favorites sit at the top of the guide and come first when you surf."
+        },
         width = 640,
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

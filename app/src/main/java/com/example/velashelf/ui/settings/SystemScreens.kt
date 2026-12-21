@@ -194,7 +194,7 @@ fun AmbientScreen(vm: LauncherViewModel, onBrowse: () -> Unit = {}, onMyPhotos: 
             )
             ShortcutCard(
                 "Browse the Gallery",
-                "Every collection's pictures · star your favourites",
+                "Every collection's pictures · star your favorites",
                 Icons.Filled.Star,
                 {
                     lastAmbientCard = 1

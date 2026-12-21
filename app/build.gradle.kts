@@ -157,6 +157,8 @@ dependencies {
     testImplementation(libs.junit)
     // Android's own org.json is only a stub in unit tests; the backup format needs the real one.
     testImplementation(libs.json)
+    // A plain XML pull parser for the guide tests (Android's own isn't there off the device).
+    testImplementation("net.sf.kxml:kxml2:2.3.0")
     testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

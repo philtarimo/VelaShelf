@@ -184,7 +184,7 @@ fun ViewersScreen(vm: LauncherViewModel) {
                             if (family.parentPin == null) " Set a parent PIN too, so they can't simply switch back." else ""
                     }
                 })
-                add(MenuAction("Change Colour", Icons.Filled.Settings) {
+                add(MenuAction("Change Color", Icons.Filled.Settings) {
                     menuFor = null
                     vm.updateProfile(profile.id) { it.copy(color = (it.color + 1) % LauncherViewModel.PROFILE_COLORS) }
                 })
@@ -310,7 +310,7 @@ fun RemoteShortcutsScreen(vm: LauncherViewModel) {
 
     SettingsPage(
         "Remote Shortcuts",
-        "Give spare remote buttons (colour keys, a bookmark or app button, Info…) a job: open an app, Live TV, the Quick Shelf or Ambient, from inside any app.",
+        "Give spare remote buttons (color keys, a bookmark or app button, Info…) a job: open an app, Live TV, the Quick Shelf or Ambient, from inside any app.",
     ) { first ->
         SettingsSection("Service") {
             ActionRow(

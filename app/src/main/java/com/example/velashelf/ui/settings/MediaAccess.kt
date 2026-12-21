@@ -118,7 +118,7 @@ internal fun MediaBlockedRow(state: MediaAccessState) {
 
 /** What to tell someone whose Notification access switch is greyed out. */
 const val MEDIA_BLOCKED_HELP =
-    "If VelaShelf Now Playing is greyed out in Notification access, Android is blocking it because VelaShelf was installed " +
+    "If VelaShelf Now Playing is grayed out in Notification access, Android is blocking it because VelaShelf was installed " +
         "from a file. Open App Info and choose Allow restricted settings, then try again. If your TV has no such option, install " +
         "VelaShelf Setup from the VelaShelf download page and let it reinstall VelaShelf; then the switch can be turned on."
 

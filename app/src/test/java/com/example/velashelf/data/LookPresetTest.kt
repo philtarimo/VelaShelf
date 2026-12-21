@@ -17,6 +17,8 @@ class LookPresetTest {
         largerText = true,
         reduceMotion = true,
         boldFocus = true,
+        matchWallpaper = false,
+        blur = 2,
     )
 
     @Test
@@ -44,6 +46,8 @@ class LookPresetTest {
             assertEquals(mine.largerText, look.largerText)
             assertEquals(mine.reduceMotion, look.reduceMotion)
             assertEquals(mine.boldFocus, look.boldFocus)
+            assertEquals(mine.matchWallpaper, look.matchWallpaper)
+            assertEquals(mine.blur, look.blur)
         }
     }
 

@@ -103,7 +103,7 @@ input.f{width:100%;box-sizing:border-box;font-size:17px;padding:14px;border-radi
 <label for="url" id="urlLabel">Playlist address</label>
 <input id="url" class="f" type="url" maxlength="2048" placeholder="https://…/playlist.m3u" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
 <div id="guideBox">
-<label for="guide">Programme guide (EPG) address (optional)</label>
+<label for="guide">Program guide (EPG) address (optional)</label>
 <input id="guide" class="f" type="url" maxlength="2048" placeholder="Leave empty to use the guide the playlist names" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
 </div>
 <button class="btn" id="add" type="submit">Add to TV</button>
