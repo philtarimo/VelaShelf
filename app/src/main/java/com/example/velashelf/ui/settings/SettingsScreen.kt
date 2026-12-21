@@ -354,7 +354,7 @@ fun SystemSettingsScreen(
             )
             GlassRow(
                 title = "Run Setup Again",
-                subtitle = "Name, favorites, weather, home app and media access, one page each",
+                subtitle = "Name, favorites, weather, home app, media access and a look, one page each",
                 icon = Icons.Filled.Home,
                 onClick = onRunSetup,
                 modifier = Modifier.fillMaxWidth(),

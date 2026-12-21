@@ -241,6 +241,56 @@ data class AppearancePrefs(
     val boldFocus: Boolean = false,
 )
 
+/**
+ * A ready-made look: several Appearance settings chosen to go together, applied at once (in
+ * Setup, or Appearance › Ready-Made Looks). It sets only how Home is laid out and drawn; the
+ * viewer's own photo, video, icon pack, sounds and accessibility choices are kept, and every
+ * setting stays changeable afterwards.
+ */
+enum class LookPreset(
+    val title: String,
+    val description: String,
+    val appsLayout: AppsLayout,
+    val tileStyle: TileStyle,
+    val wallpaper: Wallpaper,
+    val themeMode: ThemeMode,
+    val focusZoom: FocusZoom,
+    val dim: Int,
+    val homeClock: HomeClock,
+    val backdrop: BackdropMode,
+) {
+    CINEMA(
+        "Cinema", "One row of big cards over a new photo every day",
+        AppsLayout.CAROUSEL, TileStyle.COLOUR, Wallpaper.DAILY, ThemeMode.NIGHT, FocusZoom.BOLD, 50, HomeClock.HEADING, BackdropMode.EVERYTHING,
+    ),
+    GLASS(
+        "Glass", "Frosted glass boxes over slowly drifting colour",
+        AppsLayout.GRID, TileStyle.GLASS, Wallpaper.FLOW, ThemeMode.NIGHT, FocusZoom.STANDARD, 30, HomeClock.CORNER, BackdropMode.EVERYTHING,
+    ),
+    EASY(
+        "Easy View", "Three large cards per row, easy to see from the sofa",
+        AppsLayout.LARGE, TileStyle.COLOUR, Wallpaper.OCEAN, ThemeMode.NIGHT, FocusZoom.BOLD, 40, HomeClock.HEADING, BackdropMode.EVERYTHING,
+    ),
+    MINIMAL(
+        "Minimal", "Small cards on a plain dark background; quickest on slower boxes",
+        AppsLayout.COMPACT, TileStyle.COLOUR, Wallpaper.MIDNIGHT, ThemeMode.NIGHT, FocusZoom.GENTLE, 45, HomeClock.CORNER, BackdropMode.OFF,
+    ),
+    DAYLIGHT(
+        "Daylight", "Bright glass and dark text over a daily photo, for sunny rooms",
+        AppsLayout.GRID, TileStyle.GLASS, Wallpaper.DAILY, ThemeMode.DAYLIGHT, FocusZoom.STANDARD, 35, HomeClock.CORNER, BackdropMode.EVERYTHING,
+    ),
+    ;
+
+    fun applyTo(look: AppearancePrefs) = look.copy(
+        appsLayout = appsLayout, tileStyle = tileStyle, wallpaper = wallpaper, themeMode = themeMode,
+        focusZoom = focusZoom, dim = dim, homeClock = homeClock, backdrop = backdrop, blur = 0, matchWallpaper = true,
+    )
+
+    /** Whether [look] is this one as applied (the viewer hasn't changed its main parts since). */
+    fun matches(look: AppearancePrefs) = look.appsLayout == appsLayout && look.tileStyle == tileStyle &&
+        look.wallpaper == wallpaper && look.themeMode == themeMode
+}
+
 /** The rows Home can show, in the order the user picked. */
 enum class HomeRow(val title: String, val description: String) {
     FAVORITES("Favorites", "Your pinned apps"),

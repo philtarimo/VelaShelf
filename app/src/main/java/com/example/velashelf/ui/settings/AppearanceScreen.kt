@@ -67,12 +67,15 @@ fun AppearanceScreen(
     val packs = remember { listOf<IconPackInfo?>(null) + vm.iconPacks() }
 
     SettingsPage("Appearance", "Changes apply to the Home Screen right away, for the current viewer.") { first ->
+        // Several settings at once, to start from; each can still be changed below.
+        SettingsSection("Ready-Made Looks") {
+            LookPicker(look, { preset -> vm.updateLook { preset.applyTo(it) } }, firstFocus = first)
+        }
         SettingsSection("Theme") {
             OptionRow(
                 "Look", ThemeMode.entries, look.themeMode, { it.title },
                 onPick = { m -> vm.updateLook { it.copy(themeMode = m) } },
                 describe = { it.description },
-                modifier = Modifier.focusRequester(first),
             )
             ToggleRow(
                 "Colours from Wallpaper",

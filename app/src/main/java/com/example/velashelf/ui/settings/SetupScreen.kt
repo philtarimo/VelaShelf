@@ -71,7 +71,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.example.velashelf.remote.RemoteKeyService
 import com.example.velashelf.remote.HomeTakeover
 
-private enum class Step { WELCOME, NAME, FAVORITES, WEATHER, HOME_APP, MEDIA, DONE }
+private enum class Step { WELCOME, NAME, FAVORITES, WEATHER, HOME_APP, MEDIA, LOOK, DONE }
 
 /**
  * The first time VelaShelf starts: a few quiet pages, one choice each, that set up what Home
@@ -106,6 +106,7 @@ fun SetupScreen(vm: LauncherViewModel, onFinish: () -> Unit) {
                 Step.WEATHER -> WeatherPage(vm, onNext = ::next)
                 Step.HOME_APP -> HomeAppPage(vm, onNext = ::next)
                 Step.MEDIA -> MediaPage(vm, onNext = ::next)
+                Step.LOOK -> LookPage(vm, onNext = ::next)
                 Step.DONE -> DonePage(onFinish = ::finish)
             }
             if (step != Step.WELCOME && step != Step.DONE) {
@@ -383,6 +384,21 @@ private fun MediaPage(vm: LauncherViewModel, onNext: () -> Unit) {
 /** Shown when Developer options isn't unlocked yet, so About opened in its place. */
 internal const val DEVELOPER_OPTIONS_LOCKED =
     "Developer options isn't on yet. In About, select Build seven times, then come back and choose Developer Options again."
+
+/**
+ * How Home looks, from a few ready-made looks shown as small previews. Picking one applies it at
+ * once; Next keeps whatever is chosen (the current look if none is picked).
+ */
+@Composable
+private fun LookPage(vm: LauncherViewModel, onNext: () -> Unit) {
+    val look by vm.appearance.collectAsStateWithLifecycle()
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { first.requestFocusSafely() }
+    Heading("Choose a look", "Pick one to start with. Every part of it can be changed later in Settings › Appearance.")
+    LookPicker(look, { preset -> vm.updateLook { preset.applyTo(it) } }, firstFocus = first, cardWidth = 196.dp)
+    Spacer(Modifier.height(12.dp))
+    Buttons("Next", onNext, focusFirst = false)
+}
 
 @Composable
 private fun DonePage(onFinish: () -> Unit) {
