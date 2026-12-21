@@ -612,6 +612,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun uninstall(app: LauncherApp) = appRepo.uninstall(app)
 
+    fun uninstallKind(app: LauncherApp) = appRepo.uninstallKind(app)
+
     fun openSystemSettings() = appRepo.startSafely(Intent(Settings.ACTION_SETTINGS))
 
     fun openHomeSettings() {

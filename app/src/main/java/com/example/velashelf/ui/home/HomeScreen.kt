@@ -260,6 +260,8 @@ class HomeActions(
     val onHide: (String) -> Unit,
     val onAppInfo: (LauncherApp) -> Unit,
     val onUninstall: (LauncherApp) -> Unit,
+    /** What Uninstall can do for an app: remove it, only its updates (it came with the TV), or nothing. */
+    val uninstallKind: (LauncherApp) -> com.example.velashelf.data.UninstallKind,
     /** Makes a folder holding the app; returns the folder tile's id. */
     val onCreateFolder: (String) -> String,
     val onAddToFolder: (appId: String, folderId: String) -> Unit,
@@ -1245,10 +1247,18 @@ fun HomeScreen(
                             close()
                             actions.onAppInfo(app)
                         })
-                        add(MenuAction("Uninstall", Icons.Filled.Delete, destructive = true) {
-                            close()
-                            actions.onUninstall(app)
-                        })
+                        // Apps that came with the TV can't be removed, only their updates.
+                        when (actions.uninstallKind(app)) {
+                            com.example.velashelf.data.UninstallKind.APP -> add(MenuAction("Uninstall", Icons.Filled.Delete, destructive = true) {
+                                close()
+                                actions.onUninstall(app)
+                            })
+                            com.example.velashelf.data.UninstallKind.UPDATES -> add(MenuAction("Uninstall Updates", Icons.Filled.Delete, destructive = true) {
+                                close()
+                                actions.onUninstall(app)
+                            })
+                            com.example.velashelf.data.UninstallKind.NONE -> Unit
+                        }
                     }
                 }
             }

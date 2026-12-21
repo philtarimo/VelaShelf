@@ -391,6 +391,9 @@ enum class RemoteAction(val title: String) {
 /** A remote button mapped to an action. [target] is the package for [RemoteAction.OPEN_APP]. */
 data class RemoteShortcut(val keyCode: Int, val action: RemoteAction, val target: String? = null)
 
+/** What Uninstall can do for an app: remove it, only remove its updates (it came with the TV), or nothing. */
+enum class UninstallKind { APP, UPDATES, NONE }
+
 /** An app to open automatically when the TV boots (and optionally when it wakes). */
 data class StartupPrefs(val app: String? = null, val onWake: Boolean = false)
 

@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -122,6 +123,19 @@ class AppRepository(private val context: Context) {
     }
 
     fun hasCustomArt(appId: String) = customArtFile(appId).exists()
+
+    /**
+     * What Uninstall can do for [app]: an app someone installed can be removed; one that came with
+     * the TV only loses its updates, and only if it has some.
+     */
+    fun uninstallKind(app: LauncherApp): UninstallKind = runCatching {
+        val flags = context.packageManager.getApplicationInfo(app.packageName, 0).flags
+        when {
+            flags and ApplicationInfo.FLAG_SYSTEM == 0 -> UninstallKind.APP
+            flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP != 0 -> UninstallKind.UPDATES
+            else -> UninstallKind.NONE
+        }
+    }.getOrDefault(UninstallKind.NONE)
 
     /** Opens the system uninstall prompt for [app]. */
     fun uninstall(app: LauncherApp): Boolean =

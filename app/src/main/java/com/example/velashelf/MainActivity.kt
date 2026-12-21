@@ -581,7 +581,16 @@ class MainActivity : ComponentActivity() {
                                     onReorder = { ids -> vm.reorder(ids) },
                                     onHide = { vm.setHidden(it, true) },
                                     onAppInfo = { vm.openAppInfo(it) },
-                                    onUninstall = { vm.uninstall(it) },
+                                    // Behind the parent PIN like changing an app's lock: for locked apps,
+                                    // and for any app while Settings are locked.
+                                    onUninstall = { app ->
+                                        if (family.parentPin != null && (app.id in family.lockedApps || settingsLocked)) {
+                                            withPin("Uninstall ${app.label}") { vm.uninstall(app) }
+                                        } else {
+                                            vm.uninstall(app)
+                                        }
+                                    },
+                                    uninstallKind = { vm.uninstallKind(it) },
                                     onCreateFolder = { vm.createFolder(it) },
                                     onAddToFolder = { app, folder -> vm.addToFolder(app, folder) },
                                     onRemoveFromFolder = { vm.removeFromFolder(it) },
