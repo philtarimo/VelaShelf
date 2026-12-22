@@ -217,6 +217,9 @@ private fun MediaVideo(
         // Stopping first lets go of the old sound output, so a retune on the same channel opens a new one.
         player.stop()
         player.setMediaItem(item)
+        // Media3 turns this off for good when another app takes the sound away (a music app, a
+        // voice search that doesn't hand it back); without it, the next channel would sit paused.
+        player.playWhenReady = true
         player.prepare()
     }
 }
