@@ -59,11 +59,13 @@ fun LiveVideo(
 ) {
     // Per channel: the next channel tries Media3 again.
     var useVlc by remember(url) { mutableStateOf(false) }
+    // The TV changed its sound output (or woke up): open the stream again on the new one.
+    val soundOutput = rememberSoundOutputChanges()
     val vlcOnly = audioMode == AudioMode.STEREO || url?.let { !it.startsWith("http://") && !it.startsWith("https://") } == true
     if (url == null || vlcOnly || useVlc) {
-        VlcVideo(url = url, muted = false, audioMode = audioMode, onStatus = onStatus, onAudioInfo = onAudioInfo, modifier = modifier)
+        VlcVideo(url = url, muted = false, audioMode = audioMode, restartKey = soundOutput, onStatus = onStatus, onAudioInfo = onAudioInfo, modifier = modifier)
     } else {
-        MediaVideo(url, onStatus, onAudioInfo, onCantPlay = { useVlc = true }, modifier)
+        MediaVideo(url, soundOutput, onStatus, onAudioInfo, onCantPlay = { useVlc = true }, modifier)
     }
 }
 
@@ -71,6 +73,7 @@ fun LiveVideo(
 @Composable
 private fun MediaVideo(
     url: String,
+    soundOutput: Int,
     onStatus: (PlaybackStatus) -> Unit,
     onAudioInfo: (String?) -> Unit,
     onCantPlay: () -> Unit,
@@ -195,7 +198,7 @@ private fun MediaVideo(
         },
     )
 
-    LaunchedEffect(url, active) {
+    LaunchedEffect(url, active, soundOutput) {
         if (!active) {
             player.stop()
             VlcEngine.mediaPlaying = false
@@ -211,6 +214,8 @@ private fun MediaVideo(
             // A playlist channel can be HLS without saying so in its address.
             if (url.contains(".m3u8", ignoreCase = true)) setMimeType(MimeTypes.APPLICATION_M3U8)
         }.build()
+        // Stopping first lets go of the old sound output, so a retune on the same channel opens a new one.
+        player.stop()
         player.setMediaItem(item)
         player.prepare()
     }

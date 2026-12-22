@@ -9,6 +9,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -160,7 +161,7 @@ class VlcController(context: Context, audioMode: AudioMode) {
         }
     }
 
-    fun play(url: String, muted: Boolean) {
+    fun play(url: String, muted: Boolean, restart: Boolean = false) {
         if (released) return
         if (url != sessionUrl) {
             endSession()
@@ -181,6 +182,8 @@ class VlcController(context: Context, audioMode: AudioMode) {
             // The full-screen player comes first: stop any preview still holding the tuner or
             // the hardware decoder, or this stream may fall back to slow software decoding.
             if (!muted) VlcEngine.controllers.filter { it !== this }.forEach { it.stopNow() }
+            // A restart lets go of the old sound output, so the same stream opens on the new one.
+            if (restart) runCatching { player.stop() }
             if (player.isPlaying && player.media?.uri?.toString() == url) {
                 // Already on this stream (e.g. surfed away and back before the switch ran), so no
                 // new player events will arrive: restore the state play() just reset.
@@ -255,6 +258,8 @@ fun VlcVideo(
     fillScreen: Boolean = false,
     useTextureView: Boolean = false,
     audioMode: AudioMode = AudioMode.STANDARD,
+    /** Changing it opens the stream again (the TV changed its sound output). */
+    restartKey: Int = 0,
     onStatus: (PlaybackStatus) -> Unit = {},
     onAudioInfo: (String?) -> Unit = {},
 ) {
@@ -286,8 +291,14 @@ fun VlcVideo(
         )
     }
 
-    LaunchedEffect(controller, url, active) {
-        if (active && url != null) controller.play(url, muted) else controller.stop()
+    var playedKey by remember(controller) { mutableIntStateOf(restartKey) }
+    LaunchedEffect(controller, url, active, restartKey) {
+        if (active && url != null) {
+            controller.play(url, muted, restart = restartKey != playedKey)
+            playedKey = restartKey
+        } else {
+            controller.stop()
+        }
     }
 
     val status = controller.status
