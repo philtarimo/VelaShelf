@@ -629,6 +629,8 @@ class MainActivity : ComponentActivity() {
                                 initialUrl = tuneUrl ?: previewChannel?.url,
                                 favorites = tvPrefs.favoriteChannels,
                                 audioMode = if (tvPrefs.stereoAudio) AudioMode.STEREO else AudioMode.STANDARD,
+                                soundOffsetMs = tvPrefs.soundOffsetMs,
+                                onSoundOffset = { vm.setSoundOffset(it) },
                                 onToggleFavorite = { vm.toggleFavoriteChannel(it) },
                                 onChannelWatched = { vm.onChannelWatched(it) },
                                 onBack = { pop() },
@@ -721,6 +723,7 @@ class MainActivity : ComponentActivity() {
                                 onEditStream = { old, name, url -> vm.editCustomStream(old, name, url) },
                                 onEditPlaylist = { oldUrl, name, url, guide -> vm.editPlaylist(oldUrl, name, url, guide) },
                                 onStereoAudio = { vm.setStereoAudio(it) },
+                                onResetSoundSync = { vm.setSoundOffset(0) },
                                 onWatch = { openLiveTv() },
                                 onAcceptNotice = { vm.acceptStreamsNotice() },
                             )

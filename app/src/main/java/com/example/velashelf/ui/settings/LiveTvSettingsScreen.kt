@@ -48,6 +48,7 @@ import com.example.velashelf.data.CustomStream
 import com.example.velashelf.data.STREAMS_DISCLAIMER
 import com.example.velashelf.data.SavedPlaylist
 import com.example.velashelf.data.TvPrefs
+import com.example.velashelf.data.soundSyncLabel
 import com.example.velashelf.phone.PhoneAddForm
 import com.example.velashelf.livetv.LiveTvState
 import com.example.velashelf.ui.components.ChoiceDialog
@@ -81,6 +82,7 @@ fun LiveTvSettingsScreen(
     /** A saved playlist's address, then its new name, address and guide address. */
     onEditPlaylist: (String, String, String, String) -> Unit,
     onStereoAudio: (Boolean) -> Unit,
+    onResetSoundSync: () -> Unit,
     onWatch: () -> Unit,
     /** The user acknowledged [STREAMS_DISCLAIMER]; it isn't asked again. */
     onAcceptNotice: () -> Unit,
@@ -172,6 +174,17 @@ fun LiveTvSettingsScreen(
                     },
                     icon = Icons.Filled.Refresh,
                     onClick = { onStereoAudio(!prefs.stereoAudio) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                GlassRow(
+                    title = "Sound Sync: ${soundSyncLabel(prefs.soundOffsetMs)}",
+                    subtitle = if (prefs.soundOffsetMs != 0) {
+                        "Change it while watching: hold OK, then Sound Sync. Press OK here to clear it."
+                    } else {
+                        "Lips and voice out of step? While watching, hold OK and choose Sound Sync."
+                    },
+                    icon = Icons.Filled.Refresh,
+                    onClick = { if (prefs.soundOffsetMs != 0) onResetSoundSync() },
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

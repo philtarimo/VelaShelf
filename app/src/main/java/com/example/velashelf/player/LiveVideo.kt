@@ -1,5 +1,6 @@
 package com.example.velashelf.player
 
+import android.content.Context
 import android.graphics.Color
 import android.view.View
 import android.view.ViewGroup
@@ -7,6 +8,7 @@ import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,12 +31,16 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 /**
  * Live TV's full-screen picture and sound.
@@ -56,6 +62,8 @@ fun LiveVideo(
     onStatus: (PlaybackStatus) -> Unit,
     onAudioInfo: (String?) -> Unit,
     modifier: Modifier = Modifier,
+    /** Sound against picture in milliseconds: below 0 the sound comes earlier, above 0 later. */
+    soundOffsetMs: Int = 0,
 ) {
     // Per channel: the next channel tries Media3 again.
     var useVlc by remember(url) { mutableStateOf(false) }
@@ -63,9 +71,9 @@ fun LiveVideo(
     val soundOutput = rememberSoundOutputChanges()
     val vlcOnly = audioMode == AudioMode.STEREO || url?.let { !it.startsWith("http://") && !it.startsWith("https://") } == true
     if (url == null || vlcOnly || useVlc) {
-        VlcVideo(url = url, muted = false, audioMode = audioMode, restartKey = soundOutput, onStatus = onStatus, onAudioInfo = onAudioInfo, modifier = modifier)
+        VlcVideo(url = url, muted = false, audioMode = audioMode, restartKey = soundOutput, soundOffsetMs = soundOffsetMs, onStatus = onStatus, onAudioInfo = onAudioInfo, modifier = modifier)
     } else {
-        MediaVideo(url, soundOutput, onStatus, onAudioInfo, onCantPlay = { useVlc = true }, modifier)
+        MediaVideo(url, soundOutput, soundOffsetMs, onStatus, onAudioInfo, onCantPlay = { useVlc = true }, modifier)
     }
 }
 
@@ -74,6 +82,7 @@ fun LiveVideo(
 private fun MediaVideo(
     url: String,
     soundOutput: Int,
+    soundOffsetMs: Int,
     onStatus: (PlaybackStatus) -> Unit,
     onAudioInfo: (String?) -> Unit,
     onCantPlay: () -> Unit,
@@ -87,6 +96,21 @@ private fun MediaVideo(
     val audio by rememberUpdatedState(onAudioInfo)
     val cantPlay by rememberUpdatedState(onCantPlay)
 
+    // Read by the player's own thread on every clock tick, so a change shows at once.
+    val sync = remember { SoundSync() }
+    SideEffect { sync.offsetUs = soundOffsetMs * 1_000L }
+
+    // Tunneled playback: the TV's own hardware keeps picture and sound together, counting every
+    // delay on the way to the speakers (a soundbar's or receiver's on HDMI, the TV's own sound
+    // processing) that Android doesn't tell apps about. It's how YouTube and Netflix keep lips in
+    // step on TVs. Off for a channel whose picture didn't show with it (then tried without), on a TV
+    // where that keeps happening, and while the viewer set their own Sound Sync, which it would ignore.
+    var tunnelOff by remember(url) { mutableStateOf(false) }
+    val tunnel = soundOffsetMs == 0 && !tunnelOff && Tunneling.allowed(context)
+    val selector = remember { DefaultTrackSelector(context) }
+    // For the player's listener, made once: always this channel's switch.
+    val dropTunnel by rememberUpdatedState { tunnelOff = true }
+
     val player = remember {
         // Antenna and IPTV streams are MPEG transport streams; these let a channel start on its
         // first decodable picture and find H.264 pictures in streams that don't mark them.
@@ -96,9 +120,12 @@ private fun MediaVideo(
         ExoPlayer.Builder(
             context,
             // A second decoder is tried before giving up on a format (some TVs list one that fails).
-            DefaultRenderersFactory(context).setEnableDecoderFallback(true),
+            object : DefaultRenderersFactory(context) {
+                override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink? =
+                    super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)?.let { SyncedAudioSink(it, sync) }
+            }.setEnableDecoderFallback(true),
             DefaultMediaSourceFactory(context, extractors),
-        ).build().apply {
+        ).setTrackSelector(selector).build().apply {
             setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
                 /* handleAudioFocus = */ true,
@@ -106,7 +133,7 @@ private fun MediaVideo(
             // Asks the TV for the channel's frame rate when it can switch without a blank screen.
             videoChangeFrameRateStrategy = C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS
             // No captions, as with VLC (--no-spu): the guide and info bar sit where they'd go.
-            trackSelectionParameters = trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+            selector.setParameters(selector.buildUponParameters().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true))
             playWhenReady = true
         }
     }
@@ -143,8 +170,24 @@ private fun MediaVideo(
                 )
             }
 
+            override fun onRenderedFirstFrame() {
+                session.firstFrame = true
+                when {
+                    // Tunneled playback works on this TV.
+                    player.isTunnelingEnabled -> Tunneling.worked(context)
+                    // This channel failed with it and plays without it: count it against this TV.
+                    session.untunneledRetry -> Tunneling.failed(context)
+                }
+            }
+
             override fun onPlayerError(error: PlaybackException) {
                 when {
+                    // Nothing showed with tunneled playback: try the channel without it before VLC.
+                    session.tunneled && !session.firstFrame && error.errorCode != PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW -> {
+                        player.stop()
+                        report(PlaybackStatus.Buffering)
+                        dropTunnel()
+                    }
                     // An HLS channel fell behind its live edge: jump back to it.
                     error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW -> {
                         player.seekToDefaultPosition()
@@ -198,7 +241,7 @@ private fun MediaVideo(
         },
     )
 
-    LaunchedEffect(url, active, soundOutput) {
+    LaunchedEffect(url, active, soundOutput, tunnel) {
         if (!active) {
             player.stop()
             VlcEngine.mediaPlaying = false
@@ -206,6 +249,10 @@ private fun MediaVideo(
         }
         session.played = false
         session.retries = 0
+        session.firstFrame = false
+        session.tunneled = tunnel
+        session.untunneledRetry = tunnelOff
+        selector.setParameters(selector.buildUponParameters().setTunnelingEnabled(tunnel))
         // The tuner and the hardware decoder to itself: stop any VLC preview still holding them.
         VlcEngine.stopAll()
         audio(null)
@@ -221,12 +268,89 @@ private fun MediaVideo(
         // voice search that doesn't hand it back); without it, the next channel would sit paused.
         player.playWhenReady = true
         player.prepare()
+
+        // On some TVs tunneled playback plays sound but never shows the picture. Once the stream
+        // has been playing a few seconds with no picture, try the channel without it.
+        if (tunnel) {
+            var playingFor = 0L
+            while (!session.firstFrame && playingFor < TUNNEL_PICTURE_WAIT_MS) {
+                delay(TUNNEL_CHECK_MS)
+                playingFor = if (player.isPlaying && player.isTunnelingEnabled) playingFor + TUNNEL_CHECK_MS else 0L
+            }
+            if (!session.firstFrame) {
+                player.stop()
+                status(PlaybackStatus.Buffering)
+                dropTunnel()
+            }
+        }
     }
 }
+
+/** How long a tunneled stream may play without a picture, and how often that's checked. */
+private const val TUNNEL_PICTURE_WAIT_MS = 4_000L
+private const val TUNNEL_CHECK_MS = 250L
 
 private class Session {
     var played = false
     var retries = 0
+    // The current tune: its first picture showed, it asked for tunneled playback, and it's a
+    // retry without tunneled playback after the picture didn't show with it.
+    var firstFrame = false
+    var tunneled = false
+    var untunneledRetry = false
+}
+
+/**
+ * Whether this TV gets tunneled playback, remembered between visits. A channel that only plays
+ * without it counts against the TV; after [MAX_FAILURES] in a row it stays off, and a channel that
+ * plays with it clears the count (so one flaky stream can't turn it off for good).
+ */
+@OptIn(UnstableApi::class)
+internal object Tunneling {
+    private const val PREFS = "live_tv_player"
+    private const val KEY_FAILURES = "tunneling_failures"
+    private const val MAX_FAILURES = 2
+
+    @Volatile
+    private var failures: Int? = null
+
+    private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private fun count(context: Context): Int = failures ?: prefs(context).getInt(KEY_FAILURES, 0).also { failures = it }
+
+    fun allowed(context: Context): Boolean = count(context) < MAX_FAILURES
+
+    fun failed(context: Context) = save(context, count(context) + 1)
+
+    fun worked(context: Context) {
+        if (count(context) != 0) save(context, 0)
+    }
+
+    private fun save(context: Context, value: Int) {
+        failures = value
+        prefs(context).edit().putInt(KEY_FAILURES, value).apply()
+    }
+}
+
+/** Live TV's Sound Sync, shared with the player's thread. */
+private class SoundSync {
+    @Volatile var offsetUs = 0L
+}
+
+/**
+ * Moves the picture against the sound. Media3 shows each picture when the sound reaches it, by
+ * the sound's position here; reporting the position later holds the pictures back (so the sound
+ * comes earlier against them), reporting it sooner brings them forward. It's for a delay the TV
+ * doesn't tell apps about, such as a soundbar's or a receiver's on HDMI, which leaves the lips
+ * ahead of the voice even though Media3 keeps to everything Android reports.
+ */
+@OptIn(UnstableApi::class)
+private class SyncedAudioSink(sink: AudioSink, private val sync: SoundSync) : ForwardingAudioSink(sink) {
+    override fun getCurrentPositionUs(sourceEnded: Boolean): Long {
+        val position = super.getCurrentPositionUs(sourceEnded)
+        if (position == AudioSink.CURRENT_POSITION_NOT_SET) return position
+        return (position + sync.offsetUs).coerceAtLeast(0)
+    }
 }
 
 /** "English · Dolby Digital 5.1", in the spirit of what VLC reported. */

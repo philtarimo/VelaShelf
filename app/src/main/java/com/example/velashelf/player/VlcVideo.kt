@@ -120,6 +120,10 @@ class VlcController(context: Context, audioMode: AudioMode) {
     @Volatile
     private var sessionPlayed = false
 
+    // Sound Sync for the full-screen player, in microseconds (VLC: above 0 holds the sound back).
+    @Volatile
+    private var audioDelayUs = 0L
+
     init {
         player.setAudioOutput(audioMode.vlcModule)
         player.setEventListener { event ->
@@ -131,6 +135,8 @@ class VlcController(context: Context, audioMode: AudioMode) {
                     status = PlaybackStatus.Playing
                     sessionPlayed = true
                     ensureAudio()
+                    // VLC starts every stream with no delay, so each one gets it again.
+                    applyAudioDelay()
                 }
                 MediaPlayer.Event.Vout -> if (player.isPlaying) status = PlaybackStatus.Playing
                 MediaPlayer.Event.ESAdded, MediaPlayer.Event.ESSelected -> ensureAudio()
@@ -212,6 +218,19 @@ class VlcController(context: Context, audioMode: AudioMode) {
         worker.execute { if (!released && currentUrl == null) runCatching { player.stop() } }
     }
 
+    /** Live TV's Sound Sync: below 0 the sound comes earlier, above 0 later. */
+    fun setSoundOffset(ms: Int) {
+        val us = ms * 1_000L
+        if (us == audioDelayUs) return
+        audioDelayUs = us
+        applyAudioDelay()
+    }
+
+    private fun applyAudioDelay() {
+        if (released) return
+        worker.execute { if (!released) runCatching { player.setAudioDelay(audioDelayUs) } }
+    }
+
     /** On the worker thread: let go of the stream at once because another player needs it. */
     internal fun stopNow() {
         if (released) return
@@ -260,6 +279,8 @@ fun VlcVideo(
     audioMode: AudioMode = AudioMode.STANDARD,
     /** Changing it opens the stream again (the TV changed its sound output). */
     restartKey: Int = 0,
+    /** Live TV's Sound Sync in milliseconds; previews have no sound, so it's left alone for them. */
+    soundOffsetMs: Int = 0,
     onStatus: (PlaybackStatus) -> Unit = {},
     onAudioInfo: (String?) -> Unit = {},
 ) {
@@ -303,6 +324,8 @@ fun VlcVideo(
 
     val status = controller.status
     LaunchedEffect(status) { onStatus(status) }
+    LaunchedEffect(controller, soundOffsetMs, muted) { if (!muted) controller.setSoundOffset(soundOffsetMs) }
+
     val audio = controller.audioInfo
     LaunchedEffect(audio) { onAudioInfo(audio) }
 }

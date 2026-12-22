@@ -336,6 +336,17 @@ data class ProfilesState(val profiles: List<Profile> = listOf(DEFAULT_PROFILE), 
 val DEFAULT_PROFILE = Profile(id = 0, name = "Me", color = 0)
 const val MAX_PROFILES = 4
 
+/** How far Live TV's Sound Sync goes either way, and the size of one press. */
+const val SOUND_OFFSET_LIMIT_MS = 500
+const val SOUND_OFFSET_STEP_MS = 25
+
+/** Sound Sync as it's shown: "Sound 100 ms earlier", "Sound 50 ms later" or "No adjustment". */
+fun soundSyncLabel(ms: Int): String = when {
+    ms < 0 -> "Sound ${-ms} ms earlier"
+    ms > 0 -> "Sound $ms ms later"
+    else -> "No adjustment"
+}
+
 /** Parental controls: the parent PIN, locked apps, and limits for kids viewers. */
 data class FamilyPrefs(
     val parentPin: String? = null,
@@ -487,6 +498,12 @@ data class TvPrefs(
     val favoriteChannels: Set<String> = emptySet(),
     /** Mix Live TV audio down to stereo through OpenSL ES instead of AudioTrack. */
     val stereoAudio: Boolean = false,
+    /**
+     * Live TV's sound against its picture, in milliseconds: below 0 the sound comes earlier (for
+     * lips ahead of the voice), above 0 later. For a delay the TV doesn't report to apps, such as a
+     * soundbar's, so it stays the same for every channel.
+     */
+    val soundOffsetMs: Int = 0,
     /** True once the user has acknowledged [STREAMS_DISCLAIMER] (asked before the first stream or playlist). */
     val streamsNoticeAccepted: Boolean = false,
 )

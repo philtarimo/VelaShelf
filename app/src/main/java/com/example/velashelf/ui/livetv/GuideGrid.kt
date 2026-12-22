@@ -413,6 +413,8 @@ internal fun ChannelOptionsDialog(
     onToggleFavorite: () -> Unit,
     onDismiss: () -> Unit,
     onWatch: (() -> Unit)? = null,
+    /** While watching: lines the sound up with the picture. */
+    onSoundSync: (() -> Unit)? = null,
 ) {
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { first.requestFocusSafely() }
@@ -424,7 +426,7 @@ internal fun ChannelOptionsDialog(
         } else {
             "Favorites sit at the top of the guide and come first when you surf."
         },
-        width = 640,
+        width = if (onSoundSync != null) 780 else 640,
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             GlassButton(
@@ -437,6 +439,7 @@ internal fun ChannelOptionsDialog(
                 modifier = Modifier.focusRequester(first),
             )
             if (onWatch != null) GlassButton("Watch", onClick = onWatch)
+            if (onSoundSync != null) GlassButton("Sound Sync", onClick = onSoundSync)
             GlassButton("Cancel", onClick = onDismiss)
         }
     }

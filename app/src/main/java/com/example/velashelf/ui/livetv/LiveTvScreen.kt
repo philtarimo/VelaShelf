@@ -65,6 +65,9 @@ import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import com.example.velashelf.data.SOUND_OFFSET_LIMIT_MS
+import com.example.velashelf.data.SOUND_OFFSET_STEP_MS
+import com.example.velashelf.data.soundSyncLabel
 import com.example.velashelf.livetv.Channel
 import com.example.velashelf.livetv.LiveTvState
 import com.example.velashelf.livetv.Programme
@@ -104,6 +107,9 @@ fun LiveTvScreen(
     initialUrl: String?,
     favorites: Set<String>,
     audioMode: AudioMode,
+    /** Sound Sync in milliseconds (below 0 the sound comes earlier), and a change to it. */
+    soundOffsetMs: Int,
+    onSoundOffset: (Int) -> Unit,
     onToggleFavorite: (Channel) -> Unit,
     onChannelWatched: (Channel) -> Unit,
     onBack: () -> Unit,
@@ -129,6 +135,17 @@ fun LiveTvScreen(
     var infoTick by remember { mutableIntStateOf(0) }
     var infoVisible by remember { mutableStateOf(true) }
     var options by remember { mutableStateOf(false) }
+    // Sound Sync being adjusted: ◀ ▶ move the sound while the picture plays. Kept here as well
+    // as saved, so quick presses each count before the saved value comes back.
+    var syncing by remember { mutableStateOf(false) }
+    var syncMs by remember { mutableIntStateOf(soundOffsetMs) }
+    LaunchedEffect(soundOffsetMs) { if (!syncing) syncMs = soundOffsetMs }
+    fun nudgeSound(step: Int) {
+        val next = (syncMs + step).coerceIn(-SOUND_OFFSET_LIMIT_MS, SOUND_OFFSET_LIMIT_MS)
+        if (next == syncMs) return
+        syncMs = next
+        onSoundOffset(next)
+    }
     // OK pressed here (not in the guide), and whether it is being held for the options.
     var okDown by remember { mutableStateOf(false) }
     var okHeld by remember { mutableStateOf(false) }
@@ -180,6 +197,7 @@ fun LiveTvScreen(
 
     BackHandler {
         when {
+            syncing -> syncing = false
             guideOpen -> guideOpen = false
             entry.isNotEmpty() -> entry = ""
             else -> onBack()
@@ -197,6 +215,18 @@ fun LiveTvScreen(
             .focusRequester(rootFocus)
             .onKeyEvent { event ->
                 if (guideOpen) return@onKeyEvent false
+                if (syncing) {
+                    if (event.type == KeyEventType.KeyDown) {
+                        when (event.key) {
+                            Key.DirectionLeft -> nudgeSound(-SOUND_OFFSET_STEP_MS)
+                            Key.DirectionRight -> nudgeSound(SOUND_OFFSET_STEP_MS)
+                            Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> if (event.nativeKeyEvent.repeatCount == 0) syncing = false
+                            else -> Unit
+                        }
+                    }
+                    // Nothing else while adjusting (no surfing away mid-way); Back still closes it.
+                    return@onKeyEvent event.key != Key.Back
+                }
                 // A tap of OK shows the channel info; holding it opens the channel's options. Decided
                 // on release, so the release can't land on a button in the options.
                 val ok = event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter
@@ -238,6 +268,7 @@ fun LiveTvScreen(
             onStatus = { status = it },
             onAudioInfo = { audioInfo = it },
             modifier = Modifier.fillMaxSize(),
+            soundOffsetMs = syncMs,
         )
 
         // Say plainly why a channel is silent rather than leaving the user guessing.
@@ -291,8 +322,24 @@ fun LiveTvScreen(
             }
         }
 
+        if (syncing) {
+            GlassCard(
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 56.dp),
+                padding = PaddingValues(horizontal = 36.dp, vertical = 22.dp),
+            ) {
+                Text("Sound Sync", style = MaterialTheme.typography.titleMedium, color = TextSecondary)
+                Text(soundSyncLabel(syncMs), style = MaterialTheme.typography.headlineMedium, color = TextPrimary)
+                Text(
+                    "Lips ahead of the voice? Press ◀ to bring the sound earlier. ▶ makes it later.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary,
+                )
+                Text("Press OK when they match. It's kept for every channel.", style = MaterialTheme.typography.bodyMedium, color = TextTertiary)
+            }
+        }
+
         AnimatedVisibility(
-            visible = infoVisible && !guideOpen,
+            visible = infoVisible && !guideOpen && !syncing,
             enter = slideInVertically { it } + fadeIn(),
             exit = slideOutVertically { it } + fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter),
@@ -343,6 +390,10 @@ fun LiveTvScreen(
                 infoTick++
             },
             onDismiss = { options = false },
+            onSoundSync = {
+                options = false
+                syncing = true
+            },
         )
     }
 }

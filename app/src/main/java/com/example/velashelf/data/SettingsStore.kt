@@ -101,6 +101,7 @@ class SettingsStore internal constructor(private val store: DataStore<Preference
         val TV_OPENED = booleanPreferencesKey("tv_opened")
         val FAV_CHANNELS = stringSetPreferencesKey("tv_favorite_channels")
         val STEREO_AUDIO = booleanPreferencesKey("tv_stereo_audio")
+        val SOUND_OFFSET = intPreferencesKey("tv_sound_offset_ms")
         val STREAMS_NOTICE = booleanPreferencesKey("tv_streams_notice")
 
         val WEATHER_PLACE = stringPreferencesKey("weather_place")
@@ -606,6 +607,7 @@ class SettingsStore internal constructor(private val store: DataStore<Preference
             liveTvOpened = p[Keys.TV_OPENED] ?: false,
             favoriteChannels = p[Keys.FAV_CHANNELS] ?: emptySet(),
             stereoAudio = p[Keys.STEREO_AUDIO] ?: false,
+            soundOffsetMs = (p[Keys.SOUND_OFFSET] ?: 0).coerceIn(-SOUND_OFFSET_LIMIT_MS, SOUND_OFFSET_LIMIT_MS),
             streamsNoticeAccepted = p[Keys.STREAMS_NOTICE] ?: false,
         )
     }.distinctUntilChanged()
@@ -694,6 +696,10 @@ class SettingsStore internal constructor(private val store: DataStore<Preference
     }
 
     suspend fun setStereoAudio(stereo: Boolean) = store.edit { it[Keys.STEREO_AUDIO] = stereo }
+
+    suspend fun setSoundOffset(ms: Int) = store.edit {
+        it[Keys.SOUND_OFFSET] = ms.coerceIn(-SOUND_OFFSET_LIMIT_MS, SOUND_OFFSET_LIMIT_MS)
+    }
 
     suspend fun toggleFavoriteChannel(url: String) = store.edit { p ->
         val current = p[Keys.FAV_CHANNELS] ?: emptySet()
