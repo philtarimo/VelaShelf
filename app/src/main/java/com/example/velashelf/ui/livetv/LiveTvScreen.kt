@@ -142,15 +142,15 @@ fun LiveTvScreen(
     LaunchedEffect(soundOffsetMs) { if (!syncing) syncMs = soundOffsetMs }
     fun nudgeSound(step: Int) {
         val next = ((syncMs ?: 0) + step).coerceIn(-SOUND_OFFSET_LIMIT_MS, SOUND_OFFSET_LIMIT_MS)
-        if (next == syncMs) return
-        syncMs = next
+        // Back at the middle is Automatic again: the TV's own hardware keeps them together.
+        val now = next.takeIf { it != 0 }
+        if (now == syncMs) return
+        syncMs = now
         onSoundOffset(next)
     }
-    // Closing at "No adjustment" is Automatic again (that's what is saved), so the TV's own
-    // hardware keeps them together rather than leaving it set by hand at nothing.
+    // Opening Sound Sync changes nothing: Automatic stays on until ◀ or ▶ is pressed.
     fun closeSoundSync() {
         syncing = false
-        if (syncMs == 0) syncMs = null
     }
     // OK pressed here (not in the guide), and whether it is being held for the options.
     var okDown by remember { mutableStateOf(false) }
@@ -398,9 +398,6 @@ fun LiveTvScreen(
             onDismiss = { options = false },
             onSoundSync = {
                 options = false
-                // From Automatic to set by hand while it's open: once, here, so each press after is a
-                // plain step (tunneled playback goes off now, not on the first press).
-                if (syncMs == null) syncMs = 0
                 syncing = true
             },
         )

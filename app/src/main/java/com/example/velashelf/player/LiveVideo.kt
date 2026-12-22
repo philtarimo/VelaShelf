@@ -311,14 +311,18 @@ private class Session {
 
 /**
  * Whether this TV gets tunneled playback, remembered between visits. A channel that only plays
- * without it counts against the TV; after [MAX_FAILURES] in a row it stays off, and a channel that
- * plays with it clears the count (so one flaky stream can't turn it off for good).
+ * without it counts against the TV; after [MAX_FAILURES] in a row it goes off, and a channel that
+ * plays with it clears the count (so one flaky stream can't turn it off). Off is never for good:
+ * a day after the last failure it's tried again (a TV update or a passing fault may have cleared
+ * it), and one more failure turns it off for another day.
  */
 @OptIn(UnstableApi::class)
 internal object Tunneling {
     private const val PREFS = "live_tv_player"
     private const val KEY_FAILURES = "tunneling_failures"
+    private const val KEY_FAILED_AT = "tunneling_failed_at"
     private const val MAX_FAILURES = 2
+    private const val RETRY_AFTER_MS = 24 * 60 * 60 * 1000L
 
     @Volatile
     private var failures: Int? = null
@@ -327,9 +331,17 @@ internal object Tunneling {
 
     private fun count(context: Context): Int = failures ?: prefs(context).getInt(KEY_FAILURES, 0).also { failures = it }
 
-    fun allowed(context: Context): Boolean = count(context) < MAX_FAILURES
+    fun allowed(context: Context): Boolean {
+        if (count(context) < MAX_FAILURES) return true
+        val since = System.currentTimeMillis() - prefs(context).getLong(KEY_FAILED_AT, 0L)
+        // A clock set back counts as time passed, so it can't keep it off.
+        return since !in 0 until RETRY_AFTER_MS
+    }
 
-    fun failed(context: Context) = save(context, count(context) + 1)
+    fun failed(context: Context) {
+        prefs(context).edit().putLong(KEY_FAILED_AT, System.currentTimeMillis()).apply()
+        save(context, count(context) + 1)
+    }
 
     fun worked(context: Context) {
         if (count(context) != 0) save(context, 0)
