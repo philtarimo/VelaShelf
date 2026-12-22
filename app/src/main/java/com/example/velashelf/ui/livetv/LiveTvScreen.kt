@@ -107,8 +107,8 @@ fun LiveTvScreen(
     initialUrl: String?,
     favorites: Set<String>,
     audioMode: AudioMode,
-    /** Sound Sync in milliseconds (below 0 the sound comes earlier), and a change to it. */
-    soundOffsetMs: Int,
+    /** Sound Sync in milliseconds (below 0 the sound comes earlier; null is Automatic), and a change to it. */
+    soundOffsetMs: Int?,
     onSoundOffset: (Int) -> Unit,
     onToggleFavorite: (Channel) -> Unit,
     onChannelWatched: (Channel) -> Unit,
@@ -138,13 +138,19 @@ fun LiveTvScreen(
     // Sound Sync being adjusted: ◀ ▶ move the sound while the picture plays. Kept here as well
     // as saved, so quick presses each count before the saved value comes back.
     var syncing by remember { mutableStateOf(false) }
-    var syncMs by remember { mutableIntStateOf(soundOffsetMs) }
+    var syncMs by remember { mutableStateOf(soundOffsetMs) }
     LaunchedEffect(soundOffsetMs) { if (!syncing) syncMs = soundOffsetMs }
     fun nudgeSound(step: Int) {
-        val next = (syncMs + step).coerceIn(-SOUND_OFFSET_LIMIT_MS, SOUND_OFFSET_LIMIT_MS)
+        val next = ((syncMs ?: 0) + step).coerceIn(-SOUND_OFFSET_LIMIT_MS, SOUND_OFFSET_LIMIT_MS)
         if (next == syncMs) return
         syncMs = next
         onSoundOffset(next)
+    }
+    // Closing at "No adjustment" is Automatic again (that's what is saved), so the TV's own
+    // hardware keeps them together rather than leaving it set by hand at nothing.
+    fun closeSoundSync() {
+        syncing = false
+        if (syncMs == 0) syncMs = null
     }
     // OK pressed here (not in the guide), and whether it is being held for the options.
     var okDown by remember { mutableStateOf(false) }
@@ -197,7 +203,7 @@ fun LiveTvScreen(
 
     BackHandler {
         when {
-            syncing -> syncing = false
+            syncing -> closeSoundSync()
             guideOpen -> guideOpen = false
             entry.isNotEmpty() -> entry = ""
             else -> onBack()
@@ -220,7 +226,7 @@ fun LiveTvScreen(
                         when (event.key) {
                             Key.DirectionLeft -> nudgeSound(-SOUND_OFFSET_STEP_MS)
                             Key.DirectionRight -> nudgeSound(SOUND_OFFSET_STEP_MS)
-                            Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> if (event.nativeKeyEvent.repeatCount == 0) syncing = false
+                            Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> if (event.nativeKeyEvent.repeatCount == 0) closeSoundSync()
                             else -> Unit
                         }
                     }
@@ -392,6 +398,9 @@ fun LiveTvScreen(
             onDismiss = { options = false },
             onSoundSync = {
                 options = false
+                // From Automatic to set by hand while it's open: once, here, so each press after is a
+                // plain step (tunneled playback goes off now, not on the first press).
+                if (syncMs == null) syncMs = 0
                 syncing = true
             },
         )

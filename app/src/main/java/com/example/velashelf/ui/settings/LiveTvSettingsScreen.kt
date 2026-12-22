@@ -178,13 +178,13 @@ fun LiveTvSettingsScreen(
                 )
                 GlassRow(
                     title = "Sound Sync: ${soundSyncLabel(prefs.soundOffsetMs)}",
-                    subtitle = if (prefs.soundOffsetMs != 0) {
-                        "Change it while watching: hold OK, then Sound Sync. Press OK here to clear it."
+                    subtitle = if (prefs.soundOffsetMs != null) {
+                        "Set by hand. Change it while watching: hold OK, then Sound Sync. Press OK here to go back to Automatic."
                     } else {
-                        "Lips and voice out of step? While watching, hold OK and choose Sound Sync."
+                        "Your TV keeps lips and voice together. Still out of step? While watching, hold OK and choose Sound Sync."
                     },
                     icon = Icons.Filled.Refresh,
-                    onClick = { if (prefs.soundOffsetMs != 0) onResetSoundSync() },
+                    onClick = { if (prefs.soundOffsetMs != null) onResetSoundSync() },
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

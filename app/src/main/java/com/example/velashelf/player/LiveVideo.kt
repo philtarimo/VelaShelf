@@ -62,8 +62,8 @@ fun LiveVideo(
     onStatus: (PlaybackStatus) -> Unit,
     onAudioInfo: (String?) -> Unit,
     modifier: Modifier = Modifier,
-    /** Sound against picture in milliseconds: below 0 the sound comes earlier, above 0 later. */
-    soundOffsetMs: Int = 0,
+    /** Sound against picture in milliseconds: below 0 the sound comes earlier, above 0 later; null is Automatic. */
+    soundOffsetMs: Int? = null,
 ) {
     // Per channel: the next channel tries Media3 again.
     var useVlc by remember(url) { mutableStateOf(false) }
@@ -71,7 +71,7 @@ fun LiveVideo(
     val soundOutput = rememberSoundOutputChanges()
     val vlcOnly = audioMode == AudioMode.STEREO || url?.let { !it.startsWith("http://") && !it.startsWith("https://") } == true
     if (url == null || vlcOnly || useVlc) {
-        VlcVideo(url = url, muted = false, audioMode = audioMode, restartKey = soundOutput, soundOffsetMs = soundOffsetMs, onStatus = onStatus, onAudioInfo = onAudioInfo, modifier = modifier)
+        VlcVideo(url = url, muted = false, audioMode = audioMode, restartKey = soundOutput, soundOffsetMs = soundOffsetMs ?: 0, onStatus = onStatus, onAudioInfo = onAudioInfo, modifier = modifier)
     } else {
         MediaVideo(url, soundOutput, soundOffsetMs, onStatus, onAudioInfo, onCantPlay = { useVlc = true }, modifier)
     }
@@ -82,7 +82,7 @@ fun LiveVideo(
 private fun MediaVideo(
     url: String,
     soundOutput: Int,
-    soundOffsetMs: Int,
+    soundOffsetMs: Int?,
     onStatus: (PlaybackStatus) -> Unit,
     onAudioInfo: (String?) -> Unit,
     onCantPlay: () -> Unit,
@@ -98,15 +98,15 @@ private fun MediaVideo(
 
     // Read by the player's own thread on every clock tick, so a change shows at once.
     val sync = remember { SoundSync() }
-    SideEffect { sync.offsetUs = soundOffsetMs * 1_000L }
+    SideEffect { sync.offsetUs = (soundOffsetMs ?: 0) * 1_000L }
 
     // Tunneled playback: the TV's own hardware keeps picture and sound together, counting every
     // delay on the way to the speakers (a soundbar's or receiver's on HDMI, the TV's own sound
     // processing) that Android doesn't tell apps about. It's how YouTube and Netflix keep lips in
     // step on TVs. Off for a channel whose picture didn't show with it (then tried without), on a TV
-    // where that keeps happening, and while the viewer set their own Sound Sync, which it would ignore.
+    // where that keeps happening, and once the viewer set Sound Sync by hand, which it would ignore (until it's back on Automatic).
     var tunnelOff by remember(url) { mutableStateOf(false) }
-    val tunnel = soundOffsetMs == 0 && !tunnelOff && Tunneling.allowed(context)
+    val tunnel = soundOffsetMs == null && !tunnelOff && Tunneling.allowed(context)
     val selector = remember { DefaultTrackSelector(context) }
     // For the player's listener, made once: always this channel's switch.
     val dropTunnel by rememberUpdatedState { tunnelOff = true }
@@ -175,8 +175,13 @@ private fun MediaVideo(
                 when {
                     // Tunneled playback works on this TV.
                     player.isTunnelingEnabled -> Tunneling.worked(context)
-                    // This channel failed with it and plays without it: count it against this TV.
-                    session.untunneledRetry -> Tunneling.failed(context)
+                    // This channel failed with it and plays without it: count it against this TV, once
+                    // (it retunes again on wake or a network hiccup, and that's no new evidence).
+                    session.untunneledRetry -> {
+                        session.untunneledRetry = false
+                        session.url?.let { session.counted += it }
+                        Tunneling.failed(context)
+                    }
                 }
             }
 
@@ -251,7 +256,8 @@ private fun MediaVideo(
         session.retries = 0
         session.firstFrame = false
         session.tunneled = tunnel
-        session.untunneledRetry = tunnelOff
+        session.url = url
+        session.untunneledRetry = tunnelOff && url !in session.counted
         selector.setParameters(selector.buildUponParameters().setTunnelingEnabled(tunnel))
         // The tuner and the hardware decoder to itself: stop any VLC preview still holding them.
         VlcEngine.stopAll()
@@ -298,6 +304,9 @@ private class Session {
     var firstFrame = false
     var tunneled = false
     var untunneledRetry = false
+    // The channel being tuned, and the channels already counted against tunneled playback.
+    var url: String? = null
+    val counted = mutableSetOf<String>()
 }
 
 /**

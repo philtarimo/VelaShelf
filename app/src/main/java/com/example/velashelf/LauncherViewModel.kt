@@ -1225,7 +1225,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun setStereoAudio(stereo: Boolean) = viewModelScope.launch { store.setStereoAudio(stereo) }
 
-    fun setSoundOffset(ms: Int) = viewModelScope.launch { store.setSoundOffset(ms) }
+    fun setSoundOffset(ms: Int?) = viewModelScope.launch { store.setSoundOffset(ms) }
 
     fun acceptStreamsNotice() = viewModelScope.launch { store.acceptStreamsNotice() }
 

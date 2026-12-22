@@ -340,8 +340,9 @@ const val MAX_PROFILES = 4
 const val SOUND_OFFSET_LIMIT_MS = 500
 const val SOUND_OFFSET_STEP_MS = 25
 
-/** Sound Sync as it's shown: "Sound 100 ms earlier", "Sound 50 ms later" or "No adjustment". */
-fun soundSyncLabel(ms: Int): String = when {
+/** Sound Sync as it's shown: "Automatic", "Sound 100 ms earlier", "Sound 50 ms later" or "No adjustment". */
+fun soundSyncLabel(ms: Int?): String = when {
+    ms == null -> "Automatic"
     ms < 0 -> "Sound ${-ms} ms earlier"
     ms > 0 -> "Sound $ms ms later"
     else -> "No adjustment"
@@ -501,9 +502,11 @@ data class TvPrefs(
     /**
      * Live TV's sound against its picture, in milliseconds: below 0 the sound comes earlier (for
      * lips ahead of the voice), above 0 later. For a delay the TV doesn't report to apps, such as a
-     * soundbar's, so it stays the same for every channel.
+     * soundbar's, so it stays the same for every channel. Null is Automatic: the TV's own hardware
+     * keeps them together (tunneled playback), and nothing has been set by hand. Never 0: Sound Sync
+     * left at "No adjustment" is Automatic.
      */
-    val soundOffsetMs: Int = 0,
+    val soundOffsetMs: Int? = null,
     /** True once the user has acknowledged [STREAMS_DISCLAIMER] (asked before the first stream or playlist). */
     val streamsNoticeAccepted: Boolean = false,
 )

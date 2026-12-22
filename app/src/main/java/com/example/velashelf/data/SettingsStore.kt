@@ -607,7 +607,8 @@ class SettingsStore internal constructor(private val store: DataStore<Preference
             liveTvOpened = p[Keys.TV_OPENED] ?: false,
             favoriteChannels = p[Keys.FAV_CHANNELS] ?: emptySet(),
             stereoAudio = p[Keys.STEREO_AUDIO] ?: false,
-            soundOffsetMs = (p[Keys.SOUND_OFFSET] ?: 0).coerceIn(-SOUND_OFFSET_LIMIT_MS, SOUND_OFFSET_LIMIT_MS),
+            // 0 is Automatic, including one saved by builds before Automatic existed.
+            soundOffsetMs = p[Keys.SOUND_OFFSET]?.takeIf { it != 0 }?.coerceIn(-SOUND_OFFSET_LIMIT_MS, SOUND_OFFSET_LIMIT_MS),
             streamsNoticeAccepted = p[Keys.STREAMS_NOTICE] ?: false,
         )
     }.distinctUntilChanged()
@@ -697,8 +698,9 @@ class SettingsStore internal constructor(private val store: DataStore<Preference
 
     suspend fun setStereoAudio(stereo: Boolean) = store.edit { it[Keys.STEREO_AUDIO] = stereo }
 
-    suspend fun setSoundOffset(ms: Int) = store.edit {
-        it[Keys.SOUND_OFFSET] = ms.coerceIn(-SOUND_OFFSET_LIMIT_MS, SOUND_OFFSET_LIMIT_MS)
+    /** Null or 0 goes back to Automatic: no adjustment means the TV's own hardware keeps them together. */
+    suspend fun setSoundOffset(ms: Int?) = store.edit {
+        if (ms == null || ms == 0) it.remove(Keys.SOUND_OFFSET) else it[Keys.SOUND_OFFSET] = ms.coerceIn(-SOUND_OFFSET_LIMIT_MS, SOUND_OFFSET_LIMIT_MS)
     }
 
     suspend fun toggleFavoriteChannel(url: String) = store.edit { p ->

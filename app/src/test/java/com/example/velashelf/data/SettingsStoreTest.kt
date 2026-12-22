@@ -185,4 +185,32 @@ class SettingsStoreTest {
         assertEquals(listOf("http://a/one.xml", "http://b/two.xml.gz"), playlist.guideUrls)
         assertEquals(1, playlist.channels.size)
     }
+
+    @Test fun soundSyncNoAdjustmentIsAutomatic() = runBlocking {
+        val (store, data) = newStore("sync")
+        assertNull(store.tv.first().soundOffsetMs)
+
+        // Builds before Automatic saved 0 for "No adjustment": that's Automatic, not set by hand.
+        data.edit { it[intPreferencesKey("tv_sound_offset_ms")] = 0 }
+        assertNull(store.tv.first().soundOffsetMs)
+
+        store.setSoundOffset(-100)
+        assertEquals(-100, store.tv.first().soundOffsetMs)
+        store.setSoundOffset(9_999)
+        assertEquals(SOUND_OFFSET_LIMIT_MS, store.tv.first().soundOffsetMs)
+
+        // Back to "No adjustment", or to Automatic from Settings: nothing is kept.
+        store.setSoundOffset(0)
+        assertNull(store.tv.first().soundOffsetMs)
+        store.setSoundOffset(-50)
+        store.setSoundOffset(null)
+        assertNull(store.tv.first().soundOffsetMs)
+    }
+
+    @Test fun soundSyncLabels() {
+        assertEquals("Automatic", soundSyncLabel(null))
+        assertEquals("No adjustment", soundSyncLabel(0))
+        assertEquals("Sound 100 ms earlier", soundSyncLabel(-100))
+        assertEquals("Sound 50 ms later", soundSyncLabel(50))
+    }
 }

@@ -723,7 +723,7 @@ class MainActivity : ComponentActivity() {
                                 onEditStream = { old, name, url -> vm.editCustomStream(old, name, url) },
                                 onEditPlaylist = { oldUrl, name, url, guide -> vm.editPlaylist(oldUrl, name, url, guide) },
                                 onStereoAudio = { vm.setStereoAudio(it) },
-                                onResetSoundSync = { vm.setSoundOffset(0) },
+                                onResetSoundSync = { vm.setSoundOffset(null) },
                                 onWatch = { openLiveTv() },
                                 onAcceptNotice = { vm.acceptStreamsNotice() },
                             )
