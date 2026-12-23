@@ -2,6 +2,8 @@ package com.example.velashelf.player
 
 import android.content.Context
 import android.graphics.Color
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import androidx.annotation.OptIn
@@ -10,6 +12,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -31,7 +34,9 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioCapabilities
 import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
@@ -40,7 +45,10 @@ import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import java.util.Locale
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /**
  * Live TV's full-screen picture and sound.
@@ -52,8 +60,9 @@ import kotlinx.coroutines.delay
  * (a 120 Hz panel showing 60 fps sport, say) moves more smoothly.
  *
  * VLC still plays what Media3 can't: a stream type it doesn't handle (UDP, RTSP…), a channel
- * whose picture or sound this TV can't decode with its own decoders, a stream that won't open,
- * and everything when the viewer chose Stereo compatibility, which is VLC's own sound output.
+ * whose picture or sound this TV can't decode with its own decoders, and a stream that won't open.
+ * Stereo compatibility is Media3 too, mixed down to two channels here ([StereoMix]), so it keeps
+ * the TV's own lip sync (tunneled playback), which VLC can't use.
  */
 @Composable
 fun LiveVideo(
@@ -69,11 +78,15 @@ fun LiveVideo(
     var useVlc by remember(url) { mutableStateOf(false) }
     // The TV changed its sound output (or woke up): open the stream again on the new one.
     val soundOutput = rememberSoundOutputChanges()
-    val vlcOnly = audioMode == AudioMode.STEREO || url?.let { !it.startsWith("http://") && !it.startsWith("https://") } == true
+    val vlcOnly = url?.let { !it.startsWith("http://") && !it.startsWith("https://") } == true
     if (url == null || vlcOnly || useVlc) {
         VlcVideo(url = url, muted = false, audioMode = audioMode, restartKey = soundOutput, soundOffsetMs = soundOffsetMs ?: 0, onStatus = onStatus, onAudioInfo = onAudioInfo, modifier = modifier)
     } else {
-        MediaVideo(url, soundOutput, soundOffsetMs, onStatus, onAudioInfo, onCantPlay = { useVlc = true }, modifier)
+        // A new player when Stereo is switched: its sound output is built in.
+        val stereo = audioMode == AudioMode.STEREO
+        key(stereo) {
+            MediaVideo(url, stereo, soundOutput, soundOffsetMs, onStatus, onAudioInfo, onCantPlay = { useVlc = true }, modifier)
+        }
     }
 }
 
@@ -81,6 +94,7 @@ fun LiveVideo(
 @Composable
 private fun MediaVideo(
     url: String,
+    stereo: Boolean,
     soundOutput: Int,
     soundOffsetMs: Int?,
     onStatus: (PlaybackStatus) -> Unit,
@@ -121,8 +135,23 @@ private fun MediaVideo(
             context,
             // A second decoder is tried before giving up on a format (some TVs list one that fails).
             object : DefaultRenderersFactory(context) {
-                override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink? =
-                    super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)?.let { SyncedAudioSink(it, sync) }
+                override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink? {
+                    val sink = if (stereo) {
+                        // Stereo compatibility: every channel's sound decoded here (never sent on
+                        // as Dolby to the TV or a soundbar) and mixed down to two channels. Built
+                        // without a context on purpose: given one, Media3 asks the TV what it takes
+                        // and ignores the capabilities set here, sending Dolby on past the mix.
+                        DefaultAudioSink.Builder()
+                            .setAudioCapabilities(AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
+                            .setAudioProcessors(arrayOf(StereoMix()))
+                            .setEnableFloatOutput(false)
+                            .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+                            .build()
+                    } else {
+                        super.buildAudioSink(context, enableFloatOutput, enableAudioOutputPlaybackParams)
+                    }
+                    return sink?.let { SyncedAudioSink(it, sync) }
+                }
             }.setEnableDecoderFallback(true),
             DefaultMediaSourceFactory(context, extractors),
         ).setTrackSelector(selector).build().apply {
@@ -140,6 +169,8 @@ private fun MediaVideo(
 
     // How the current channel is going, for the listener below.
     val session = remember { Session() }
+    // Retries a moment later, on the main thread like the listener.
+    val main = remember { Handler(Looper.getMainLooper()) }
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
@@ -186,12 +217,31 @@ private fun MediaVideo(
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                val tune = session.tune
+                // Decoding or sound output, where tunneled playback lives; not the network or the tuner.
+                val playbackFault = error.errorCode in 4000..5999
                 when {
+                    // The decoder wouldn't open with it, perhaps still held by a Home preview that
+                    // was stopping: try it with tunneled playback once more before giving up on it.
+                    session.tunneled && !session.firstFrame && playbackFault && !session.decoderRetried -> {
+                        session.decoderRetried = true
+                        player.stop()
+                        report(PlaybackStatus.Buffering)
+                        main.postDelayed({ if (session.tune == tune) player.prepare() }, RETRY_MS)
+                    }
                     // Nothing showed with tunneled playback: try the channel without it before VLC.
-                    session.tunneled && !session.firstFrame && error.errorCode != PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW -> {
+                    session.tunneled && !session.firstFrame && playbackFault -> {
                         player.stop()
                         report(PlaybackStatus.Buffering)
                         dropTunnel()
+                    }
+                    // The stream didn't open (a busy tuner, a network hiccup): try again before VLC,
+                    // which can't keep lips and voice together the way the TV does.
+                    !session.played && !playbackFault && error.errorCode != PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW && session.openRetries < 2 -> {
+                        session.openRetries++
+                        player.stop()
+                        report(PlaybackStatus.Buffering)
+                        main.postDelayed({ if (session.tune == tune) player.prepare() }, RETRY_MS)
                     }
                     // An HLS channel fell behind its live edge: jump back to it.
                     error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW -> {
@@ -220,6 +270,8 @@ private fun MediaVideo(
         }
         player.addListener(listener)
         onDispose {
+            session.tune++
+            main.removeCallbacksAndMessages(null)
             player.removeListener(listener)
             player.release()
             VlcEngine.mediaPlaying = false
@@ -247,6 +299,9 @@ private fun MediaVideo(
     )
 
     LaunchedEffect(url, active, soundOutput, tunnel) {
+        // A retry still waiting belongs to the last tune (and mustn't start one in the background).
+        session.tune++
+        main.removeCallbacksAndMessages(null)
         if (!active) {
             player.stop()
             VlcEngine.mediaPlaying = false
@@ -254,21 +309,26 @@ private fun MediaVideo(
         }
         session.played = false
         session.retries = 0
+        session.openRetries = 0
+        session.decoderRetried = false
         session.firstFrame = false
         session.tunneled = tunnel
         session.url = url
         session.untunneledRetry = tunnelOff && url !in session.counted
         selector.setParameters(selector.buildUponParameters().setTunnelingEnabled(tunnel))
-        // The tuner and the hardware decoder to itself: stop any VLC preview still holding them.
-        VlcEngine.stopAll()
         audio(null)
         status(PlaybackStatus.Buffering)
+        // The tuner and the hardware decoder to itself: stop any VLC preview still holding them, and
+        // wait for it, or the decoder may not open with tunneled playback (counted against the TV).
+        val stopped = VlcEngine.stopAll()
+        // Stopping first lets go of the old sound output and decoder, so a retune on the same channel
+        // opens new ones (the last picture stays up meanwhile).
+        player.stop()
+        withContext(Dispatchers.IO) { runCatching { stopped.get(VLC_STOP_WAIT_MS, TimeUnit.MILLISECONDS) } }
         val item = MediaItem.Builder().setUri(url).apply {
             // A playlist channel can be HLS without saying so in its address.
             if (url.contains(".m3u8", ignoreCase = true)) setMimeType(MimeTypes.APPLICATION_M3U8)
         }.build()
-        // Stopping first lets go of the old sound output, so a retune on the same channel opens a new one.
-        player.stop()
         player.setMediaItem(item)
         // Media3 turns this off for good when another app takes the sound away (a music app, a
         // voice search that doesn't hand it back); without it, the next channel would sit paused.
@@ -296,9 +356,18 @@ private fun MediaVideo(
 private const val TUNNEL_PICTURE_WAIT_MS = 4_000L
 private const val TUNNEL_CHECK_MS = 250L
 
+/** A retry's pause, and the longest wait for VLC previews to let go of the decoder. */
+private const val RETRY_MS = 750L
+private const val VLC_STOP_WAIT_MS = 2_000L
+
 private class Session {
+    // Counts tunes, so a retry posted for one is dropped once another has started.
+    var tune = 0
     var played = false
     var retries = 0
+    // Opening again before VLC (busy tuner, network), and the decoder tried again with tunneled playback.
+    var openRetries = 0
+    var decoderRetried = false
     // The current tune: its first picture showed, it asked for tunneled playback, and it's a
     // retry without tunneled playback after the picture didn't show with it.
     var firstFrame = false
@@ -311,28 +380,35 @@ private class Session {
 
 /**
  * Whether this TV gets tunneled playback, remembered between visits. A channel that only plays
- * without it counts against the TV; after [MAX_FAILURES] in a row it goes off, and a channel that
- * plays with it clears the count (so one flaky stream can't turn it off). Off is never for good:
- * a day after the last failure it's tried again (a TV update or a passing fault may have cleared
- * it), and one more failure turns it off for another day.
+ * without it counts against the TV; after [MAX_FAILURES] in a row it goes off ([MAX_FAILURES_ONCE_WORKED]
+ * on a TV where it has played before, where a failure is far more likely the channel's than the
+ * TV's), and a channel that plays with it clears the count (so one flaky stream can't turn it
+ * off). Off is never for good: a day after the last failure it's tried again (a TV update or a
+ * passing fault may have cleared it), and one more failure turns it off for another day.
  */
 @OptIn(UnstableApi::class)
 internal object Tunneling {
     private const val PREFS = "live_tv_player"
     private const val KEY_FAILURES = "tunneling_failures"
     private const val KEY_FAILED_AT = "tunneling_failed_at"
+    private const val KEY_WORKED = "tunneling_worked"
     private const val MAX_FAILURES = 2
+    private const val MAX_FAILURES_ONCE_WORKED = 5
     private const val RETRY_AFTER_MS = 24 * 60 * 60 * 1000L
 
     @Volatile
     private var failures: Int? = null
+
+    @Volatile
+    private var everWorked: Boolean? = null
 
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     private fun count(context: Context): Int = failures ?: prefs(context).getInt(KEY_FAILURES, 0).also { failures = it }
 
     fun allowed(context: Context): Boolean {
-        if (count(context) < MAX_FAILURES) return true
+        val limit = if (hasWorked(context)) MAX_FAILURES_ONCE_WORKED else MAX_FAILURES
+        if (count(context) < limit) return true
         val since = System.currentTimeMillis() - prefs(context).getLong(KEY_FAILED_AT, 0L)
         // A clock set back counts as time passed, so it can't keep it off.
         return since !in 0 until RETRY_AFTER_MS
@@ -343,7 +419,13 @@ internal object Tunneling {
         save(context, count(context) + 1)
     }
 
+    private fun hasWorked(context: Context): Boolean = everWorked ?: prefs(context).getBoolean(KEY_WORKED, false).also { everWorked = it }
+
     fun worked(context: Context) {
+        if (!hasWorked(context)) {
+            everWorked = true
+            prefs(context).edit().putBoolean(KEY_WORKED, true).apply()
+        }
         if (count(context) != 0) save(context, 0)
     }
 

@@ -26,6 +26,7 @@ import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.util.VLCVideoLayout
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 
 /** One LibVLC instance for the whole process (it's expensive to create). */
 object VlcEngine {
@@ -75,9 +76,8 @@ object VlcEngine {
      * Lets go of every VLC player's stream, for a player that isn't VLC and needs the tuner and
      * the hardware decoder to itself (as a full-screen VLC player does for itself in play()).
      */
-    internal fun stopAll() {
-        worker.execute { controllers.toList().forEach { it.stopNow() } }
-    }
+    /** Done once every player has stopped (and anything asked of them before has finished). */
+    internal fun stopAll(): Future<*> = worker.submit { controllers.toList().forEach { it.stopNow() } }
 }
 
 enum class PlaybackStatus { Idle, Buffering, Playing, Error }
