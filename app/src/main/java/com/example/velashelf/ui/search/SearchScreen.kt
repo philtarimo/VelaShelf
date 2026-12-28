@@ -55,10 +55,6 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.example.velashelf.data.AppArtwork
 import com.example.velashelf.data.LauncherApp
-import com.example.velashelf.data.Title
-import com.example.velashelf.data.Titles
-import com.example.velashelf.data.WatchItem
-import com.example.velashelf.data.toMediaItem
 import com.example.velashelf.livetv.Channel
 import com.example.velashelf.livetv.LiveTvState
 import com.example.velashelf.livetv.nowAndNext
@@ -84,21 +80,16 @@ private val Side = 56.dp
  * voice input), and below it only the kinds of thing that matched, each as one row:
  *  - Apps on this viewer's Home;
  *  - Channels, by name, number or what's on now;
- *  - Series & Films, from TMDB, which open their own page (where to watch, Watchlist).
- * With nothing typed yet, it shows the viewer's Watchlist, or a single quiet line.
+ * With nothing typed yet, a single quiet line.
  */
 @Composable
 fun SearchScreen(
     apps: List<LauncherApp>,
     liveTv: LiveTvState,
-    /** Series and films (TMDB) are searched; off for kids viewers and builds without TMDB. */
-    titlesOn: Boolean,
-    watchlist: List<WatchItem>,
     lockedApps: Set<String>,
     loadArtwork: suspend (LauncherApp) -> AppArtwork,
     onLaunch: (LauncherApp) -> Unit,
     onWatchChannel: (Channel) -> Unit,
-    onOpenTitle: (Title) -> Unit,
 ) {
     val context = LocalContext.current
     var query by rememberSaveable { mutableStateOf("") }
@@ -145,28 +136,13 @@ fun SearchScreen(
             }
         }.take(12).toList()
     }
-    // Asked for once typing pauses, not on every letter.
-    var titleHits by remember { mutableStateOf<List<Title>>(emptyList()) }
-    var titlesFor by remember { mutableStateOf("") }
-    LaunchedEffect(q, titlesOn) {
-        if (!titlesOn || q.length < 2) {
-            titleHits = emptyList()
-            titlesFor = q
-            return@LaunchedEffect
-        }
-        delay(450.milliseconds)
-        titleHits = Titles.search(q).take(20)
-        titlesFor = q
-    }
-
     // Down from the search line goes to the first thing in the top row, not whatever card happens
     // to sit under the middle of the line.
     val firstResult = remember { FocusRequester() }
     val top = when {
-        q.isEmpty() -> "watchlist".takeIf { watchlist.isNotEmpty() }
+        q.isEmpty() -> null
         appHits.isNotEmpty() -> "apps"
         channelHits.isNotEmpty() -> "channels"
-        titleHits.isNotEmpty() -> "titles"
         else -> null
     }
 
@@ -175,7 +151,7 @@ fun SearchScreen(
             TvTextField(
                 value = query,
                 onValueChange = { query = it.take(64) },
-                placeholder = if (titlesOn) "Apps, channels, series and films" else "Apps and channels",
+                placeholder = "Apps and channels",
                 focusRequester = field,
                 modifier = Modifier.weight(1f).focusProperties { if (top != null) down = firstResult }
                     // Right goes on to Speak and Phone; the on-screen keyboard has its own arrows for
@@ -227,19 +203,9 @@ fun SearchScreen(
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             if (q.isEmpty()) {
-                if (watchlist.isNotEmpty()) item("watchlist") {
-                    Column {
-                        ShelfHeadline("Your Watchlist", Side)
-                        MediaRow(
-                            watchlist.map { it.toMediaItem() }, rememberLazyListState(), Side, 24.dp,
-                            { item -> watchlist.firstOrNull { it.title.key == item.id }?.let { onOpenTitle(it.title) } },
-                            cardHeight = 150.dp, compact = true, firstFocus = firstResult,
-                        )
-                    }
-                } else item("hint") {
+                item("hint") {
                     Text(
-                        if (titlesOn) "Find an app, a channel, or a series or film and where to watch it."
-                        else "Find an app or a channel.",
+                        "Find an app or a channel.",
                         style = MaterialTheme.typography.bodyLarge,
                         color = TextTertiary,
                         modifier = Modifier.padding(horizontal = Side + 8.dp),
@@ -283,19 +249,7 @@ fun SearchScreen(
                     }
                 }
             }
-            if (titleHits.isNotEmpty()) item("titles") {
-                Column {
-                    ShelfHeadline("Series & Films", Side)
-                    MediaRow(
-                        titleHits.map { it.toMediaItem() }, rememberLazyListState(), Side, 24.dp,
-                        { item -> titleHits.firstOrNull { it.key == item.id }?.let(onOpenTitle) },
-                        cardHeight = 150.dp, compact = true,
-                        firstFocus = firstResult.takeIf { top == "titles" },
-                    )
-                }
-            }
-            // Only once every kind has had its say, so it doesn't flash up while titles are coming.
-            if (appHits.isEmpty() && channelHits.isEmpty() && titleHits.isEmpty() && titlesFor == q) item("none") {
+            if (appHits.isEmpty() && channelHits.isEmpty()) item("none") {
                 Text(
                     "Nothing found for “$q”.",
                     style = MaterialTheme.typography.bodyLarge,

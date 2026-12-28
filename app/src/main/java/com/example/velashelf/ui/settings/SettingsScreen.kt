@@ -45,6 +45,8 @@ import androidx.compose.ui.platform.LocalContext
 import com.example.velashelf.CrashLog
 import com.example.velashelf.phone.PhoneText
 import com.example.velashelf.ui.components.ExtraIcons
+import com.example.velashelf.ui.components.GlassButton
+import com.example.velashelf.premium.LocalPremium
 import com.example.velashelf.ui.components.PhoneLinkDialog
 import com.example.velashelf.update.UpdateState
 import com.example.velashelf.update.Updater
@@ -184,8 +186,18 @@ fun SettingsScreen(summaries: SettingsSummaries, onOpen: (Screen) -> Unit) {
                 color = TextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(bottom = 6.dp),
+                modifier = Modifier.weight(1f).padding(bottom = 6.dp),
             )
+            // VelaShelf Premium, where it's sold (the Play edition): one press up from the tiles.
+            val premium = LocalPremium.current
+            if (premium.sold) {
+                Spacer(Modifier.width(20.dp))
+                if (premium.owned) {
+                    Text("★  Premium", style = MaterialTheme.typography.titleMedium, color = TextSecondary, modifier = Modifier.padding(bottom = 6.dp))
+                } else {
+                    GlassButton("Get Premium", onClick = { premium.ask("") }, icon = Icons.Filled.Star)
+                }
+            }
         }
         Spacer(Modifier.height(14.dp))
         groups.forEachIndexed { g, (name, tiles) ->
@@ -453,9 +465,10 @@ private fun AboutDialog(onDismiss: () -> Unit) {
     NoticeDialog(
         "About VelaShelf",
         STREAMS_DISCLAIMER + "\n\n" +
-            "Weather by Open-Meteo.com · Art from the Art Institute of Chicago, the Metropolitan Museum of Art " +
-            "and the Cleveland Museum of Art (open access) · Space photos from NASA · Popular titles from TMDB, " +
-            "where to watch from JustWatch · Pictures from Wikimedia Commons and Reddit · Scores from ESPN. " +
+            "Weather data from MET Norway (CC BY 4.0) · Place search: OpenStreetMap contributors (ODbL), " +
+            "where the TV has no place lookup of its own · Art from the Art Institute of Chicago, the Metropolitan " +
+            "Museum of Art and the Cleveland Museum of Art (open access) · Space photos from NASA, which doesn't " +
+            "endorse VelaShelf · Picture of the Day from Wikimedia Commons, each credited with its author and license. " +
             "Outfit typeface under the SIL Open Font License.",
         onDismiss,
     )

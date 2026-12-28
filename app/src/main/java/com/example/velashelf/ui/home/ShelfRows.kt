@@ -128,8 +128,6 @@ internal fun ShelfHeadline(
     sidePadding: Dp,
     modifier: Modifier = Modifier,
     credit: String? = null,
-    /** A data source's logo, before [credit] (TMDB asks for its logo as the credit). */
-    creditLogo: Painter? = null,
 ) {
     val shadow = Shadow(Color.Black.copy(alpha = 0.35f), Offset(0f, 1f), blurRadius = 8f)
     Row(
@@ -145,19 +143,14 @@ internal fun ShelfHeadline(
             modifier = Modifier.weight(1f, fill = false),
         )
         // Where the row's data comes from, quietly at the far end.
-        if (credit != null || creditLogo != null) {
+        if (credit != null) {
             Spacer(Modifier.weight(1f))
-            if (creditLogo != null) {
-                Image(creditLogo, contentDescription = "TMDB", modifier = Modifier.padding(bottom = 3.dp).height(10.dp))
-            }
-            if (credit != null) {
-                Text(
-                    (if (creditLogo != null) "  ·  " else "") + credit,
-                    style = MaterialTheme.typography.labelSmall.copy(shadow = shadow),
-                    color = TextTertiary,
-                    maxLines = 1,
-                )
-            }
+            Text(
+                credit,
+                style = MaterialTheme.typography.labelSmall.copy(shadow = shadow),
+                color = TextTertiary,
+                maxLines = 1,
+            )
         }
     }
 }

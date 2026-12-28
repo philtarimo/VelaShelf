@@ -38,12 +38,6 @@ import com.example.velashelf.data.LauncherApp
 import com.example.velashelf.data.LayoutPrefs
 import com.example.velashelf.data.MAX_PROFILES
 import com.example.velashelf.data.MediaItem
-import com.example.velashelf.data.DeepLinks
-import com.example.velashelf.data.PopularOn
-import com.example.velashelf.data.Title
-import com.example.velashelf.data.Titles
-import com.example.velashelf.data.WatchItem
-import com.example.velashelf.data.newEpisodeNote
 import com.example.velashelf.data.OnlineWallpapers
 import com.example.velashelf.data.PinHash
 import com.example.velashelf.data.Profile
@@ -67,11 +61,8 @@ import com.example.velashelf.data.WeatherPrefs
 import com.example.velashelf.data.WeatherSource
 import com.example.velashelf.glance.ConnectionInfo
 import com.example.velashelf.glance.ConnectionSource
-import com.example.velashelf.glance.Game
-import com.example.velashelf.glance.HeadlinesSource
 import com.example.velashelf.glance.NowPlayingSource
 import com.example.velashelf.glance.ReminderScheduler
-import com.example.velashelf.glance.ScoresSource
 import com.example.velashelf.livetv.Channel
 import com.example.velashelf.livetv.LiveTvRepository
 import com.example.velashelf.livetv.LiveTvState
@@ -86,6 +77,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -113,7 +105,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val context: Context get() = getApplication()
     private val store = SettingsStore(application)
     private val appRepo = AppRepository(application)
-    private val liveTv = LiveTvRepository(store, viewModelScope)
+    /** Google Play in the Play edition; nothing to sell (everything unlocked) in the sideload one. */
+    val premiumStore: com.example.velashelf.premium.PremiumStore = com.example.velashelf.premium.createPremiumStore(application)
+    val premium: StateFlow<com.example.velashelf.premium.PremiumState> = premiumStore.state
+    /** M3U playlists: free for 7 days from the first one added, then part of Premium. */
+    private val playlistTrial = com.example.velashelf.premium.PlaylistTrial(application)
+    private val liveTv = LiveTvRepository(store, viewModelScope) { premium.value.owned || playlistTrial.open() }
     private val wallpapers = WallpaperStore(application)
     val shell = DeviceShell(application)
     private val stockLauncherControl = StockLauncher(application, store, shell)
@@ -234,7 +231,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val _weather = MutableStateFlow<WeatherNow?>(null)
     val weather: StateFlow<WeatherNow?> = _weather
 
-    suspend fun searchPlaces(query: String): List<WeatherPlace>? = WeatherSource.search(query)
+    suspend fun searchPlaces(query: String): List<WeatherPlace>? = WeatherSource.search(getApplication(), query)
 
     suspend fun forecast(): Forecast? = WeatherSource.forecast(weatherPrefs.value)
 
@@ -317,71 +314,47 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    // ---- Titles: search, watchlist, opening a title in its app ----
-
-    /** Each saved series' latest episode, by title key; refreshed every few hours. */
-    private val latestEpisodes = MutableStateFlow<Map<String, Titles.Episode>>(emptyMap())
-
-    /** This viewer's saved titles; those with a new episode come first and say so. */
-    val watchlist: StateFlow<List<WatchItem>> = combine(store.watchlist, latestEpisodes) { list, episodes ->
-        list.map { it.copy(newEpisode = newEpisodeNote(it, episodes[it.title.key])) }.sortedByDescending { it.newEpisode != null }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-
     init {
         // A quiet look for a newer VelaShelf, at most once a day; Settings says if there is one.
         viewModelScope.launch { com.example.velashelf.update.Updater.get(application).checkDaily() }
+        // Settings of features since taken out (TMDB, scores, headlines, Reddit) go from the TV.
+        viewModelScope.launch { runCatching { store.dropRetired() } }
     }
 
+    // ---- Premium ----
+
     init {
+        premiumStore.refresh()
         viewModelScope.launch {
-            store.watchlist.map { list -> list.map { it.title }.filter { it.series } }.distinctUntilChanged().collectLatest { series ->
-                while (true) {
-                    // A lookup that fails (offline, proxy down) keeps what was known, so New Episode
-                    // tags don't vanish until the next round.
-                    val before = latestEpisodes.value
-                    latestEpisodes.value = series.mapNotNull { title -> (Titles.latestEpisode(title) ?: before[title.key])?.let { title.key to it } }.toMap()
-                    delay(3.hours)
+            // Playlists saved before the free days existed: the 7 days start now.
+            if (store.tv.first().playlists.isNotEmpty()) playlistTrial.start()
+            // Buying Premium brings the playlists' channels back at once.
+            premium.map { it.owned }.distinctUntilChanged().drop(1).collect { owned -> if (owned) liveTv.refresh(rescan = false) }
+        }
+        viewModelScope.launch {
+            // The free days running out while VelaShelf is open: the playlists' channels go then.
+            while (true) {
+                val start = playlistTrial.startedAt
+                val end = start?.plus(com.example.velashelf.premium.PlaylistTrial.LENGTH_MS)
+                val now = System.currentTimeMillis()
+                if (end != null && end > now) {
+                    delay((end - now).milliseconds)
+                    if (!premium.value.owned) liveTv.refresh(rescan = false)
+                } else {
+                    delay(1.hours) // not begun yet, or already over: look again later
                 }
             }
         }
     }
 
-    /** Saves [title] to this viewer's watchlist, or takes it off if it's there. */
-    fun toggleWatchlist(title: Title, packages: Set<String>) = viewModelScope.launch {
-        store.updateWatchlist { list ->
-            if (list.any { it.title.key == title.key }) list.filter { it.title.key != title.key }
-            else listOf(WatchItem(title, packages, System.currentTimeMillis())) + list
-        }
-    }
+    /** Whether M3U playlists can be added and played: Premium, or within their 7 free days. */
+    fun playlistsOpen(): Boolean = premium.value.owned || playlistTrial.open()
 
-    /**
-     * The apps on this TV, as this viewer sees them, that stream [title] in the viewer's country;
-     * null if that couldn't be looked up (offline, or no TMDB in this build).
-     */
-    suspend fun appsFor(title: Title): List<LauncherApp>? {
-        val ids = Titles.providerIds(title) ?: return null
-        val packages = PopularOn.packagesFor(ids)
-        val state = homeState.value
-        return state.all.filter { it.packageName in packages && it.id !in state.hidden }.distinctBy { it.packageName }
-    }
-
-    /** Opens [title] in [app]: the app's own search for it where the app takes one, else the app. */
-    fun openTitle(title: Title, app: LauncherApp): LaunchBlock {
-        val block = checkLaunch(app)
-        if (block == LaunchBlock.NONE) openTitleNow(title, app)
-        return block
-    }
-
-    /** As [openTitle], after the parent PIN. */
-    fun openTitleNow(title: Title, app: LauncherApp) {
-        unlocked += app.id
-        val opened = DeepLinks.candidates(context.packageManager, app.packageName, title.name).any { appRepo.startSafely(it) }
-        if (opened) {
-            noteLaunch()
-            noteRecent(app.id)
-        } else {
-            launchNow(app)
-        }
+    /** The free days left for playlists; -1 before the first playlist starts them; null with Premium. */
+    fun playlistDaysLeft(): Int? = when {
+        premium.value.owned -> null
+        playlistTrial.startedAt == null -> -1
+        else -> playlistTrial.daysLeft()
     }
 
     /** Switches to an HDMI / TV input; a kids viewer is held to bedtime and the daily limit. */
@@ -404,10 +377,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     private val _connection = MutableStateFlow<ConnectionInfo?>(null)
     val connection: StateFlow<ConnectionInfo?> = _connection
-    private val _games = MutableStateFlow<List<Game>>(emptyList())
-    val games: StateFlow<List<Game>> = _games
-    private val _headlines = MutableStateFlow<List<String>>(emptyList())
-    val headlines: StateFlow<List<String>> = _headlines
     private val _dueReminder = MutableStateFlow<Reminder?>(null)
     val dueReminder: StateFlow<Reminder?> = _dueReminder
 
@@ -1089,15 +1058,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     private suspend fun runOnlineWallpaper() {
-        combine(appearance, forceOnline) { look, force -> Triple(look.wallpaper, look.subreddit, look.rotateMinutes) to force }
+        combine(appearance, forceOnline) { look, force -> (look.wallpaper to look.rotateMinutes) to force }
             .distinctUntilChanged()
             .collectLatest { (key, _) ->
-                val (wallpaper, subreddit, minutes) = key
+                val (wallpaper, minutes) = key
                 if (!wallpaper.isOnline) {
                     _wallpaperCaption.value = null
                     return@collectLatest
                 }
-                val source = "${wallpaper.name}|$subreddit"
+                val source = wallpaper.name
                 _wallpaperCaption.value = onlinePrefs.getString(KEY_ONLINE_CAPTION, null)
                     .takeIf { onlinePrefs.getString(KEY_ONLINE_SOURCE, null) == source }
                 while (true) {
@@ -1107,8 +1076,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     val sameSource = onlinePrefs.getString(KEY_ONLINE_SOURCE, null) == source
                     if (sameSource && due > System.currentTimeMillis()) delay((due - System.currentTimeMillis()).milliseconds)
                     homeVisible.first { it }
-                    var picture = OnlineWallpapers.next(wallpaper, subreddit)
-                    if (picture == null) picture = OnlineWallpapers.next(wallpaper, subreddit) // e.g. today's was portrait
+                    var picture = OnlineWallpapers.next(wallpaper)
+                    if (picture == null) picture = OnlineWallpapers.next(wallpaper) // e.g. today's was portrait
                     if (picture != null && wallpapers.download(picture.url)) {
                         onlinePrefs.edit {
                             putLong(KEY_ONLINE_AT, System.currentTimeMillis())
@@ -1139,30 +1108,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     homeVisible.first { it }
                     _connection.value = ConnectionSource.read(context)
                     delay(10.seconds)
-                }
-            }
-        }
-        viewModelScope.launch {
-            glances.map { Triple(it.scores, it.league, it.team) }.distinctUntilChanged().collectLatest { (on, league, team) ->
-                _games.value = emptyList()
-                if (!on) return@collectLatest
-                while (true) {
-                    homeVisible.first { it }
-                    val games = ScoresSource.games(league, team)
-                    if (games != null) _games.value = games
-                    delay(if (games?.any { it.live } == true) 1.minutes else 10.minutes)
-                }
-            }
-        }
-        viewModelScope.launch {
-            glances.map { it.headlines to it.feedUrl }.distinctUntilChanged().collectLatest { (on, url) ->
-                _headlines.value = emptyList()
-                if (!on || url.isBlank()) return@collectLatest
-                while (true) {
-                    homeVisible.first { it }
-                    val titles = HeadlinesSource.titles(url)
-                    if (titles != null) _headlines.value = titles
-                    delay(if (titles != null) 15.minutes else 3.minutes)
                 }
             }
         }
@@ -1273,6 +1218,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun addPlaylist(name: String, url: String, guide: String) = viewModelScope.launch {
+        playlistTrial.start()
         store.addPlaylist(com.example.velashelf.data.SavedPlaylist(name.trim(), url.trim(), guide.trim()))
         liveTv.refresh(rescan = false)
     }
@@ -1294,6 +1240,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     override fun onCleared() {
         nowPlayingSource.stop()
+        premiumStore.close()
     }
 
     /**

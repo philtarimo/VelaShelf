@@ -6,8 +6,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 
 /**
- * Ways to land on a title inside a streaming app rather than on its home screen. TMDB's data has
- * no link to the title in each service, so VelaShelf asks the app to search for it: first through
+ * Ways to land on a title inside a streaming app rather than on its home screen. VelaShelf has no
+ * link to the title in each service, so it asks the app to search for it: first through
  * the app's own search link (the address its website uses, which most TV apps also open), then
  * through Android's standard search request. Whatever the app doesn't accept is skipped, and if
  * it accepts none of them the app simply opens.

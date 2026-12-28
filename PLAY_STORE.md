@@ -31,7 +31,8 @@ The bundle is signed with the release key from `local.properties`. In Play Conso
 6. **Content rating:** fill in the questionnaire. Expect Everyone or PEGI 3. Mention that users can add their own streams.
 7. **Target audience:** 13+ is the simplest choice. Choosing under-13 brings in the Families policy.
 8. **Data safety:**
-   - Data collected: none. Requests to Open-Meteo and TMDB through VelaShelf's own server carry no personal data, and nothing is stored.
+   - Data collected: none. Weather requests to MET Norway carry only the chosen city's coordinates, and nothing is stored.
+   - Purchases: Premium is bought through Google Play Billing. Google handles the payment; VelaShelf only checks whether Premium was bought.
    - Data shared: none.
    - Data encrypted in transit: yes, all HTTPS.
    - Deletion: there's no account; uninstalling deletes everything.

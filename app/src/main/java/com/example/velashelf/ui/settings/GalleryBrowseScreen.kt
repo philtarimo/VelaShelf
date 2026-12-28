@@ -1,5 +1,7 @@
 package com.example.velashelf.ui.settings
 
+import com.example.velashelf.premium.LocalPremium
+import com.example.velashelf.premium.Premium
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Dialog
@@ -155,9 +157,14 @@ fun GalleryBrowseScreen(
                     } else "Look through each collection, and star the pictures you love",
                     Modifier.weight(1f),
                 )
+                // Any collection can be browsed; using a Premium one needs Premium.
+                val premium = LocalPremium.current
                 GlassButton(
-                    if (showing) "Showing These" else "Use These Pictures",
-                    onClick = { vm.setAmbient(prefs.copy(style = AmbientStyle.GALLERY, gallerySource = tab)) },
+                    if (showing) "Showing These" else if (!premium.owned && Premium.needs(tab)) "Use These Pictures  ★" else "Use These Pictures",
+                    onClick = {
+                        if (!premium.owned && Premium.needs(tab)) premium.ask(tab.title)
+                        else vm.setAmbient(prefs.copy(style = AmbientStyle.GALLERY, gallerySource = tab))
+                    },
                     icon = Icons.Filled.Check,
                 )
                 Spacer(Modifier.width(12.dp))

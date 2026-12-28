@@ -18,19 +18,8 @@ android {
         versionCode = 15
         versionName = "1.3"
 
-        // "Popular on …" in the top shelf asks VelaShelf's own TMDB proxy (server/tmdb-proxy), which
-        // holds the TMDB token, so the app carries no TMDB key. The proxy's address and the password
-        // it expects come from local.properties (kept out of git):
-        //   tmdbProxy.url=https://….workers.dev
-        //   tmdbProxy.appKey=…
-        // Without them the feature stays hidden. The password goes in scrambled (see ProxyKey) so it
-        // isn't plain text in the APK; it keeps strangers off the proxy, not a determined person.
+        // Settings kept out of git, in local.properties.
         val local = rootProject.file("local.properties").takeIf { it.exists() }?.readLines().orEmpty()
-        fun localValue(name: String) = local.firstOrNull { it.startsWith("$name=") }?.substringAfter("=")?.trim().orEmpty()
-        val proxyMask = "VelaShelf/tv-shelf/2026"
-        val proxyKey = localValue("tmdbProxy.appKey").mapIndexed { i, c -> "%02x".format(c.code xor proxyMask[i % proxyMask.length].code) }.joinToString("")
-        buildConfigField("String", "TMDB_PROXY_URL", "\"${localValue("tmdbProxy.url").trimEnd('/')}\"")
-        buildConfigField("String", "TMDB_PROXY_KEY_X", "\"$proxyKey\"")
 
         // Software Update looks for a newer APK in this GitHub repository's releases, which must be
         // public (a private one would need a token in the APK). Override in local.properties with
@@ -154,6 +143,8 @@ dependencies {
     implementation(libs.androidx.exifinterface)
     // QR code for "Add photos from your phone" in the Gallery.
     implementation(libs.zxing.core)
+    // VelaShelf Premium: Google Play Billing, in the Play edition only (the sideload one has no store).
+    "playImplementation"(libs.play.billing)
     testImplementation(libs.junit)
     // Android's own org.json is only a stub in unit tests; the backup format needs the real one.
     testImplementation(libs.json)

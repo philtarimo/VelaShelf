@@ -3,7 +3,12 @@ package com.example.velashelf.ui.home
 import android.graphics.Bitmap
 import android.util.LruCache
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -132,6 +137,15 @@ private fun BackdropLayer(app: LauncherApp, title: MediaItem?, showArt: String?,
             else Softened.get("show:$u") { soften(picture, 160) }
         }
     }
+    // No show picture: a glow made from the app's own card. Only its colors are kept (white and
+    // grey drop out, so a logo on white doesn't blur into smudges) and spread across the screen.
+    val card = artwork?.card
+    val glow by produceState<ImageBitmap?>(null, card, show == null, app.isFolder) {
+        value = if (card != null && titleArt == null && showArt == null && !app.isFolder) {
+            Softened.get("glow:${app.id}:${app.version}") { colorGlow(card) }
+        } else null
+    }
+    val glowAlpha by animateFloatAsState(if (glow != null && show == null) 0.6f else 0f, tween(450), label = "backdropGlow")
     val wide = show?.let { it.width >= it.height * 1.2f } == true
     // Fades in over the colour once loaded, rather than popping.
     val showAlpha by animateFloatAsState(if (show != null) 0.9f else 0f, tween(350), label = "backdropShow")
@@ -162,6 +176,7 @@ private fun BackdropLayer(app: LauncherApp, title: MediaItem?, showArt: String?,
                     )
                 },
         )
+        glow?.let { DriftingGlow(it, glowAlpha) }
         // A show's own picture, when there is one, covers the colour.
         show?.let {
             Image(
@@ -204,6 +219,78 @@ internal object Softened {
         cache.get(key)?.let { return it }
         return make()?.also { cache.put(key, it) }
     }
+}
+
+/**
+ * The glow, drifting very slowly (a slight sway and breathing over half a minute), so Home feels
+ * alive without anything to watch. Only a transform: the picture isn't redrawn, so it costs next
+ * to nothing, and the clock behind the drift runs only while a glow is on screen.
+ */
+@Composable
+private fun DriftingGlow(glow: ImageBitmap, alpha: Float) {
+    val drift = rememberInfiniteTransition(label = "glowDrift")
+    val sway by drift.animateFloat(-1f, 1f, infiniteRepeatable(tween(26_000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "sway")
+    val breathe by drift.animateFloat(0f, 1f, infiniteRepeatable(tween(19_000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "breathe")
+    Image(
+        glow,
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        filterQuality = FilterQuality.Medium,
+        alpha = alpha,
+        // Enlarged a little first, so the sway never shows an edge.
+        modifier = Modifier.fillMaxSize().graphicsLayer {
+            val grow = 1.14f + 0.05f * breathe
+            scaleX = grow
+            scaleY = grow
+            translationX = size.width * 0.04f * sway
+            translationY = size.height * 0.025f * (breathe - 0.5f)
+        },
+    )
+}
+
+/**
+ * The app card's colors as a soft glow: shrunk to a few dozen pixels, with every pale or grey
+ * pixel (the white behind most logos, and black) made clear, the rest a little richer and never
+ * glaring, then scaled back up in steps so it spreads smoothly. Null when the card has almost no
+ * color of its own, so the plain color wash shows instead.
+ */
+private suspend fun colorGlow(art: ImageBitmap): ImageBitmap? = withContext(Dispatchers.Default) {
+    runCatching {
+        var bitmap = art.asAndroidBitmap()
+        if (android.os.Build.VERSION.SDK_INT >= 26 && bitmap.config == Bitmap.Config.HARDWARE) {
+            bitmap = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+        }
+        val w = 40
+        val h = (w * bitmap.height / bitmap.width.coerceAtLeast(1)).coerceIn(1, 40)
+        val tiny = Bitmap.createScaledBitmap(bitmap, w, h, true).copy(Bitmap.Config.ARGB_8888, true)
+        val pixels = IntArray(w * h)
+        tiny.getPixels(pixels, 0, w, 0, 0, w, h)
+        val hsv = FloatArray(3)
+        var colored = 0
+        for (i in pixels.indices) {
+            android.graphics.Color.colorToHSV(pixels[i], hsv)
+            val a = android.graphics.Color.alpha(pixels[i])
+            if (a > 128 && hsv[1] > 0.3f && hsv[2] > 0.25f) {
+                hsv[1] = (hsv[1] * 1.15f).coerceAtMost(1f)
+                hsv[2] = hsv[2].coerceAtMost(0.75f)
+                pixels[i] = android.graphics.Color.HSVToColor(255, hsv)
+                colored++
+            } else {
+                pixels[i] = 0
+            }
+        }
+        if (colored < pixels.size * 0.03f) {
+            tiny.recycle()
+            return@runCatching null
+        }
+        tiny.setPixels(pixels, 0, w, 0, 0, w, h)
+        // Down once more and up in two steps: the colors spread into soft clouds, without blocks.
+        val smaller = Bitmap.createScaledBitmap(tiny, w / 2, (h / 2).coerceAtLeast(1), true)
+        val mid = Bitmap.createScaledBitmap(smaller, 160, (160 * h / w).coerceAtLeast(1), true)
+        val out = Bitmap.createScaledBitmap(mid, 720, (720 * h / w).coerceAtLeast(1), true)
+        listOf(tiny, smaller, mid).forEach { if (it !== out) it.recycle() }
+        out.asImageBitmap()
+    }.getOrNull()
 }
 
 /**

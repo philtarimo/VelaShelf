@@ -37,6 +37,9 @@ data class LiveTvState(
  * guide: whether it has one, how many of its channels the guide covers once loaded, or why a
  * guide couldn't be read.
  */
+/** A playlist's status once its 7 free days are over without Premium. */
+const val PLAYLIST_NEEDS_PREMIUM = "Part of Premium: the 7 free days are over"
+
 data class PlaylistStatus(
     val channels: Int = 0,
     val error: String? = null,
@@ -49,6 +52,8 @@ data class PlaylistStatus(
 class LiveTvRepository(
     private val store: SettingsStore,
     private val scope: CoroutineScope,
+    /** Whether M3U playlists load: Premium, or within their 7 free days (see PlaylistTrial). */
+    private val playlistsAllowed: () -> Boolean = { true },
 ) {
     private val _state = MutableStateFlow(LiveTvState())
     val state: StateFlow<LiveTvState> = _state.asStateFlow()
@@ -102,7 +107,9 @@ class LiveTvRepository(
                 results.map { it.first } to results.flatMap { it.second }
             }
 
-            val loaded = coroutineScope {
+            // Past the free days without Premium: the playlists stay saved, their channels don't load.
+            val allowed = playlistsAllowed()
+            val loaded = if (!allowed) emptyList() else coroutineScope {
                 prefs.playlists.map { saved ->
                     async {
                         saved to runCatching { ChannelSources.fetchPlaylist(saved.url) }
@@ -130,7 +137,7 @@ class LiveTvRepository(
                     },
                     onFailure = { PlaylistStatus(error = shortReason(it)) },
                 )
-            }
+            }.let { status -> if (allowed) status else prefs.playlists.associate { it.url to PlaylistStatus(error = PLAYLIST_NEEDS_PREMIUM) } }
             // Off the main thread: a playlist can hold thousands of channels, and sorting and
             // de-duplicating them there would freeze the remote while it ran.
             val (channels, urls) = withContext(Dispatchers.Default) {

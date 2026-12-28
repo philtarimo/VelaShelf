@@ -1,5 +1,7 @@
 package com.example.velashelf.ui.settings
 
+import com.example.velashelf.premium.LocalPremium
+import com.example.velashelf.premium.Premium
 import com.example.velashelf.ui.components.rememberAccessibilityConsent
 import com.example.velashelf.data.DimLevel
 import kotlinx.coroutines.withContext
@@ -10,7 +12,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.collectAsState
 import com.example.velashelf.data.ScreensaverBrightness
 import androidx.compose.material.icons.filled.Star
-import com.example.velashelf.data.TmdbProxy
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -100,16 +101,6 @@ fun HomeRowsScreen(vm: LauncherViewModel) {
                 subtitle = "Continue Watching and suggestions from the highlighted app. Turn off if several people share this viewer." +
                     if (content.needsShell) " Needs Device Access (Start-up & Access)." else "",
             )
-            // Only in builds with a TMDB key; without one the feature doesn't exist.
-            if (TmdbProxy.available) {
-                ToggleRow(
-                    "Popular on Your Apps",
-                    rows.popularOn,
-                    { vm.setRows(rows.copy(popularOn = it)) },
-                    subtitle = "What's trending on Netflix, Disney+, Prime Video and other streaming apps in your country, " +
-                        "when the highlighted one has no shows of its own. Not shown to kids viewers.",
-                )
-            }
             ToggleRow(
                 "Jump Back In",
                 rows.recentApps,
@@ -117,26 +108,12 @@ fun HomeRowsScreen(vm: LauncherViewModel) {
                 subtitle = "The apps you opened last, when there are no shows to show above the highlighted app. Turning it off forgets them.",
             )
             Text(
-                "With Live TV highlighted, the shelf shows a few of your channels on now, or your live-TV apps " +
-                    "(Pluto TV, Tubi, Plex…) when you have no channels. Other apps fall back to these too.",
+                "An app with no shows of its own shows your channels on now, with the live picture behind, " +
+                    "when you have channels; otherwise the app itself, in its own colors. With Live TV highlighted " +
+                    "and no channels yet, your live-TV apps (Pluto TV, Tubi, Plex…) show instead.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = TextSecondary,
             )
-            if (TmdbProxy.available) {
-                // The notice and logo TMDB's terms ask for (in a credits spot, not on Home), and the
-                // credit for JustWatch's availability data.
-                androidx.compose.foundation.Image(
-                    androidx.compose.ui.res.painterResource(com.example.velashelf.R.drawable.tmdb_logo),
-                    contentDescription = "TMDB",
-                    modifier = Modifier.padding(top = 4.dp).height(12.dp),
-                )
-                Text(
-                    "Popular titles and images: TMDB. Where to watch: JustWatch. " +
-                        "This product uses the TMDB API but is not endorsed or certified by TMDB.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
-                )
-            }
         }
     }
 }
@@ -217,6 +194,7 @@ fun AmbientScreen(vm: LauncherViewModel, onBrowse: () -> Unit = {}, onMyPhotos: 
                 Modifier.weight(1f).then(if (lastAmbientCard == 2) Modifier.focusRequester(first) else Modifier),
             )
         }
+        val premium = LocalPremium.current
         SettingsSection("What It Shows") {
             OptionRow(
                 "Style", AmbientStyle.entries, prefs.style, { it.title },
@@ -225,15 +203,22 @@ fun AmbientScreen(vm: LauncherViewModel, onBrowse: () -> Unit = {}, onMyPhotos: 
             )
             if (gallery) {
                 OptionRow(
-                    "Pictures", GallerySource.entries, prefs.gallerySource, { it.title },
-                    { s -> vm.setAmbient(prefs.copy(gallerySource = s)) },
+                    // Premium collections carry a star until it's bought; picking one offers Premium.
+                    "Pictures", GallerySource.entries, prefs.gallerySource,
+                    { if (!premium.owned && Premium.needs(it)) "${it.title}  ★" else it.title },
+                    { s -> if (!premium.owned && Premium.needs(s)) premium.ask(s.title) else vm.setAmbient(prefs.copy(gallerySource = s)) },
                     describe = { it.description },
                 )
             }
         }
         if (gallery) {
             SettingsSection("The Frame") {
-                OptionRow("Frame", FrameStyle.entries, prefs.frame, { it.title }, { f -> vm.setAmbient(prefs.copy(frame = f)) }, describe = { it.description })
+                OptionRow(
+                    "Frame", FrameStyle.entries, prefs.frame,
+                    { if (!premium.owned && Premium.needs(it)) "${it.title}  ★" else it.title },
+                    { f -> if (!premium.owned && Premium.needs(f)) premium.ask("The ${f.title} frame") else vm.setAmbient(prefs.copy(frame = f)) },
+                    describe = { it.description },
+                )
                 ToggleRow("Mat", prefs.mat, { vm.setAmbient(prefs.copy(mat = it)) }, subtitle = "A slim pale mount between the frame and the picture")
                 ToggleRow("Title and Artist", prefs.caption, { vm.setAmbient(prefs.copy(caption = it)) }, subtitle = "A small caption in the corner")
             }

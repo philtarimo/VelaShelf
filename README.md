@@ -37,7 +37,6 @@ Optional settings go in `local.properties` (never committed):
 
 | Key | What it does |
 |---|---|
-| `tmdbProxy.url`, `tmdbProxy.appKey` | The TMDB proxy in `server/tmdb-proxy`; the TMDB features ("Popular on …", title search, New Episode tags) need it |
 | `update.repo` | The GitHub repository Software Update reads (`owner/name`); blank turns it off |
 | `release.storeFile`, `release.storePassword`, `release.keyAlias`, `release.keyPassword` | The release signing key |
 
@@ -69,7 +68,6 @@ setup unless saved first in Save & Restore) and install it fresh.
 - Keep the `.jks` file and its password backed up somewhere safe, outside this repository.
 - GitHub needs it as repository secrets (Settings › Secrets and variables › Actions):
   `VELASHELF_KEYSTORE_BASE64` (the `.jks`, base64-encoded), `VELASHELF_STORE_PASSWORD`,
-  `VELASHELF_KEY_ALIAS`, `VELASHELF_KEY_PASSWORD`, plus optionally `TMDB_PROXY_URL` and
-  `TMDB_PROXY_APP_KEY`.
+  `VELASHELF_KEY_ALIAS`, `VELASHELF_KEY_PASSWORD`.
 - Software Update needs the repository (or the one named in `update.repo`) to be public, so TVs can
   read its releases without a password.

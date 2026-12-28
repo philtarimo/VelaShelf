@@ -2,10 +2,6 @@ package com.example.velashelf.ui.home
 
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.platform.LocalContext
-import com.example.velashelf.data.PopularOn
-import com.example.velashelf.data.Titles
-import com.example.velashelf.data.WatchItem
-import com.example.velashelf.data.toMediaItem
 import com.example.velashelf.data.LiveTvApps
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.produceState
@@ -211,14 +207,17 @@ private sealed interface ShelfContent {
     /** The app's own shows: Continue Watching first, then its suggestions. */
     data class Shows(val appId: String) : ShelfContent
 
-    /** What.s popular on the app.s streaming service, from TMDB, when it has no shows of its own. */
-    data class Popular(val appId: String) : ShelfContent
-
     /** Jump Back In: the apps opened last. */
     data object Recents : ShelfContent
 
     /** No channels: the free live-TV apps installed (Pluto TV, Tubi, Plex…) instead. */
     data object LiveApps : ShelfContent
+
+    /** App Spotlight: the app itself (name, kind, Open) beside its card, when it has nothing to show. */
+    data class Spotlight(val appId: String) : ShelfContent
+
+    /** The quiet view: the clock, the day and the weather, when there is nothing else to show. */
+    data object Quiet : ShelfContent
 
 }
 
@@ -249,10 +248,6 @@ class HomeActions(
     val onOpenLiveTv: () -> Unit,
     val onOpenSettings: () -> Unit,
     val onSearch: () -> Unit,
-    /** Opens a series or film's own page (a long press on one in the top shelf). */
-    val onOpenTitle: (MediaItem) -> Unit,
-    /** Opens a series or film in one of the viewer's apps (its search for it, where the app takes one). */
-    val onPlayTitle: (MediaItem, LauncherApp) -> Unit,
     val onManageApps: () -> Unit,
     val onTogglePin: (String) -> Unit,
     /** Saves a whole row's new order (the end of Move mode). */
@@ -306,8 +301,6 @@ fun HomeScreen(
     recentApps: List<String> = emptyList(),
     /** This viewer's recently watched channels (stream URLs), newest first: On Now leads with them. */
     recentChannels: List<String> = emptyList(),
-    /** This viewer's saved series and films (empty for kids viewers). */
-    watchlist: List<WatchItem> = emptyList(),
     onFocusedIdChange: (String) -> Unit,
     actions: HomeActions,
 ) {
@@ -392,7 +385,7 @@ fun HomeScreen(
     // Whether the Favorites tray fits on screen under the header and shelf; null until seen. It
     // depends on the rows and on how tall the header is (glances add a line), so it's re-learnt
     // when those change.
-    val headerShape = listOf(glances.nowPlaying != null, glances.games.isNotEmpty(), glances.headlines.isNotEmpty(), glances.connection != null)
+    val headerShape = listOf(glances.nowPlaying != null, glances.connection != null)
     var fitsAtTop by remember(plan, headerShape) { mutableStateOf<Boolean?>(null) }
     // The top of Home (header, shelf, favorites) is on screen, rather than scrolled away to the apps.
     val topInView by remember(favoritesIndex) {
@@ -530,6 +523,8 @@ fun HomeScreen(
 
     // Live TV highlighted: its live picture shows behind the top of Home.
     var liveTvFocused by remember { mutableStateOf(false) }
+    // A favorite has focus (not just was the last one): the live picture plays behind it only then.
+    var favoriteFocused by remember { mutableStateOf(false) }
     var liveStatus by remember { mutableStateOf(PlaybackStatus.Idle) }
     // Channels that wouldn't play behind Home lately, and when. The picture moves on from them.
     var deadPreviews by remember { mutableStateOf(emptyMap<String, Long>()) }
@@ -683,7 +678,10 @@ fun HomeScreen(
                 tileFocused(app.id)
             },
             focusRequester = requesterFor(app.id),
-            modifier = modifier.then(if (app.isLiveTv) Modifier.onFocusChanged { liveTvFocused = it.hasFocus } else Modifier),
+            modifier = modifier
+                .then(if (app.isLiveTv) Modifier.onFocusChanged { liveTvFocused = it.hasFocus } else Modifier)
+                // Moving along Favorites, the old card loses focus before the new one takes it.
+                .then(if (isFavorite) Modifier.onFocusChanged { if (it.hasFocus) favoriteFocused = true else if (shelfAppId == app.id) favoriteFocused = false } else Modifier),
             locked = app.id in lockedApps,
             lifted = moving?.let { it.appId == app.id && !it.done } == true,
         )
@@ -737,48 +735,24 @@ fun HomeScreen(
     val liveApps = remember(allTiles) { LiveTvApps.find(context, allTiles + allTiles.flatMap { it.folderApps }) }
     // Other apps fall back to channels only when Live TV itself is on this viewer's Home.
     val liveOnHome = allTiles.any { it.isLiveTv }
-    // "Popular on …" for the streaming apps on Home (favourites first), fetched ahead so the shelf
-    // can switch to it at once; an app with nothing of its own can show another's. Not for kids
-    // viewers: what's trending isn't chosen for them.
-    val popularWanted = rows.popularOn && !restricted
-    val popularPackages = remember(allTiles, popularWanted) {
-        if (!popularWanted) emptyList()
-        else (allTiles + allTiles.flatMap { it.folderApps }).map { it.packageName }.filter { PopularOn.supports(it) }.distinct()
-    }
-    val popular by produceState(emptyMap<String, List<MediaItem>>(), popularPackages) {
-        while (popularPackages.isNotEmpty()) {
-            value = popularPackages.associateWith { PopularOn.popular(it) }.filterValues { it.isNotEmpty() }
-            delay(60 * 60_000L) // what's popular changes slowly; each service is cached for hours
-        }
-        value = emptyMap()
-    }
-    // Saved titles lead the row of the apps that carry them; known to [Titles] so a card can open its page.
-    val saved = remember(watchlist) { watchlist.onEach { Titles.remember(it.title) } }
-    fun savedFor(packageName: String?): List<MediaItem> =
-        if (packageName == null) emptyList() else saved.filter { packageName in it.packages }.map { it.toMediaItem(packageName) }
     val shelfContent: ShelfContent = run {
-        // For any other app, the first of: its own shows, what's popular on it, what's on TV now,
-        // what's popular on another of the viewer's streaming apps, the apps opened last, and the
-        // live-TV apps installed. Jump Back In comes late because its app tiles mostly repeat
-        // Favorites just below; it's there for when nothing else is (offline, kids viewers).
-        // Never a "Connect" prompt: device access lives in Settings.
+        // For a favorite, the first of: its own shows; then, when there are live channels, On Now
+        // with the live picture (for any favorite, not just Live TV); then App Spotlight with its
+        // color glow; Jump Back In for a folder; and the quiet view when there's nothing at all.
         val app = shelfApp
         val ownShelf = app != null && !app.isFolder
-        val otherPopular = popularPackages.firstOrNull { it != app?.packageName && popular[it] != null }
-            ?.let { pkg -> allTiles.firstOrNull { it.packageName == pkg } ?: allTiles.flatMap { it.folderApps }.firstOrNull { it.packageName == pkg } }
         when {
             app?.isLiveTv == true -> when {
                 onNow.isNotEmpty() -> ShelfContent.OnNow
                 liveApps.isNotEmpty() -> ShelfContent.LiveApps
-                else -> ShelfContent.None
+                else -> ShelfContent.Quiet
             }
             ownShelf && rows.appShows && !tvContent.needsShell && shelfItemsFor(app).isNotEmpty() -> ShelfContent.Shows(app!!.id)
-            ownShelf && (popular[app!!.packageName] != null || savedFor(app.packageName).isNotEmpty()) -> ShelfContent.Popular(app.id)
-            liveOnHome && onNow.isNotEmpty() -> ShelfContent.OnNow
-            otherPopular != null -> ShelfContent.Popular(otherPopular.id)
+            // No shows of its own: live TV, when there are channels, for every favorite.
+            ownShelf && liveOnHome && onNow.isNotEmpty() -> ShelfContent.OnNow
+            ownShelf -> ShelfContent.Spotlight(app!!.id)
             recents.isNotEmpty() -> ShelfContent.Recents
-            liveApps.isNotEmpty() -> ShelfContent.LiveApps
-            else -> ShelfContent.None
+            else -> ShelfContent.Quiet
         }
     }
     /** A top-shelf row of app tiles under a heading: Jump Back In, or the live-TV apps. */
@@ -817,7 +791,8 @@ fun HomeScreen(
     var shelfFocused by remember { mutableStateOf(false) }
     // The show or film highlighted in the top shelf, for the picture behind Home; null outside it.
     var shelfItem by remember { mutableStateOf<MediaItem?>(null) }
-    val liveShown = liveTvFocused || (shelfFocused && shelfContent == ShelfContent.OnNow)
+    // ...and behind any favorite whose shelf is On Now (one with no shows of its own).
+    val liveShown = liveTvFocused || ((shelfFocused || favoriteFocused) && shelfContent == ShelfContent.OnNow)
 
     val ambientApp =allTiles.firstOrNull { it.id == lastFocusedId } ?: state.dock.firstOrNull()
     var ambientTarget by remember { mutableStateOf(Color.Transparent) }
@@ -882,10 +857,8 @@ fun HomeScreen(
             art = shelfApp?.let { BackdropArt(it, shelfItem?.takeIf { shelfFocused }) },
             // Only with the Favorites row on Home: its highlighted app is what the picture is of.
             artActive = !idle && topInView && favoritesIndex >= 0,
-            // Its own shows first, then (not for kids viewers: [popular] is empty for them) what's popular on it.
-            showArtFor = { app ->
-                shelfItemsFor(app).firstOrNull()?.imageUri ?: popular[app.packageName]?.firstOrNull()?.imageUri
-            },
+            // Its own shows' first picture, when it has any.
+            showArtFor = { app -> shelfItemsFor(app).firstOrNull()?.imageUri },
             loadArtwork = loadArtwork,
             channel = livePreview,
             // Not while Home has faded to the wallpaper: nobody would see it.
@@ -936,19 +909,21 @@ fun HomeScreen(
                                 onSettings = actions.onOpenSettings,
                                 onSearch = actions.onSearch,
                                 settingsFocus = settingsFocus,
-                                weather = weather,
+                                // The quiet view shows the weather itself: not twice.
+                                weather = weather.takeIf { shelfContent != ShelfContent.Quiet },
                                 onWeather = actions.onWeather,
                                 profile = profile,
                                 onProfile = actions.onProfile,
                                 glances = glances,
                                 position = look.topBarPosition,
-                                showClock = when (look.homeClock) {
+                                // Not while the quiet view's big clock is up: one clock on screen at a time.
+                                showClock = shelfContent != ShelfContent.Quiet && when (look.homeClock) {
                                     HomeClock.CORNER -> true
                                     // Out of the way while browsing; back once the viewer moves up here.
                                     HomeClock.TOP_ROW -> statusFocused
                                     else -> false
                                 },
-                                keepClockSpace = look.homeClock == HomeClock.TOP_ROW,
+                                keepClockSpace = look.homeClock == HomeClock.TOP_ROW && shelfContent != ShelfContent.Quiet,
                                 modifier = releaseOnFocus
                                     .onFocusChanged { statusFocused = it.hasFocus }
                                     .align(
@@ -988,34 +963,6 @@ fun HomeScreen(
                                             onAllChannels = actions.onOpenLiveTv,
                                         )
                                     }
-                                    is ShelfContent.Popular -> {
-                                        val app = (state.dock + state.grid).firstOrNull { it.id == content.appId }
-                                        val mine = savedFor(app?.packageName)
-                                        val trending = popular[app?.packageName].orEmpty()
-                                        val items = (mine + trending).distinctBy { it.id }
-                                        val label = app?.label.orEmpty()
-                                        Column {
-                                            // JustWatch asks for its credit where its data shows; TMDB is credited in Settings.
-                                            ShelfHeadline(
-                                                when {
-                                                    mine.isEmpty() -> "Popular on $label"
-                                                    trending.isEmpty() -> "Your Watchlist on $label"
-                                                    else -> "Your Watchlist · Popular on $label"
-                                                },
-                                                SidePadding,
-                                                credit = "Where to watch: JustWatch",
-                                            )
-                                            MediaRow(
-                                                items, rowState("shelf:popular:${content.appId}"), SidePadding, ShelfGap,
-                                                // OK finds the title in the app; holding OK opens its own page.
-                                                { item -> if (app != null) actions.onPlayTitle(item, app) },
-                                                ShelfCardHeight, featureFirst = true, compact = true,
-                                                openHint = "OK to open in $label · hold for more",
-                                                onFocusedItem = { shelfItem = it },
-                                                onLongPress = actions.onOpenTitle,
-                                            )
-                                        }
-                                    }
                                     ShelfContent.LiveApps -> AppShelfRow("shelf:liveapps", "Live TV Apps", liveApps)
                                     is ShelfContent.Shows -> {
                                         val app = (state.dock + state.grid).firstOrNull { it.id == content.appId }
@@ -1031,6 +978,19 @@ fun HomeScreen(
                                         }
                                     }
                                     ShelfContent.Recents -> AppShelfRow("shelf:recents", "Jump Back In", recents)
+                                    is ShelfContent.Spotlight -> {
+                                        val app = allTiles.firstOrNull { it.id == content.appId }
+                                        if (app != null) {
+                                            AppSpotlight(
+                                                app = app,
+                                                loadArtwork = loadArtwork,
+                                                recentlyOpened = recents.take(3).any { it.id == app.id },
+                                                sidePadding = SidePadding,
+                                                onOpen = { onTileClick(app) },
+                                            )
+                                        }
+                                    }
+                                    ShelfContent.Quiet -> QuietShelf(weather, glances.nowPlaying, SidePadding)
                                 }
                             }
                         }

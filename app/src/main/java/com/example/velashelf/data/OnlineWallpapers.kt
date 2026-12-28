@@ -5,7 +5,6 @@ import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -15,15 +14,14 @@ import kotlin.random.Random
 /** A picture found online, with a line crediting where it came from. */
 data class OnlinePicture(val url: String, val caption: String)
 
-/** Finds wallpaper pictures from free, keyless sources. */
+/** Finds wallpaper pictures from Wikimedia Commons (free, keyless, credited on screen). */
 object OnlineWallpapers {
     private const val TAG = "OnlineWallpapers"
 
-    suspend fun next(wallpaper: Wallpaper, subreddit: String): OnlinePicture? = withContext(Dispatchers.IO) {
+    suspend fun next(wallpaper: Wallpaper): OnlinePicture? = withContext(Dispatchers.IO) {
         runCatching {
             when (wallpaper) {
                 Wallpaper.DAILY -> pictureOfTheDay()
-                Wallpaper.SUBREDDIT -> fromSubreddit(subreddit)
                 else -> null
             }
         }.onFailure { Log.w(TAG, "fetch failed for $wallpaper", it) }.getOrNull()
@@ -62,9 +60,12 @@ object OnlineWallpapers {
         val title = image.optJSONObject("description")?.optString("text")?.let { stripHtml(it) }
             ?: image.optString("title").removePrefix("File:").substringBeforeLast('.')
         val artist = image.optJSONObject("artist")?.optString("text")?.let { stripHtml(it) }.orEmpty()
+        // Commons pictures are free to use (commercially too) when credited: who made it, and its license.
+        val license = image.optJSONObject("license")?.optString("type")?.takeIf { it.isNotBlank() }
+            ?: return null
         return OnlinePicture(
             url = commonsThumb(source, width),
-            caption = listOf(title.take(90), artist.take(40).let { if (it.isBlank()) "" else "by $it" }, "Wikimedia Commons")
+            caption = listOf(title.take(90), artist.take(40).let { if (it.isBlank()) "" else "by $it" }, license, "Wikimedia Commons")
                 .filter { it.isNotBlank() }.joinToString(" · "),
         )
     }
@@ -77,27 +78,6 @@ object OnlineWallpapers {
         val path = source.substringAfter("/wikipedia/commons/")
         val file = path.substringAfterLast('/')
         return "https://upload.wikimedia.org/wikipedia/commons/thumb/$path/1920px-$file"
-    }
-
-    private fun fromSubreddit(subreddit: String): OnlinePicture? {
-        val sub = subreddit.trim().removePrefix("r/").removePrefix("/r/").ifBlank { "EarthPorn" }
-        val path = "r/${URLEncoder.encode(sub, "UTF-8")}/top.json?t=week&limit=60&raw_json=1"
-        val body = runCatching { Http.getString("https://www.reddit.com/$path") }
-            .getOrElse { Http.getString("https://old.reddit.com/$path") }
-        val children = JSONObject(body).getJSONObject("data").getJSONArray("children")
-        val candidates = (0 until children.length()).mapNotNull { i ->
-            val post = children.getJSONObject(i).optJSONObject("data") ?: return@mapNotNull null
-            if (post.optBoolean("over_18")) return@mapNotNull null
-            val source = post.optJSONObject("preview")?.optJSONArray("images")?.optJSONObject(0)?.optJSONObject("source")
-                ?: return@mapNotNull null
-            val w = source.optInt("width")
-            val h = source.optInt("height")
-            if (w < 1280 || w < h) return@mapNotNull null // landscape and big enough for a TV
-            val url = post.optString("url").takeIf { it.endsWith(".jpg") || it.endsWith(".jpeg") || it.endsWith(".png") }
-                ?: source.optString("url")
-            OnlinePicture(url, "${post.optString("title").take(90)} · " + if (sub.equals("EarthPorn", ignoreCase = true)) "Reddit" else "r/$sub")
-        }
-        return candidates.randomOrNull()
     }
 
     @Suppress("DEPRECATION")

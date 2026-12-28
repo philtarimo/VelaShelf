@@ -191,13 +191,12 @@ enum class Wallpaper(val title: String, val colors: List<Color>) {
     FLOW("Flowing Colors", listOf(Color(0xFF15183A), Color(0xFF0C0E24), Color(0xFF06070F))),
     PHOTO("Your Photo", MIDNIGHT_COLORS),
     VIDEO("Your Video", MIDNIGHT_COLORS),
-    DAILY("Picture of the Day", MIDNIGHT_COLORS),
-    SUBREDDIT("From Reddit", MIDNIGHT_COLORS);
+    DAILY("Picture of the Day", MIDNIGHT_COLORS);
 
     val isPreset: Boolean get() = ordinal <= EMBER.ordinal
 
     /** Shows a downloaded picture that changes on a schedule. */
-    val isOnline: Boolean get() = this == DAILY || this == SUBREDDIT
+    val isOnline: Boolean get() = this == DAILY
 
     /** Draws a still picture over the gradient. */
     val hasImage: Boolean get() = this == PHOTO || isOnline
@@ -221,7 +220,6 @@ data class AppearancePrefs(
     val iconPack: String? = null,
     /** Video wallpaper: a content:// document or http(s) URL. */
     val videoUri: String? = null,
-    val subreddit: String = "EarthPorn",
     /** How often an online wallpaper changes, in minutes. */
     val rotateMinutes: Int = 60,
     /** 0 (sharp) to 3 (very soft). */
@@ -318,8 +316,6 @@ data class RowsPrefs(
     val hidden: Set<HomeRow> = emptySet(),
     /** The top shelf shows the highlighted app's shows (Continue Watching and suggestions). */
     val appShows: Boolean = true,
-    /** The top shelf shows what.s popular on a streaming app (TMDB) when it has no shows of its own. */
-    val popularOn: Boolean = true,
     /** The top shelf shows Jump Back In, the apps opened last, when there are no shows. */
     val recentApps: Boolean = true,
 ) {
@@ -371,13 +367,6 @@ data class Reminder(val id: Long, val text: String, val at: Long)
 data class GlancePrefs(
     val nowPlaying: Boolean = false,
     val connection: Boolean = false,
-    val scores: Boolean = false,
-    /** Key into the scores sources, e.g. "nba". */
-    val league: String = "nba",
-    /** Team abbreviation to follow, e.g. "LAL"; blank shows all games. */
-    val team: String = "",
-    val headlines: Boolean = false,
-    val feedUrl: String = "",
     val reminders: List<Reminder> = emptyList(),
 )
 

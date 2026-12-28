@@ -5,7 +5,8 @@ import java.net.URL
 
 /** Minimal blocking HTTP GET helpers; call from Dispatchers.IO. */
 object Http {
-    private const val USER_AGENT = "VelaShelf/1.3 (Android TV launcher)"
+    // Who is asking and how to reach them, as Wikimedia's and MET Norway's policies ask of every app.
+    private val USER_AGENT = "VelaShelf/${com.example.velashelf.BuildConfig.VERSION_NAME} (Android TV launcher; +https://play.google.com/store/apps/details?id=${com.example.velashelf.BuildConfig.APPLICATION_ID})"
 
     fun getString(url: String, timeoutMs: Int = 8000, maxBytes: Int = 25 * 1024 * 1024, headers: Map<String, String> = emptyMap()): String =
         getBytes(url, timeoutMs, maxBytes, headers).toString(Charsets.UTF_8)

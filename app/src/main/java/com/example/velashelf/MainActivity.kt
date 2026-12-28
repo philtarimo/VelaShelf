@@ -61,6 +61,9 @@ import kotlinx.coroutines.CoroutineStart
 import com.example.velashelf.ui.components.Access
 import com.example.velashelf.ui.components.ReducedMotion
 import androidx.compose.runtime.CompositionLocalProvider
+import com.example.velashelf.premium.LocalPremium
+import com.example.velashelf.premium.PremiumAccess
+import com.example.velashelf.ui.components.PremiumSheet
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.Lifecycle
@@ -86,12 +89,8 @@ import com.example.velashelf.data.LaunchBlock
 import com.example.velashelf.data.LauncherApp
 import com.example.velashelf.data.MediaItem
 import com.example.velashelf.livetv.LiveTvState
-import com.example.velashelf.data.Title
-import com.example.velashelf.data.Titles
-import com.example.velashelf.data.TmdbProxy
 import com.example.velashelf.ui.home.ControlPanel
 import com.example.velashelf.ui.search.SearchScreen
-import com.example.velashelf.ui.titles.TitleScreen
 import com.example.velashelf.data.Profile
 import com.example.velashelf.data.SettingsStore
 import com.example.velashelf.data.Wallpaper
@@ -149,7 +148,7 @@ import kotlin.time.Duration.Companion.milliseconds
 enum class Screen {
     Home, LiveTv, Settings, ManageApps, LiveTvSettings, Appearance, Weather, Forecast,
     HomeRows, Glances, Viewers, Ambient, GalleryBrowse, RemoteShortcuts, Startup, Backup, SystemSettings, MyPhotos,
-    Search, Title, Setup,
+    Search, Setup,
 }
 
 /** Something waiting on the parent PIN, or a message about why it can't happen. */
@@ -286,8 +285,6 @@ class MainActivity : ComponentActivity() {
         val glancePrefs by vm.glances.collectAsStateWithLifecycle()
         val ambientPrefs by vm.ambient.collectAsStateWithLifecycle()
         val nowPlaying by vm.nowPlayingSource.state.collectAsStateWithLifecycle()
-        val games by vm.games.collectAsStateWithLifecycle()
-        val headlines by vm.headlines.collectAsStateWithLifecycle()
         val connection by vm.connection.collectAsStateWithLifecycle()
         val dueReminder by vm.dueReminder.collectAsStateWithLifecycle()
         val artEpoch by vm.artEpoch.collectAsStateWithLifecycle()
@@ -308,16 +305,17 @@ class MainActivity : ComponentActivity() {
         }
 
         var gate by remember { mutableStateOf<Gate?>(null) }
+        // Premium: where it stands, and the feature the viewer just picked that needs it (the sheet).
+        val premium by vm.premium.collectAsStateWithLifecycle()
+        var premiumAsk by remember { mutableStateOf<String?>(null) }
         var pinFor by remember { mutableStateOf<Gate?>(null) }
         var choosingProfile by remember { mutableStateOf(false) }
         var shellBusy by remember { mutableStateOf(false) }
         var shellError by remember { mutableStateOf<String?>(null) }
         var artFor by remember { mutableStateOf<String?>(null) }
         var backupStatus by remember { mutableStateOf<String?>(null) }
-        // The series or film whose page is open (Screen.Title), and whether the control panel is up.
-        var titleShown by remember { mutableStateOf<Title?>(null) }
+        // Whether the control panel is up.
         var controlCenter by remember { mutableStateOf(false) }
-        val watchlist by vm.watchlist.collectAsStateWithLifecycle()
         val kids = profiles.active.kids
         // Settings need the PIN for a kids viewer, or when the parent chose to lock them.
         val settingsLocked = family.parentPin != null && (kids || family.lockSettings)
@@ -350,17 +348,11 @@ class MainActivity : ComponentActivity() {
 
         fun openMedia(item: MediaItem) = explain(vm.openMedia(item), item.title) { vm.openMediaNow(item) }
 
-        fun openTitlePage(title: Title) {
-            titleShown = title
-            backStack.removeAll { it == Screen.Title }
-            push(Screen.Title)
-        }
-
         // A fresh install opens on setup, once.
         LaunchedEffect(Unit) { if (Screen.Setup !in backStack && vm.setupNeeded()) push(Screen.Setup) }
 
         fun openSearch() {
-            backStack.removeAll { it == Screen.Search || it == Screen.Title }
+            backStack.removeAll { it == Screen.Search }
             push(Screen.Search)
         }
 
@@ -525,6 +517,7 @@ class MainActivity : ComponentActivity() {
                     LocalWallpaper provides wallpaper,
                     LocalLook provides look,
                     LocalArtEpoch provides artEpoch,
+                    LocalPremium provides PremiumAccess(premium.owned, premium.sold) { feature -> vm.premiumStore.refresh(); premiumAsk = feature },
                 ) {
                     AnimatedContent(
                         targetState = screen,
@@ -543,7 +536,6 @@ class MainActivity : ComponentActivity() {
                                 liveTv = liveTv,
                                 recentApps = recentApps,
                                 recentChannels = recentChannels,
-                                watchlist = if (kids) emptyList() else watchlist,
                                 state = home,
                                 rows = rows,
                                 tvContent = tvContent,
@@ -554,8 +546,6 @@ class MainActivity : ComponentActivity() {
                                 glances = GlanceStrip(
                                     nowPlaying = nowPlaying.takeIf { glancePrefs.nowPlaying },
                                     onPlayPause = { vm.nowPlayingSource.playPause() },
-                                    games = games,
-                                    headlines = headlines,
                                     connection = connection,
                                 ),
                                 lockedApps = if (family.parentPin != null) family.lockedApps else emptySet(),
@@ -570,12 +560,6 @@ class MainActivity : ComponentActivity() {
                                     // The gear opens the control panel; Settings is at its foot.
                                     onOpenSettings = { controlCenter = true },
                                     onSearch = { openSearch() },
-                                    onOpenTitle = { item -> Titles.find(item.id)?.let { openTitlePage(it) } },
-                                    onPlayTitle = { item, app ->
-                                        val title = Titles.find(item.id)
-                                        if (title == null) launch(app)
-                                        else explain(vm.openTitle(title, app), app.label) { vm.openTitleNow(title, app) }
-                                    },
                                     onManageApps = { openSettings(Screen.ManageApps) },
                                     onTogglePin = { vm.togglePin(it) },
                                     onReorder = { ids -> vm.reorder(ids) },
@@ -644,23 +628,10 @@ class MainActivity : ComponentActivity() {
                                 SearchScreen(
                                     apps = visible,
                                     liveTv = if (visible.any { it.isLiveTv }) liveTv else LiveTvState(),
-                                    titlesOn = !kids && TmdbProxy.available,
-                                    watchlist = if (kids) emptyList() else watchlist,
                                     lockedApps = if (family.parentPin != null) family.lockedApps else emptySet(),
                                     loadArtwork = vm::artwork,
                                     onLaunch = { app -> if (app.isLiveTv) openLiveTv() else launch(app) },
                                     onWatchChannel = { channel -> openLiveTv(channelUrl = channel.url) },
-                                    onOpenTitle = { openTitlePage(it) },
-                                )
-                            }
-
-                            Screen.Title -> titleShown?.let { title ->
-                                TitleScreen(
-                                    title = title,
-                                    saved = watchlist.any { it.title.key == title.key },
-                                    findApps = vm::appsFor,
-                                    onOpen = { app -> explain(vm.openTitle(title, app), app.label) { vm.openTitleNow(title, app) } },
-                                    onToggleSaved = { packages -> vm.toggleWatchlist(title, packages) },
                                 )
                             }
 
@@ -674,8 +645,6 @@ class MainActivity : ComponentActivity() {
                                     glances = listOfNotNull(
                                         "Now Playing".takeIf { glancePrefs.nowPlaying },
                                         "Connection".takeIf { glancePrefs.connection },
-                                        "Scores".takeIf { glancePrefs.scores },
-                                        "Headlines".takeIf { glancePrefs.headlines },
                                     ).joinToString(" · ").ifBlank { "None on · reminders too" },
                                     rows = rows.visible.joinToString(" · ") { it.title },
                                     screensaver = listOfNotNull(
@@ -719,6 +688,8 @@ class MainActivity : ComponentActivity() {
                                 onAddStream = { name, url -> vm.addCustomStream(name, url) },
                                 onRemoveStream = { vm.removeCustomStream(it) },
                                 onAddPlaylist = { name, url, guide -> vm.addPlaylist(name, url, guide) },
+                                playlistsOpen = vm::playlistsOpen,
+                                playlistDaysLeft = vm::playlistDaysLeft,
                                 onRemovePlaylist = { vm.removePlaylist(it) },
                                 onEditStream = { old, name, url -> vm.editCustomStream(old, name, url) },
                                 onEditPlaylist = { oldUrl, name, url, guide -> vm.editPlaylist(oldUrl, name, url, guide) },
@@ -927,6 +898,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            premiumAsk?.let { feature ->
+                // Unlocked while the sheet was up (bought here, or the purchase just went through).
+                LaunchedEffect(premium.owned) { if (premium.owned) premiumAsk = null }
+                if (!premium.owned) PremiumSheet(
+                    feature, premium,
+                    onBuy = { vm.premiumStore.buy(this@MainActivity) },
+                    onDismiss = { premiumAsk = null },
+                )
+            }
+
             shellError?.let { NoticeDialog("Couldn't Connect", it) { shellError = null } }
 
             if (videoProblem) {
@@ -992,6 +973,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // A purchase finished elsewhere (or a pending one paid) shows up on return.
+        viewModel.premiumStore.refresh()
         lastInput = System.currentTimeMillis()
         viewModel.onHomeResumed()
     }

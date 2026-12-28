@@ -60,14 +60,12 @@ class SettingsStore internal constructor(private val store: DataStore<Preference
         const val MATCH_WALLPAPER = "look_match_wallpaper"
         const val ICON_PACK = "look_icon_pack"
         const val VIDEO_URI = "look_video_uri"
-        const val SUBREDDIT = "look_subreddit"
         const val ROTATE_MINUTES = "look_rotate_minutes"
         const val BLUR = "look_blur"
         const val DIM = "look_dim"
         const val HOME_CLOCK = "look_home_clock"
         const val TOP_BAR_POSITION = "look_top_bar_position"
         const val BACKDROP = "look_backdrop"
-        const val WATCHLIST = "watchlist"
         const val CLICK_SOUNDS = "look_click_sounds"
         const val LARGER_TEXT = "look_larger_text"
         const val REDUCE_MOTION = "look_reduce_motion"
@@ -76,7 +74,6 @@ class SettingsStore internal constructor(private val store: DataStore<Preference
         const val ROWS_HIDDEN = "rows_hidden"
         const val SHELF_APP_SHOWS = "shelf_app_shows"
         const val SHELF_RECENTS = "shelf_recents"
-        const val SHELF_POPULAR = "shelf_popular"
         // The apps this viewer opened last, newest first, comma-separated.
         const val RECENT_APPS = "recent_apps"
         // The channels this viewer watched last, newest first, one stream URL per line.
@@ -122,11 +119,6 @@ class SettingsStore internal constructor(private val store: DataStore<Preference
 
         val GLANCE_NOW_PLAYING = booleanPreferencesKey("glance_now_playing")
         val GLANCE_CONNECTION = booleanPreferencesKey("glance_connection")
-        val GLANCE_SCORES = booleanPreferencesKey("glance_scores")
-        val GLANCE_LEAGUE = stringPreferencesKey("glance_league")
-        val GLANCE_TEAM = stringPreferencesKey("glance_team")
-        val GLANCE_HEADLINES = booleanPreferencesKey("glance_headlines")
-        val GLANCE_FEED = stringPreferencesKey("glance_feed")
         val REMINDERS = stringPreferencesKey("glance_reminders")
 
         val IDLE_FADE = intPreferencesKey("ambient_idle_fade")
@@ -269,7 +261,6 @@ class SettingsStore internal constructor(private val store: DataStore<Preference
             matchWallpaper = p.bool(Keys.MATCH_WALLPAPER) ?: true,
             iconPack = p.str(Keys.ICON_PACK),
             videoUri = p.str(Keys.VIDEO_URI),
-            subreddit = p.str(Keys.SUBREDDIT) ?: "EarthPorn",
             rotateMinutes = p.int(Keys.ROTATE_MINUTES) ?: 60,
             blur = p.int(Keys.BLUR) ?: 0,
             dim = p.int(Keys.DIM) ?: 45,
@@ -300,7 +291,6 @@ class SettingsStore internal constructor(private val store: DataStore<Preference
             putBool(Keys.MATCH_WALLPAPER, new.matchWallpaper)
             putStr(Keys.ICON_PACK, new.iconPack)
             putStr(Keys.VIDEO_URI, new.videoUri)
-            putStr(Keys.SUBREDDIT, new.subreddit.clean())
             putInt(Keys.ROTATE_MINUTES, new.rotateMinutes)
             putInt(Keys.BLUR, new.blur)
             putInt(Keys.DIM, new.dim)
@@ -312,38 +302,6 @@ class SettingsStore internal constructor(private val store: DataStore<Preference
             putBool(Keys.REDUCE_MOTION, new.reduceMotion)
             putBool(Keys.BOLD_FOCUS, new.boldFocus)
         }
-    }
-
-    // ---- Watchlist (per viewer) ----
-
-    val watchlist: Flow<List<WatchItem>> = data.map { p -> p.str(Keys.WATCHLIST).toList().mapNotNull(::watchItemOf) }.distinctUntilChanged()
-
-    /** Changes this viewer's watchlist in one transaction; newest first, at most 200 titles. */
-    suspend fun updateWatchlist(transform: (List<WatchItem>) -> List<WatchItem>) = editViewer {
-        val now = str(Keys.WATCHLIST).toList().mapNotNull(::watchItemOf)
-        putStr(Keys.WATCHLIST, transform(now).take(200).map(::watchLine).encode())
-    }
-
-    private fun watchLine(w: WatchItem): String = with(w.title) {
-        listOf(
-            if (series) "tv" else "movie", tmdbId.toString(), name, year.orEmpty(), backdrop.orEmpty(), poster.orEmpty(),
-            w.packages.joinToString(","), w.added.toString(), overview.orEmpty().take(600),
-        ).joinToString("\t") { it.clean() }
-    }
-
-    private fun watchItemOf(line: String): WatchItem? {
-        val f = line.split('\t')
-        if (f.size < 9) return null
-        val title = Title(
-            tmdbId = f[1].toLongOrNull() ?: return null,
-            series = f[0] == "tv",
-            name = f[2].ifBlank { return null },
-            year = f[3].ifBlank { null },
-            overview = f[8].ifBlank { null },
-            backdrop = f[4].ifBlank { null },
-            poster = f[5].ifBlank { null },
-        )
-        return WatchItem(title, f[6].split(',').filter { it.isNotBlank() }.toSet(), f[7].toLongOrNull() ?: 0L)
     }
 
     // ---- Home rows ----
@@ -359,7 +317,6 @@ class SettingsStore internal constructor(private val store: DataStore<Preference
             }?.toSet().orEmpty(),
             appShows = p.bool(Keys.SHELF_APP_SHOWS) ?: true,
             recentApps = p.bool(Keys.SHELF_RECENTS) ?: true,
-            popularOn = p.bool(Keys.SHELF_POPULAR) ?: true,
         )
     }.distinctUntilChanged()
 
@@ -368,7 +325,6 @@ class SettingsStore internal constructor(private val store: DataStore<Preference
         putStr(Keys.ROWS_HIDDEN, rows.hidden.joinToString(",") { it.name })
         putBool(Keys.SHELF_APP_SHOWS, rows.appShows)
         putBool(Keys.SHELF_RECENTS, rows.recentApps)
-        putBool(Keys.SHELF_POPULAR, rows.popularOn)
         // Turning Jump Back In off forgets what was opened, so it isn't there when it's turned back on.
         if (!rows.recentApps) putStr(Keys.RECENT_APPS, null)
     }
@@ -480,11 +436,6 @@ class SettingsStore internal constructor(private val store: DataStore<Preference
     private fun glancesOf(p: Preferences) = GlancePrefs(
             nowPlaying = p[Keys.GLANCE_NOW_PLAYING] ?: false,
             connection = p[Keys.GLANCE_CONNECTION] ?: false,
-            scores = p[Keys.GLANCE_SCORES] ?: false,
-            league = p[Keys.GLANCE_LEAGUE] ?: "nba",
-            team = p[Keys.GLANCE_TEAM].orEmpty(),
-            headlines = p[Keys.GLANCE_HEADLINES] ?: false,
-            feedUrl = p[Keys.GLANCE_FEED].orEmpty(),
             reminders = p[Keys.REMINDERS].toList().mapNotNull { line ->
                 val parts = line.split('\t', limit = 3)
                 val id = parts.getOrNull(0)?.toLongOrNull() ?: return@mapNotNull null
@@ -499,11 +450,6 @@ class SettingsStore internal constructor(private val store: DataStore<Preference
             val new = transform(glancesOf(p))
             p[Keys.GLANCE_NOW_PLAYING] = new.nowPlaying
             p[Keys.GLANCE_CONNECTION] = new.connection
-            p[Keys.GLANCE_SCORES] = new.scores
-            p[Keys.GLANCE_LEAGUE] = new.league
-            p[Keys.GLANCE_TEAM] = new.team.clean()
-            p[Keys.GLANCE_HEADLINES] = new.headlines
-            p[Keys.GLANCE_FEED] = new.feedUrl.clean()
             p[Keys.REMINDERS] = new.reminders.map { "${it.id}\t${it.at}\t${it.text.clean()}" }.encode()
         }
     }
@@ -756,12 +702,32 @@ class SettingsStore internal constructor(private val store: DataStore<Preference
     private val deviceOnlyKeys: Set<String>
         get() = setOf(Keys.PARENT_PIN.name, Keys.STARTUP_BOOT.name, Keys.STOCK_HOME.name)
 
+    /**
+     * Settings of features since taken out (TMDB's watchlist and Popular On, scores, headlines,
+     * Reddit wallpapers), for every viewer ("p2_watchlist" too): dropped from the TV by
+     * [dropRetired], and never written to a backup or read back from an old one.
+     */
+    private val retiredKeys = setOf(
+        "look_subreddit", "watchlist", "shelf_popular",
+        "glance_scores", "glance_league", "glance_team", "glance_headlines", "glance_feed",
+    )
+
+    private fun isRetired(name: String) = name.substringAfter('_').let { rest ->
+        name in retiredKeys || (name.startsWith("p") && name.substringBefore('_').drop(1).toIntOrNull() != null && rest in retiredKeys)
+    }
+
+    /** Clears [retiredKeys] left from before; nothing to do once they're gone. */
+    suspend fun dropRetired() {
+        if (data.first().asMap().keys.none { isRetired(it.name) }) return
+        store.edit { p -> p.asMap().keys.filter { isRetired(it.name) }.forEach { p.remove(it) } }
+    }
+
     /** Every saved setting except [deviceOnlyKeys] as JSON: {"key": {"t": type, "v": value}}. */
     suspend fun exportJson(): String {
         val root = JSONObject()
         val prefs = JSONObject()
         for ((key, value) in data.first().asMap()) {
-            if (key.name in deviceOnlyKeys) continue
+            if (key.name in deviceOnlyKeys || isRetired(key.name)) continue
             val entry = JSONObject()
             when (value) {
                 is String -> entry.put("t", "s").put("v", value)
@@ -793,7 +759,7 @@ class SettingsStore internal constructor(private val store: DataStore<Preference
             p.clear()
             kept.forEach { (key, value) -> p[key] = value }
             for (name in prefs.keys()) {
-                if (name in deviceOnlyKeys) continue // older backups carried some of them
+                if (name in deviceOnlyKeys || isRetired(name)) continue // older backups carried some of them
                 val entry = prefs.getJSONObject(name)
                 when (entry.optString("t")) {
                     "s" -> p[stringPreferencesKey(name)] = entry.getString("v")

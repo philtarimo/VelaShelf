@@ -1,5 +1,6 @@
 package com.example.velashelf.ui.settings
 
+import com.example.velashelf.premium.LocalPremium
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -43,7 +44,6 @@ import com.example.velashelf.ui.theme.TextSecondary
 
 private val ROTATE_CHOICES = listOf(15, 30, 60, 180, 360, 1440)
 private val DIM_CHOICES = listOf(0, 15, 30, 45, 60, 75)
-private const val DEFAULT_SUBREDDIT = "EarthPorn"
 
 private fun rotateLabel(minutes: Int) = when {
     minutes < 60 -> "Every $minutes minutes"
@@ -63,7 +63,6 @@ fun AppearanceScreen(
     val look by vm.appearance.collectAsStateWithLifecycle()
     val caption by vm.wallpaperCaption.collectAsStateWithLifecycle()
     var pickerMissing by remember { mutableStateOf(false) }
-    var editSubreddit by remember { mutableStateOf(false) }
     val packs = remember { listOf<IconPackInfo?>(null) + vm.iconPacks() }
 
     SettingsPage("Appearance", "Changes apply to the Home Screen right away, for the current viewer.") { first ->
@@ -166,25 +165,25 @@ fun AppearanceScreen(
             }
         }
 
+        val premium = LocalPremium.current
         SettingsSection("Wallpaper") {
             Wallpaper.entries.forEach { wallpaper ->
                 GlassRow(
                     title = when (wallpaper) {
                         Wallpaper.PHOTO -> "Choose a Photo…"
-                        Wallpaper.VIDEO -> "Choose a Video…"
+                        Wallpaper.VIDEO -> if (premium.owned) "Choose a Video…" else "Choose a Video…  ★"
                         else -> wallpaper.title
                     },
                     subtitle = when (wallpaper) {
                         Wallpaper.PHOTO, Wallpaper.VIDEO -> if (pickerMissing) "No file picker app was found on this device" else "From this device or a connected drive"
                         Wallpaper.FLOW -> "Soft colors drifting slowly behind Home"
                         Wallpaper.DAILY -> "A different featured photo from Wikimedia Commons"
-                        Wallpaper.SUBREDDIT -> if (look.subreddit.equals(DEFAULT_SUBREDDIT, ignoreCase = true)) "Nature photos from Reddit" else "Top pictures from r/${look.subreddit}"
                         else -> null
                     },
                     onClick = {
                         when (wallpaper) {
                             Wallpaper.PHOTO -> pickerMissing = !onChoosePhoto()
-                            Wallpaper.VIDEO -> pickerMissing = !onChooseVideo()
+                            Wallpaper.VIDEO -> if (!premium.owned) premium.ask("A video wallpaper") else pickerMissing = !onChooseVideo()
                             else -> vm.updateLook { it.copy(wallpaper = wallpaper) }
                         }
                     },
@@ -196,9 +195,6 @@ fun AppearanceScreen(
         }
 
         SettingsSection("Wallpaper Options") {
-            if (look.wallpaper == Wallpaper.SUBREDDIT) {
-                ActionRow("Subreddit", { editSubreddit = true }, subtitle = if (look.subreddit.equals(DEFAULT_SUBREDDIT, ignoreCase = true)) "Nature photos (the default)" else "r/${look.subreddit}")
-            }
             if (look.wallpaper.isOnline) {
                 OptionRow("Change Picture", ROTATE_CHOICES, look.rotateMinutes, ::rotateLabel, { m -> vm.updateLook { it.copy(rotateMinutes = m) } })
                 ActionRow("Next Picture Now", { vm.nextOnlineWallpaper() }, subtitle = caption ?: "Fetching…", icon = Icons.Filled.Refresh)
@@ -214,20 +210,6 @@ fun AppearanceScreen(
         }
     }
 
-    if (editSubreddit) {
-        TextEntryDialog(
-            title = "Subreddit",
-            initial = look.subreddit,
-            placeholder = "e.g. wallpaper, CozyPlaces, Outdoors",
-            message = "Pictures come from the week's top landscape posts. Adult-flagged posts are skipped.",
-            onDismiss = { editSubreddit = false },
-            onSave = { name ->
-                editSubreddit = false
-                val clean = name.trim().removePrefix("r/").removePrefix("/r/")
-                if (clean.isNotBlank()) vm.updateLook { it.copy(subreddit = clean) }
-            },
-        )
-    }
 }
 
 @Composable

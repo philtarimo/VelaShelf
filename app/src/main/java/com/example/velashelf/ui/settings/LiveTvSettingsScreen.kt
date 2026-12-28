@@ -86,7 +86,12 @@ fun LiveTvSettingsScreen(
     onWatch: () -> Unit,
     /** The user acknowledged [STREAMS_DISCLAIMER]; it isn't asked again. */
     onAcceptNotice: () -> Unit,
+    /** Whether playlists can be added: Premium, or within their 7 free days. */
+    playlistsOpen: () -> Boolean = { true },
+    /** The free playlist days left; -1 before the first playlist starts them; null with Premium. */
+    playlistDaysLeft: () -> Int? = { null },
 ) {
+    val premium = com.example.velashelf.premium.LocalPremium.current
     var ip by rememberSaveable { mutableStateOf("") }
     // A playlist and a single stream are added on rows of their own.
     var playlistName by rememberSaveable { mutableStateOf("") }
@@ -126,7 +131,11 @@ fun LiveTvSettingsScreen(
     LaunchedEffect(phoneForm) {
         phoneForm.added.collect { add ->
             val run = {
-                if (add.playlist) {
+                if (add.playlist && !playlistsOpen()) {
+                    // Past the 7 free days: a playlist sent from the phone needs Premium too.
+                    message = "Playlists are part of Premium: your 7 free days are over"
+                    premium.ask("Playlists")
+                } else if (add.playlist) {
                     addPlaylist(add.name, add.url, add.guide)
                     message = "Importing ${add.name.ifBlank { "playlist" }} from your phone…"
                 } else {
@@ -313,6 +322,20 @@ fun LiveTvSettingsScreen(
                     PhoneAddPanel(phoneForm.address, phoneConnected)
                     Spacer(Modifier.height(24.dp))
                     Text("M3U Playlist", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                    // Playlists: free for 7 days from the first one, then part of Premium.
+                    val daysLeft = playlistDaysLeft()
+                    if (daysLeft != null && premium.sold) {
+                        Text(
+                            when {
+                                daysLeft == 0 -> "Part of Premium: your 7 free days with playlists are over"
+                                daysLeft < 0 -> "Free for 7 days from your first playlist, then part of Premium"
+                                daysLeft == 1 -> "Last free day with playlists, then part of Premium"
+                                else -> "$daysLeft free days left with playlists, then part of Premium"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextSecondary,
+                        )
+                    }
                     Spacer(Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         TvEntryField(
@@ -339,7 +362,7 @@ fun LiveTvSettingsScreen(
                             onClick = {
                                 val name = playlistName
                                 val url = playlistUrl
-                                afterNotice {
+                                if (!playlistsOpen()) premium.ask("Playlists") else afterNotice {
                                     onAddPlaylist(name, url, "")
                                     message = "Importing ${name.ifBlank { "playlist" }}…"
                                     playlistName = ""

@@ -1,5 +1,6 @@
 package com.example.velashelf.ui.settings
 
+import com.example.velashelf.premium.LocalPremium
 import android.view.KeyEvent
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
@@ -107,7 +108,14 @@ fun ViewersScreen(vm: LauncherViewModel) {
                 )
             }
             if (profiles.profiles.size < MAX_PROFILES) {
-                ActionRow("Add a Viewer", { adding = true }, icon = Icons.Filled.Add)
+                // The first viewer is free; more need Premium (viewers already made stay).
+                val premium = LocalPremium.current
+                val needsPremium = !premium.owned && profiles.profiles.isNotEmpty()
+                ActionRow(
+                    if (needsPremium) "Add a Viewer  ★" else "Add a Viewer",
+                    { if (needsPremium) premium.ask("Another viewer") else adding = true },
+                    icon = Icons.Filled.Add,
+                )
             }
         }
 

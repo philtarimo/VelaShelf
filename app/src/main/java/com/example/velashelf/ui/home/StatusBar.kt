@@ -52,7 +52,6 @@ import com.example.velashelf.data.Profile
 import com.example.velashelf.data.TopBarPosition
 import com.example.velashelf.data.WeatherNow
 import com.example.velashelf.glance.ConnectionInfo
-import com.example.velashelf.glance.Game
 import com.example.velashelf.glance.NowPlaying
 import com.example.velashelf.ui.components.TvFocus
 import com.example.velashelf.ui.components.focusStroke
@@ -75,8 +74,6 @@ import kotlin.time.Duration.Companion.milliseconds
 class GlanceStrip(
     val nowPlaying: NowPlaying? = null,
     val onPlayPause: () -> Unit = {},
-    val games: List<Game> = emptyList(),
-    val headlines: List<String> = emptyList(),
     val connection: ConnectionInfo? = null,
 )
 
@@ -222,17 +219,10 @@ private fun RoundButton(
 private fun GlanceRow(glances: GlanceStrip, modifier: Modifier) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         glances.nowPlaying?.let { NowPlayingChip(it, glances.onPlayPause) }
-        if (glances.games.isNotEmpty()) RotatingChip(glances.games.take(6).map { it.line() }, maxWidth = 300)
-        if (glances.headlines.isNotEmpty()) RotatingChip(glances.headlines, maxWidth = 420)
         glances.connection?.let { c ->
             GlanceChip(listOfNotNull(if (c.online || c.network == "Offline") c.network else "${c.network} · no internet", c.bluetooth).joinToString("  ·  "))
         }
     }
-}
-
-private fun Game.line(): String {
-    val score = if (awayScore.isNotBlank() && homeScore.isNotBlank()) "$away $awayScore – $homeScore $home" else "$away @ $home"
-    return "$score · $status"
 }
 
 @Composable
@@ -247,22 +237,6 @@ private fun GlanceChip(text: String, maxWidth: Int = 360) {
     ) {
         Text(text, style = MaterialTheme.typography.labelMedium, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
-}
-
-/** Cycles through [lines] every few seconds with a cross-fade. */
-@Composable
-private fun RotatingChip(lines: List<String>, maxWidth: Int) {
-    val index by produceState(0, lines) {
-        while (true) {
-            delay(7.seconds)
-            value = (value + 1) % lines.size.coerceAtLeast(1)
-        }
-    }
-    AnimatedContent(
-        targetState = lines.getOrElse(index) { lines.first() },
-        transitionSpec = { fadeIn(tween(400)) togetherWith fadeOut(tween(300)) },
-        label = "glance",
-    ) { line -> GlanceChip(line, maxWidth) }
 }
 
 @Composable

@@ -10,8 +10,6 @@
 #   VELASHELF_STORE_PASSWORD    its password
 #   VELASHELF_KEY_ALIAS         the key's alias
 #   VELASHELF_KEY_PASSWORD      the key's password
-#   TMDB_PROXY_URL              optional: "Popular on …" stays hidden without it
-#   TMDB_PROXY_APP_KEY          optional: the proxy's app password
 name: Release
 
 on:
@@ -46,12 +44,6 @@ jobs:
           if [ -z "$KEYSTORE_BASE64" ]; then echo "::error::The VELASHELF_KEYSTORE_BASE64 secret is missing"; exit 1; fi
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           echo "VELASHELF_STORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
-
-      - name: Proxy settings
-        env:
-          TMDB_PROXY_URL: ${{ secrets.TMDB_PROXY_URL }}
-          TMDB_PROXY_APP_KEY: ${{ secrets.TMDB_PROXY_APP_KEY }}
-        run: printf 'tmdbProxy.url=%s\ntmdbProxy.appKey=%s\n' "$TMDB_PROXY_URL" "$TMDB_PROXY_APP_KEY" > local.properties
 
       - uses: actions/setup-java@v4
         with:

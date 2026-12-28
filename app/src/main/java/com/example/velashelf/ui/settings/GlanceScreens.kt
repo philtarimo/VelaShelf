@@ -38,7 +38,6 @@ import com.example.velashelf.LauncherViewModel
 import com.example.velashelf.data.Forecast
 import com.example.velashelf.data.Sky
 import com.example.velashelf.glance.ConnectionSource
-import com.example.velashelf.glance.ScoresSource
 import com.example.velashelf.ui.components.ChoiceDialog
 import com.example.velashelf.ui.components.GlassButton
 import com.example.velashelf.ui.components.GlassCard
@@ -55,16 +54,6 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-private class FeedPreset(val name: String, val url: String)
-
-private val FEEDS = listOf(
-    FeedPreset("BBC News", "https://feeds.bbci.co.uk/news/rss.xml"),
-    FeedPreset("NPR News", "https://feeds.npr.org/1001/rss.xml"),
-    FeedPreset("The Guardian World", "https://www.theguardian.com/world/rss"),
-    FeedPreset("The Verge", "https://www.theverge.com/rss/index.xml"),
-    FeedPreset("NASA Breaking News", "https://www.nasa.gov/news-release/feed/"),
-)
-
 /** Choose the glances shown along the top of Home, and manage reminders. */
 @Composable
 fun GlancesScreen(
@@ -76,9 +65,6 @@ fun GlancesScreen(
     val prefs by vm.glances.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val media = rememberMediaAccess(vm)
-    var editTeam by remember { mutableStateOf(false) }
-    var pickFeed by remember { mutableStateOf(false) }
-    var customFeed by remember { mutableStateOf(false) }
     var addReminder by remember { mutableStateOf(false) }
     val timeFormat = remember { DateFormat.getTimeFormat(context) }
     val dayFormat = remember { SimpleDateFormat("EEE d MMM", Locale.getDefault()) }
@@ -112,34 +98,6 @@ fun GlancesScreen(
                 subtitle = if (prefs.connection && !ConnectionSource.bluetoothAllowed(context)) "Allow Bluetooth access to see connected devices" else "Wi-Fi or Ethernet, and Bluetooth devices",
             )
         }
-        SettingsSection("Scores") {
-            ToggleRow("Show Scores", prefs.scores, { on -> vm.updateGlances { it.copy(scores = on) } }, subtitle = "Live and recent games, refreshed every minute while a game is on")
-            OptionRow(
-                "League",
-                ScoresSource.LEAGUES,
-                ScoresSource.league(prefs.league),
-                { it.title },
-                { league -> vm.updateGlances { it.copy(league = league.key) } },
-                enabled = prefs.scores,
-            )
-            ActionRow(
-                "Follow a Team",
-                { editTeam = true },
-                subtitle = prefs.team.ifBlank { "All games" },
-                icon = Icons.Filled.Edit,
-                enabled = prefs.scores,
-            )
-        }
-        SettingsSection("Headlines") {
-            ToggleRow("Show Headlines", prefs.headlines, { on -> vm.updateGlances { it.copy(headlines = on) } })
-            ActionRow(
-                "News Source",
-                { pickFeed = true },
-                subtitle = FEEDS.firstOrNull { it.url == prefs.feedUrl }?.name ?: prefs.feedUrl.ifBlank { "Choose a feed" },
-                icon = Icons.Filled.Edit,
-                enabled = prefs.headlines,
-            )
-        }
         SettingsSection("Reminders") {
             Text(
                 "A reminder pops up on Home and as a notification at the time you set.",
@@ -159,46 +117,6 @@ fun GlancesScreen(
         }
     }
 
-    if (editTeam) {
-        TextEntryDialog(
-            title = "Follow a Team",
-            initial = prefs.team,
-            placeholder = "Team abbreviation, e.g. LAL, KC, ARS",
-            message = "Leave it empty to see every game in the league.",
-            onDismiss = { editTeam = false },
-            onSave = { team ->
-                editTeam = false
-                vm.updateGlances { it.copy(team = team.trim().uppercase()) }
-            },
-        )
-    }
-    if (pickFeed) {
-        val custom = FeedPreset("Another Feed…", "")
-        ChoiceDialog(
-            title = "News Source",
-            options = FEEDS + custom,
-            label = { it.name },
-            subtitle = { it.url.ifBlank { "Type the address of any RSS or Atom feed" } },
-            selected = FEEDS.firstOrNull { it.url == prefs.feedUrl },
-            onDismiss = { pickFeed = false },
-            onPick = { feed ->
-                pickFeed = false
-                if (feed === custom) customFeed = true else vm.updateGlances { it.copy(feedUrl = feed.url, headlines = true) }
-            },
-        )
-    }
-    if (customFeed) {
-        TextEntryDialog(
-            title = "Feed Address",
-            initial = prefs.feedUrl,
-            placeholder = "https://…/rss.xml",
-            onDismiss = { customFeed = false },
-            onSave = { url ->
-                customFeed = false
-                if (url.startsWith("http")) vm.updateGlances { it.copy(feedUrl = url.trim(), headlines = true) }
-            },
-        )
-    }
     if (addReminder) {
         ReminderDialog(
             onDismiss = { addReminder = false },

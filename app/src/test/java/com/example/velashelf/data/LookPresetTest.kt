@@ -12,7 +12,6 @@ class LookPresetTest {
         photoStamp = 42L,
         iconPack = "com.example.icons",
         videoUri = "content://video",
-        subreddit = "SpacePorn",
         clickSounds = true,
         largerText = true,
         reduceMotion = true,
@@ -41,7 +40,6 @@ class LookPresetTest {
             assertEquals(mine.photoStamp, look.photoStamp)
             assertEquals(mine.iconPack, look.iconPack)
             assertEquals(mine.videoUri, look.videoUri)
-            assertEquals(mine.subreddit, look.subreddit)
             assertEquals(mine.clickSounds, look.clickSounds)
             assertEquals(mine.largerText, look.largerText)
             assertEquals(mine.reduceMotion, look.reduceMotion)

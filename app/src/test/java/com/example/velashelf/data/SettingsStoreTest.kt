@@ -28,7 +28,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 
 /**
- * Save & Restore and the watchlist both write VelaShelf's own formats; a quiet break in either
+ * Save & Restore writes VelaShelf's own format; a quiet break in it
  * loses someone's setup, so these pin them down.
  */
 class SettingsStoreTest {
@@ -88,33 +88,6 @@ class SettingsStoreTest {
         assertThrows(JSONException::class.java) { runBlocking { store.importJson("not a backup") } }
         // A refused file changes nothing.
         assertEquals("AURORA", data.data.first()[stringPreferencesKey("look_wallpaper")])
-    }
-
-    @Test fun watchlistSurvivesAwkwardTitles() = runBlocking {
-        val (store, _) = newStore("store")
-        val title = Title(
-            tmdbId = 95396, series = true, name = "Severance\tTab", year = "2022",
-            overview = "Line one\nline two", backdrop = "https://image.tmdb.org/b.jpg", poster = null,
-        )
-        store.updateWatchlist { listOf(WatchItem(title, setOf("com.apple.atve.androidtv.appletv", "com.netflix.ninja"), 42L)) }
-
-        val saved = store.watchlist.first().single()
-        assertEquals(95396L, saved.title.tmdbId)
-        assertTrue(saved.title.series)
-        // Tabs and line breaks would break the stored line, so they become spaces.
-        assertEquals("Severance Tab", saved.title.name)
-        assertEquals("Line one line two", saved.title.overview)
-        assertNull(saved.title.poster)
-        assertEquals(setOf("com.apple.atve.androidtv.appletv", "com.netflix.ninja"), saved.packages)
-        assertEquals(42L, saved.added)
-    }
-
-    @Test fun watchlistKeepsTheNewest200() = runBlocking {
-        val (store, _) = newStore("store")
-        store.updateWatchlist { (1..250).map { WatchItem(Title(it.toLong(), false, "Film $it"), emptySet(), it.toLong()) } }
-        val saved = store.watchlist.first()
-        assertEquals(200, saved.size)
-        assertEquals(1L, saved.first().title.tmdbId)
     }
 
     @Test fun playlistsKeepNamesAndOldOnesStillRead() = runBlocking {
