@@ -74,6 +74,7 @@ class SettingsStore internal constructor(private val store: DataStore<Preference
         const val ROWS_HIDDEN = "rows_hidden"
         const val SHELF_APP_SHOWS = "shelf_app_shows"
         const val SHELF_RECENTS = "shelf_recents"
+        const val SHELF_LIVE_BEHIND = "shelf_live_behind"
         // The apps this viewer opened last, newest first, comma-separated.
         const val RECENT_APPS = "recent_apps"
         // The channels this viewer watched last, newest first, one stream URL per line.
@@ -317,6 +318,7 @@ class SettingsStore internal constructor(private val store: DataStore<Preference
             }?.toSet().orEmpty(),
             appShows = p.bool(Keys.SHELF_APP_SHOWS) ?: true,
             recentApps = p.bool(Keys.SHELF_RECENTS) ?: true,
+            liveBehindApps = p.bool(Keys.SHELF_LIVE_BEHIND) ?: false,
         )
     }.distinctUntilChanged()
 
@@ -325,6 +327,7 @@ class SettingsStore internal constructor(private val store: DataStore<Preference
         putStr(Keys.ROWS_HIDDEN, rows.hidden.joinToString(",") { it.name })
         putBool(Keys.SHELF_APP_SHOWS, rows.appShows)
         putBool(Keys.SHELF_RECENTS, rows.recentApps)
+        putBool(Keys.SHELF_LIVE_BEHIND, rows.liveBehindApps)
         // Turning Jump Back In off forgets what was opened, so it isn't there when it's turned back on.
         if (!rows.recentApps) putStr(Keys.RECENT_APPS, null)
     }

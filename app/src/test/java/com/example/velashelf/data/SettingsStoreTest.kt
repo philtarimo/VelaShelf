@@ -45,6 +45,16 @@ class SettingsStoreTest {
 
     @After fun tearDown() = scopes.forEach { it.cancel() }
 
+    @Test fun liveTvBehindAllAppsIsOffUntilChosen() = runBlocking {
+        val (store, _) = newStore("rows")
+        assertFalse(store.rows.first().liveBehindApps)
+        store.setRows(store.rows.first().copy(liveBehindApps = true))
+        assertTrue(store.rows.first().liveBehindApps)
+        val (other, _) = newStore("rows2")
+        other.importJson(store.exportJson())
+        assertTrue(other.rows.first().liveBehindApps)
+    }
+
     @Test fun backupRoundTripKeepsEveryType() = runBlocking {
         val (source, sourceData) = newStore("source")
         sourceData.edit {

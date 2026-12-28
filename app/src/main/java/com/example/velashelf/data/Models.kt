@@ -318,6 +318,8 @@ data class RowsPrefs(
     val appShows: Boolean = true,
     /** The top shelf shows Jump Back In, the apps opened last, when there are no shows. */
     val recentApps: Boolean = true,
+    /** Any app with no shows of its own shows On Now, with the live picture behind; off, App Spotlight. */
+    val liveBehindApps: Boolean = false,
 ) {
     val visible: List<HomeRow> get() = order.filter { it !in hidden }
 }

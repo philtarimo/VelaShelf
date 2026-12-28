@@ -201,7 +201,7 @@ private sealed interface ShelfContent {
     /** Nothing: the wallpaper (or Live TV's picture) has the space. */
     data object None : ShelfContent
 
-    /** What's on now across the channels: for Live TV, and for other apps with nothing of their own to show. */
+    /** What's on now across the channels: for Live TV and, with Live TV Behind All Apps on, for apps with nothing of their own to show. */
     data object OnNow : ShelfContent
 
     /** The app's own shows: Continue Watching first, then its suggestions. */
@@ -738,12 +738,13 @@ fun HomeScreen(
     // The family rules that stop Live TV opening stop its picture on Home too. Looked at again each
     // minute, so bedtime and the daily limit take hold while Home is open.
     val livePictureAllowed = remember(minute, lockedApps, restricted, state) { liveAllowed() }
-    // Other apps fall back to channels only when Live TV itself is on this viewer's Home and may open.
-    val liveOnHome = livePictureAllowed && allTiles.any { it.isLiveTv }
+    // Other apps fall back to channels only with Live TV Behind All Apps on (it's off to begin with),
+    // and when Live TV itself is on this viewer's Home and may open.
+    val liveBehindApps = rows.liveBehindApps && livePictureAllowed && allTiles.any { it.isLiveTv }
     val shelfContent: ShelfContent = run {
-        // For a favorite, the first of: its own shows; then, when there are live channels, On Now
-        // with the live picture (for any favorite, not just Live TV); then App Spotlight with its
-        // color glow; Jump Back In for a folder; and the quiet view when there's nothing at all.
+        // For a favorite, the first of: its own shows; then, with Live TV Behind All Apps on and
+        // channels to show, On Now with the live picture; then App Spotlight with its color glow;
+        // Jump Back In for a folder; and the quiet view when there's nothing at all.
         val app = shelfApp
         val ownShelf = app != null && !app.isFolder
         when {
@@ -753,8 +754,8 @@ fun HomeScreen(
                 else -> ShelfContent.Quiet
             }
             ownShelf && rows.appShows && !tvContent.needsShell && shelfItemsFor(app).isNotEmpty() -> ShelfContent.Shows(app!!.id)
-            // No shows of its own: live TV, when there are channels, for every favorite.
-            ownShelf && liveOnHome && onNow.isNotEmpty() -> ShelfContent.OnNow
+            // No shows of its own: live TV, for a viewer who chose that.
+            ownShelf && liveBehindApps && onNow.isNotEmpty() -> ShelfContent.OnNow
             ownShelf -> ShelfContent.Spotlight(app!!.id)
             recents.isNotEmpty() -> ShelfContent.Recents
             else -> ShelfContent.Quiet
@@ -801,7 +802,7 @@ fun HomeScreen(
     }
     // The show or film highlighted in the top shelf, for the picture behind Home; null outside it.
     var shelfItem by remember { mutableStateOf<MediaItem?>(null) }
-    // ...and behind any favorite whose shelf is On Now (one with no shows of its own).
+    // ...and behind any favorite whose shelf is On Now (see Live TV Behind All Apps).
     val liveShown = livePictureAllowed && (liveTvFocused || ((shelfFocused || favoriteFocused) && shelfContent == ShelfContent.OnNow))
 
     val ambientApp =allTiles.firstOrNull { it.id == lastFocusedId } ?: state.dock.firstOrNull()

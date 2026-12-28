@@ -107,10 +107,17 @@ fun HomeRowsScreen(vm: LauncherViewModel) {
                 { vm.setRows(rows.copy(recentApps = it)) },
                 subtitle = "The apps you opened last, above a highlighted folder. Turning it off forgets them.",
             )
+            ToggleRow(
+                "Live TV Behind All Apps",
+                rows.liveBehindApps,
+                { vm.setRows(rows.copy(liveBehindApps = it)) },
+                subtitle = "An app with no shows of its own shows your channels on now, with the live picture behind. " +
+                    "While it plays it uses a tuner, or one of your playlist's streams.",
+            )
             Text(
-                "An app with no shows of its own shows your channels on now, with the live picture behind, " +
-                    "when you have channels; otherwise the app itself, in its own colors. With Live TV highlighted " +
-                    "and no channels yet, your live-TV apps (Pluto TV, Tubi, Plex…) show instead.",
+                "With Live TV highlighted, the shelf always shows your channels on now, or your live-TV apps " +
+                    "(Pluto TV, Tubi, Plex…) when you have no channels. An app with nothing else to show appears " +
+                    "itself, in its own colors.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = TextSecondary,
             )
