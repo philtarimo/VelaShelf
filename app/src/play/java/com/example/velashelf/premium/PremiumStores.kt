@@ -89,7 +89,15 @@ private class PlayPremiumStore(private val app: Context) : PremiumStore, Purchas
             .setProductDetailsParamsList(listOf(BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(product).build()))
             .build()
         val result = client.launchBillingFlow(activity, params)
-        if (result.responseCode != BillingClient.BillingResponseCode.OK) Log.w(TAG, "purchase sheet failed: ${result.responseCode} ${result.debugMessage}")
+        when (result.responseCode) {
+            BillingClient.BillingResponseCode.OK -> _state.update { it.copy(canBuy = true) }
+            BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> refresh()
+            else -> {
+                // The sheet didn't open (gone offline since the price was read): VelaShelf's own says so.
+                Log.w(TAG, "purchase sheet failed: ${result.responseCode} ${result.debugMessage}")
+                _state.update { it.copy(canBuy = false) }
+            }
+        }
     }
 
     override fun close() {

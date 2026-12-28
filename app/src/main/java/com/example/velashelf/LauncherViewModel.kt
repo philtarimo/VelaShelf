@@ -77,7 +77,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -326,22 +325,27 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     init {
         premiumStore.refresh()
         viewModelScope.launch {
-            // Playlists saved before the free days existed: the 7 days start now.
-            if (store.tv.first().playlists.isNotEmpty()) playlistTrial.start()
-            // Buying Premium brings the playlists' channels back at once.
-            premium.map { it.owned }.distinctUntilChanged().drop(1).collect { owned -> if (owned) liveTv.refresh(rescan = false) }
-        }
-        viewModelScope.launch {
-            // The free days running out while VelaShelf is open: the playlists' channels go then.
-            while (true) {
-                val start = playlistTrial.startedAt
-                val end = start?.plus(com.example.velashelf.premium.PlaylistTrial.LENGTH_MS)
-                val now = System.currentTimeMillis()
-                if (end != null && end > now) {
-                    delay((end - now).milliseconds)
-                    if (!premium.value.owned) liveTv.refresh(rescan = false)
-                } else {
-                    delay(1.hours) // not begun yet, or already over: look again later
+            // Playlists start their free days once any are saved, however they got there (added,
+            // restored from a backup, or from before the free days existed). Their channels come and
+            // go the moment that's due: bought, refunded, or the days over. Looked at every minute
+            // rather than waited for, since a wait stands still while the TV sleeps.
+            val everyMinute = flow {
+                while (true) {
+                    emit(Unit)
+                    delay(1.minutes)
+                }
+            }
+            var open = playlistsOpen()
+            combine(
+                premium.map { it.owned }.distinctUntilChanged(),
+                store.tv.map { it.playlists.isNotEmpty() }.distinctUntilChanged(),
+                everyMinute,
+            ) { owned, saved, _ -> owned to saved }.collect { (owned, saved) ->
+                if (saved && !owned) playlistTrial.start()
+                val now = playlistsOpen()
+                if (now != open) {
+                    open = now
+                    if (saved) liveTv.refresh(rescan = false)
                 }
             }
         }
@@ -1156,6 +1160,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     suspend fun importSettingsJson(json: String): String? = withContext(Dispatchers.IO) {
         runCatching {
             store.importJson(json)
+            // The backup's tuners, streams and playlists, without waiting for the next scan.
+            withContext(Dispatchers.Main) { liveTv.refresh(rescan = false) }
             // A backup from before the allowed-apps list gives its kids viewers one now.
             store.profiles.first().profiles.filter { it.kids }.forEach { startAllowList(it.id) }
             null
@@ -1218,7 +1224,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun addPlaylist(name: String, url: String, guide: String) = viewModelScope.launch {
-        playlistTrial.start()
+        if (!premium.value.owned) playlistTrial.start()
         store.addPlaylist(com.example.velashelf.data.SavedPlaylist(name.trim(), url.trim(), guide.trim()))
         liveTv.refresh(rescan = false)
     }

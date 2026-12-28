@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
  *
  * Premium: the carved screensaver frames, the gallery collections beyond Famous Paintings, a
  * video wallpaper, more than one viewer, and M3U playlists in Live TV after 7 free days
- * ([PlaylistTrial]). Live TV itself, its guide and channel favorites stay free. Settings already chosen before Premium existed stay.
+ * ([PlaylistTrial]). Settings already chosen before Premium existed stay.
  *
  * Free for everyone: Home and its top shelf, launching apps, Live TV, the weather, the default
  * screensaver (Famous Paintings, your own photos or wallpaper, in your TV's own frame), every photo
@@ -68,42 +68,50 @@ class PremiumAccess(val owned: Boolean, val sold: Boolean = true, val ask: (feat
 
 val LocalPremium = staticCompositionLocalOf { PremiumAccess(owned = true, sold = false, ask = {}) }
 
-
 /**
- * M3U playlists in Live TV: free for 7 days from the first one added, then part of Premium.
+ * M3U playlists in Live TV: free for 7 days from the first one saved, then part of Premium.
  * Antenna channels, single streams, the guide and channel favorites stay free. After the 7 days
  * the playlists stay saved (nothing to set up again after buying) but their channels don't load.
  *
- * The start is kept on this TV only (not in backups), so restoring a backup doesn't restart it.
+ * The start isn't part of Save & Restore, so restoring a backup doesn't restart it.
+ *
+ * Many TV boxes have no battery for their clock: they start up years in the past until the network
+ * sets the time. Such a time ([CLOCK_FLOOR]) never starts the 7 days and never ends them.
  */
 class PlaylistTrial(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("premium", Context.MODE_PRIVATE)
 
-    /** When the 7 days began; null until a playlist is first added. */
+    /** When the 7 days began; null until a playlist is first saved. */
     val startedAt: Long? get() = prefs.getLong(KEY_START, 0L).takeIf { it > 0L }
 
-    /** Starts the 7 days, if they haven't begun. */
+    /** Starts the 7 days, if they haven't begun and the clock is set. */
     fun start(now: Long = System.currentTimeMillis()) {
-        if (startedAt == null) prefs.edit().putLong(KEY_START, now).apply()
+        if (startedAt == null && now >= CLOCK_FLOOR) prefs.edit().putLong(KEY_START, now).apply()
     }
 
-    /** Within the 7 days, or not begun yet. A clock set back before the start counts as over. */
-    fun open(now: Long = System.currentTimeMillis()): Boolean {
-        val start = startedAt ?: return true
-        return now in start until start + LENGTH_MS
-    }
+    /** Within the 7 days, or not begun yet. */
+    fun open(now: Long = System.currentTimeMillis()): Boolean = isOpen(startedAt, now)
 
-    /** Whole days left (1 on the last day); 0 once over; [DAYS] before it begins. */
-    fun daysLeft(now: Long = System.currentTimeMillis()): Int {
-        val start = startedAt ?: return DAYS
-        if (!open(now)) return 0
-        return ((start + LENGTH_MS - now + DAY_MS - 1) / DAY_MS).toInt()
-    }
+    /** Whole days left (1 on the last day); 0 once over; [DAYS] before they begin. */
+    fun daysLeft(now: Long = System.currentTimeMillis()): Int = daysLeft(startedAt, now)
 
     companion object {
         const val DAYS = 7
         private const val DAY_MS = 24 * 60 * 60 * 1000L
-        const val LENGTH_MS = DAYS * DAY_MS
+        private const val LENGTH_MS = DAYS * DAY_MS
         private const val KEY_START = "playlist_trial_start"
+
+        /** December 1, 2026, before Premium existed: a clock earlier than this isn't set yet. */
+        internal const val CLOCK_FLOOR = 1_796_083_200_000L
+
+        /** A clock put back more than a day before the start counts as over; less is a correction. */
+        internal fun isOpen(start: Long?, now: Long): Boolean =
+            start == null || now < CLOCK_FLOOR || now in (start - DAY_MS) until (start + LENGTH_MS)
+
+        internal fun daysLeft(start: Long?, now: Long): Int = when {
+            start == null || now < CLOCK_FLOOR -> DAYS
+            !isOpen(start, now) -> 0
+            else -> ((start + LENGTH_MS - now + DAY_MS - 1) / DAY_MS).toInt().coerceAtMost(DAYS)
+        }
     }
 }

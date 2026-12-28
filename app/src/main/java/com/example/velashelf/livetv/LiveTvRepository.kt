@@ -37,15 +37,14 @@ data class LiveTvState(
  * guide: whether it has one, how many of its channels the guide covers once loaded, or why a
  * guide couldn't be read.
  */
-/** A playlist's status once its 7 free days are over without Premium. */
-const val PLAYLIST_NEEDS_PREMIUM = "Part of Premium: the 7 free days are over"
-
 data class PlaylistStatus(
     val channels: Int = 0,
     val error: String? = null,
     val hasGuide: Boolean = false,
     val guideMatched: Int? = null,
     val guideError: String? = null,
+    /** Not loaded: its 7 free days are over and Premium isn't owned. */
+    val needsPremium: Boolean = false,
 )
 
 /** Merges auto-discovered HDHomeRun tuners, manual tuner IPs, custom streams and M3U playlists. */
@@ -137,7 +136,7 @@ class LiveTvRepository(
                     },
                     onFailure = { PlaylistStatus(error = shortReason(it)) },
                 )
-            }.let { status -> if (allowed) status else prefs.playlists.associate { it.url to PlaylistStatus(error = PLAYLIST_NEEDS_PREMIUM) } }
+            }.let { status -> if (allowed) status else prefs.playlists.associate { it.url to PlaylistStatus(needsPremium = true) } }
             // Off the main thread: a playlist can hold thousands of channels, and sorting and
             // de-duplicating them there would freeze the remote while it ran.
             val (channels, urls) = withContext(Dispatchers.Default) {
@@ -159,6 +158,7 @@ class LiveTvRepository(
                 hasScanned = true,
                 status = when {
                     channels.isNotEmpty() -> "${channels.size} channels available"
+                    !allowed && prefs.playlists.isNotEmpty() -> "Your playlists are part of Premium: the 7 free days are over"
                     tuners.isEmpty() -> "No HDHomeRun tuners found on your network"
                     else -> "No channels found"
                 },

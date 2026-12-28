@@ -105,7 +105,7 @@ fun HomeRowsScreen(vm: LauncherViewModel) {
                 "Jump Back In",
                 rows.recentApps,
                 { vm.setRows(rows.copy(recentApps = it)) },
-                subtitle = "The apps you opened last, when there are no shows to show above the highlighted app. Turning it off forgets them.",
+                subtitle = "The apps you opened last, above a highlighted folder. Turning it off forgets them.",
             )
             Text(
                 "An app with no shows of its own shows your channels on now, with the live picture behind, " +

@@ -308,6 +308,13 @@ class MainActivity : ComponentActivity() {
         // Premium: where it stands, and the feature the viewer just picked that needs it (the sheet).
         val premium by vm.premium.collectAsStateWithLifecycle()
         var premiumAsk by remember { mutableStateOf<String?>(null) }
+        // Kept while nothing changes: a new one would redraw every screen each time.
+        val premiumAccess = remember(premium.owned, premium.sold) {
+            PremiumAccess(premium.owned, premium.sold) { feature ->
+                vm.premiumStore.refresh()
+                premiumAsk = feature
+            }
+        }
         var pinFor by remember { mutableStateOf<Gate?>(null) }
         var choosingProfile by remember { mutableStateOf(false) }
         var shellBusy by remember { mutableStateOf(false) }
@@ -517,7 +524,7 @@ class MainActivity : ComponentActivity() {
                     LocalWallpaper provides wallpaper,
                     LocalLook provides look,
                     LocalArtEpoch provides artEpoch,
-                    LocalPremium provides PremiumAccess(premium.owned, premium.sold) { feature -> vm.premiumStore.refresh(); premiumAsk = feature },
+                    LocalPremium provides premiumAccess,
                 ) {
                     AnimatedContent(
                         targetState = screen,
@@ -536,6 +543,7 @@ class MainActivity : ComponentActivity() {
                                 liveTv = liveTv,
                                 recentApps = recentApps,
                                 recentChannels = recentChannels,
+                                liveAllowed = { vm.checkLaunch(LauncherApp.LiveTv) == LaunchBlock.NONE },
                                 state = home,
                                 rows = rows,
                                 tvContent = tvContent,

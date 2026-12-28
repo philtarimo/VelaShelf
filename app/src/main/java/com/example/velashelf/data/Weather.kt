@@ -72,7 +72,7 @@ fun defaultFahrenheit(): Boolean =
  * page alike, kept half an hour.
  *
  * City search uses Android's own place lookup, and OpenStreetMap's Nominatim (ODbL, credited)
- * only on a TV without one: one search per press of Search, as Nominatim's policy asks.
+ * only when that finds nothing or isn't there: one search per press of Search, as Nominatim's policy asks.
  */
 object WeatherSource {
 
@@ -128,59 +128,64 @@ object WeatherSource {
     suspend fun current(prefs: WeatherPrefs): WeatherNow? = withContext(Dispatchers.IO) {
         val place = prefs.place ?: return@withContext null
         runCatching {
-            val series = series(prefs)
-            val now = System.currentTimeMillis()
-            val at = series.lastOrNull { it.time <= now } ?: series.first()
-            val (high, low) = dayRange(prefs, localDay(now), series)
-            val symbol = at.symbol1 ?: at.symbol6 ?: at.symbol12
-            WeatherNow(
-                temperature = unit(at.temperature, prefs),
-                high = high?.let { unit(it, prefs) },
-                low = low?.let { unit(it, prefs) },
-                sky = skyOf(symbol),
-                isDay = isDay(symbol, at.time),
-                summary = summaryOf(symbol),
-                place = place,
-            )
+            nowFrom(place, series(prefs), prefs, System.currentTimeMillis())
         }.getOrElse {
             Log.w(TAG, "weather failed", it)
             null
         }
     }
 
+    internal fun nowFrom(place: String, series: List<Point>, prefs: WeatherPrefs, now: Long): WeatherNow {
+        val at = series.lastOrNull { it.time <= now } ?: series.first()
+        val (high, low) = dayRange(prefs, localDay(now), series, now)
+        val symbol = at.symbol1 ?: at.symbol6 ?: at.symbol12
+        return WeatherNow(
+            temperature = unit(at.temperature, prefs),
+            high = high?.let { unit(it, prefs) },
+            low = low?.let { unit(it, prefs) },
+            sky = skyOf(symbol),
+            isDay = isDay(symbol, at.time),
+            summary = summaryOf(symbol),
+            place = place,
+        )
+    }
+
     /** The next 12 hours and the next 7 days for the saved place; null when off or unreachable. */
     suspend fun forecast(prefs: WeatherPrefs): Forecast? = withContext(Dispatchers.IO) {
         val place = prefs.place ?: return@withContext null
         runCatching {
-            val series = series(prefs)
-            val now = System.currentTimeMillis()
-            val hours = series.filter { it.time + 3_600_000 > now && it.symbol1 != null }.take(12).map {
-                HourForecast(it.time, unit(it.temperature, prefs), skyOf(it.symbol1), isDay(it.symbol1, it.time))
-            }
-            val days = series.groupBy { localDay(it.time) }.entries.sortedBy { it.key }.take(7).mapNotNull { (day, points) ->
-                val (high, low) = dayRange(prefs, day, series)
-                if (high == null || low == null) return@mapNotNull null
-                // The day's look: the forecast nearest midday.
-                val noon = points.minBy { kotlin.math.abs(localHour(it.time) - 12) }
-                val symbol = noon.symbol6 ?: noon.symbol12 ?: noon.symbol1
-                DayForecast(
-                    date = points.first().time,
-                    high = unit(high, prefs),
-                    low = unit(low, prefs),
-                    sky = skyOf(symbol),
-                    summary = summaryOf(symbol),
-                    rainChance = points.mapNotNull { it.rainChance }.maxOrNull()?.roundToInt(),
-                )
-            }
-            Forecast(place, hours, days)
+            forecastFrom(place, series(prefs), prefs, System.currentTimeMillis())
         }.getOrElse {
             Log.w(TAG, "forecast failed", it)
             null
         }
     }
 
+    internal fun forecastFrom(place: String, series: List<Point>, prefs: WeatherPrefs, now: Long): Forecast {
+        val hours = series.filter { it.time + 3_600_000 > now && it.symbol1 != null }.take(12).map {
+            HourForecast(it.time, unit(it.temperature, prefs), skyOf(it.symbol1), isDay(it.symbol1, it.time))
+        }
+        // Just after midnight the forecast can still begin in yesterday's last hour: start from today.
+        val days = series.filter { localDay(it.time) >= localDay(now) }.groupBy { localDay(it.time) }.entries.sortedBy { it.key }.take(7).mapNotNull { (day, points) ->
+            val (high, low) = dayRange(prefs, day, series, now)
+            if (high == null || low == null) return@mapNotNull null
+            // The day's look: the forecast nearest midday.
+            val noon = points.minBy { kotlin.math.abs(localHour(it.time) - 12) }
+            val symbol = noon.symbol6 ?: noon.symbol12 ?: noon.symbol1
+            DayForecast(
+                date = points.first().time,
+                high = unit(high, prefs),
+                low = unit(low, prefs),
+                sky = skyOf(symbol),
+                summary = summaryOf(symbol),
+                rainChance = points.mapNotNull { it.rainChance }.maxOrNull()?.roundToInt(),
+            )
+        }
+        return Forecast(place, hours, days)
+    }
+
     /** One point of MET's forecast. Temperatures in °C. */
-    private class Point(
+    internal class Point(
         val time: Long,
         val temperature: Double,
         val max6: Double?,
@@ -203,8 +208,15 @@ object WeatherSource {
         cached?.takeIf { it.lat == lat && it.lon == lon && System.currentTimeMillis() < it.expires }?.let { return it.points }
         val url = String.format(Locale.US, "https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=%.4f&lon=%.4f", lat, lon)
         val body = Http.stream(url, timeoutMs = 10_000, headers = agent) { it.bufferedReader().readText() }
+        val points = parse(body)
+        check(points.isNotEmpty()) { "empty forecast" }
+        cached = Cached(lat, lon, System.currentTimeMillis() + 30 * 60_000L, points)
+        points
+    }
+
+    internal fun parse(body: String): List<Point> {
         val series = JSONObject(body).getJSONObject("properties").getJSONArray("timeseries")
-        val points = buildList {
+        return buildList {
             for (i in 0 until series.length()) {
                 val entry = series.optJSONObject(i) ?: continue
                 val time = parseTime(entry.optString("time")) ?: continue
@@ -224,9 +236,6 @@ object WeatherSource {
                 )
             }
         }
-        check(points.isNotEmpty()) { "empty forecast" }
-        cached = Cached(lat, lon, System.currentTimeMillis() + 30 * 60_000L, points)
-        points
     }
 
     private fun round4(v: Double) = Math.round(v * 10_000.0) / 10_000.0
@@ -238,7 +247,7 @@ object WeatherSource {
      * day's, not the night's. Only temperatures whose hour has come are kept, so a forecast that
      * changes its mind about later is always taken as it now stands.
      */
-    private fun dayRange(prefs: WeatherPrefs, day: Long, series: List<Point>): Pair<Double?, Double?> {
+    private fun dayRange(prefs: WeatherPrefs, day: Long, series: List<Point>, now: Long): Pair<Double?, Double?> {
         val highs = mutableListOf<Double>()
         val lows = mutableListOf<Double>()
         for (p in series) {
@@ -250,7 +259,6 @@ object WeatherSource {
                 p.min6?.let { lows += it }
             }
         }
-        val now = System.currentTimeMillis()
         val today = localDay(now)
         if (day == today) {
             val key = "${round4(prefs.lat)},${round4(prefs.lon)},$day"

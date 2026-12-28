@@ -301,6 +301,8 @@ fun HomeScreen(
     recentApps: List<String> = emptyList(),
     /** This viewer's recently watched channels (stream URLs), newest first: On Now leads with them. */
     recentChannels: List<String> = emptyList(),
+    /** False while a family rule (PIN lock, bedtime, daily limit) keeps Live TV shut: no live picture then. */
+    liveAllowed: () -> Boolean = { true },
     onFocusedIdChange: (String) -> Unit,
     actions: HomeActions,
 ) {
@@ -733,8 +735,11 @@ fun HomeScreen(
     // Only apps on this viewer's Home (folders included): hidden apps stay hidden, and a kids
     // viewer only sees what a parent allowed.
     val liveApps = remember(allTiles) { LiveTvApps.find(context, allTiles + allTiles.flatMap { it.folderApps }) }
-    // Other apps fall back to channels only when Live TV itself is on this viewer's Home.
-    val liveOnHome = allTiles.any { it.isLiveTv }
+    // The family rules that stop Live TV opening stop its picture on Home too. Looked at again each
+    // minute, so bedtime and the daily limit take hold while Home is open.
+    val livePictureAllowed = remember(minute, lockedApps, restricted, state) { liveAllowed() }
+    // Other apps fall back to channels only when Live TV itself is on this viewer's Home and may open.
+    val liveOnHome = livePictureAllowed && allTiles.any { it.isLiveTv }
     val shelfContent: ShelfContent = run {
         // For a favorite, the first of: its own shows; then, when there are live channels, On Now
         // with the live picture (for any favorite, not just Live TV); then App Spotlight with its
@@ -789,10 +794,15 @@ fun HomeScreen(
     LaunchedEffect(recents.firstOrNull()?.id) { rowState("shelf:recents").scrollToItem(0) }
     LaunchedEffect(onNow.firstOrNull()?.channel?.url) { rowState("shelf:onnow").scrollToItem(0) }
     var shelfFocused by remember { mutableStateOf(false) }
+    // The shelf's content changed while the viewer was in it (channels arrived, or went): what had
+    // focus is going, so focus moves to the favorite below rather than getting lost.
+    LaunchedEffect(shelfContent) {
+        if (shelfFocused) shelfApp?.let { requesterFor(it.id).requestFocusSafely() }
+    }
     // The show or film highlighted in the top shelf, for the picture behind Home; null outside it.
     var shelfItem by remember { mutableStateOf<MediaItem?>(null) }
     // ...and behind any favorite whose shelf is On Now (one with no shows of its own).
-    val liveShown = liveTvFocused || ((shelfFocused || favoriteFocused) && shelfContent == ShelfContent.OnNow)
+    val liveShown = livePictureAllowed && (liveTvFocused || ((shelfFocused || favoriteFocused) && shelfContent == ShelfContent.OnNow))
 
     val ambientApp =allTiles.firstOrNull { it.id == lastFocusedId } ?: state.dock.firstOrNull()
     var ambientTarget by remember { mutableStateOf(Color.Transparent) }

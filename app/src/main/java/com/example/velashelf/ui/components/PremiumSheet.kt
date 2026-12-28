@@ -47,7 +47,7 @@ fun PremiumSheet(feature: String, state: PremiumState, onBuy: () -> Unit, onDism
     // Pressed while Google Play couldn't sell it yet (offline, or not signed in to Play): say so.
     var tried by remember { mutableStateOf(false) }
     GlassDialog(
-        title = if (feature.isBlank()) "VelaShelf Premium" else "$feature is part of VelaShelf Premium",
+        title = if (feature.isBlank()) "VelaShelf Premium" else "VelaShelf Premium: $feature",
         onDismiss = onDismiss,
         message = premiumPriceLine(state),
         width = 680,

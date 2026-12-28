@@ -118,7 +118,7 @@ fun LiveTvSettingsScreen(
     val savedPlaylists by androidx.compose.runtime.rememberUpdatedState(prefs.playlists)
     val noticeAccepted by androidx.compose.runtime.rememberUpdatedState(prefs.streamsNoticeAccepted)
     val phoneForm = remember {
-        PhoneAddForm(taken = { url -> savedPlaylists.any { it.url == url } }, waitsForNotice = { !noticeAccepted })
+        PhoneAddForm(taken = { url -> savedPlaylists.any { it.url == url } }, waitsForNotice = { !noticeAccepted }, needsPremium = { !playlistsOpen() })
     }
     androidx.compose.runtime.DisposableEffect(phoneForm) {
         phoneForm.start()
@@ -447,12 +447,13 @@ fun LiveTvSettingsScreen(
             val status = state.playlistStatus[playlist.url]
             val loaded = when {
                 status == null -> if (state.scanning) "Loading…" else "Not loaded yet"
+                status.needsPremium -> "Part of Premium: the 7 free days are over"
                 status.error != null -> "Couldn't load: ${status.error}"
                 status.channels == 1 -> "1 channel"
                 else -> "${status.channels} channels"
             }
             val guide = when {
-                status == null || status.error != null -> null
+                status == null || status.error != null || status.needsPremium -> null
                 !status.hasGuide -> "No guide"
                 status.guideError != null -> "Guide couldn't load: ${status.guideError}"
                 status.guideMatched == null -> "Guide loading…"

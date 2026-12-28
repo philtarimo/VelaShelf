@@ -188,12 +188,24 @@ private fun ReminderDialog(onDismiss: () -> Unit, onSave: (String, Long) -> Unit
 fun ForecastScreen(vm: LauncherViewModel, onOpenWeatherSettings: () -> Unit) {
     val context = LocalContext.current
     val prefs by vm.weatherPrefs.collectAsStateWithLifecycle()
-    val forecast by produceState<Forecast?>(null, prefs) { value = vm.forecast() }
+    var failed by remember { mutableStateOf(false) }
+    // Offline or the service down: says so, and keeps trying while the page is open.
+    val forecast by produceState<Forecast?>(null, prefs) {
+        while (prefs.place != null) {
+            val found = vm.forecast()
+            failed = found == null
+            if (found != null) {
+                value = found
+                break
+            }
+            kotlinx.coroutines.delay(30_000)
+        }
+    }
     val hourFormat = remember { SimpleDateFormat(if (DateFormat.is24HourFormat(context)) "H:mm" else "h a", Locale.getDefault()) }
     val dayFormat = remember { SimpleDateFormat("EEEE", Locale.getDefault()) }
     val unit = if (prefs.fahrenheit) "°F" else "°C"
 
-    SettingsPage(prefs.place ?: "Weather", if (forecast == null) "Loading the forecast…" else "Next 12 hours and the week ahead, in $unit") { first ->
+    SettingsPage(prefs.place ?: "Weather", if (forecast == null && failed) "Couldn't reach the weather service. Trying again…" else if (forecast == null) "Loading the forecast…" else "Next 12 hours and the week ahead, in $unit") { first ->
         val f = forecast
         if (f != null) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 6.dp)) {

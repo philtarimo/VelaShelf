@@ -165,7 +165,7 @@ fun WeatherScreen(
             }
         }
         Text(
-            "Weather: MET Norway (CC BY 4.0). Places: your TV's place lookup, or OpenStreetMap contributors. Only the chosen city's coordinates are sent.",
+            "Weather: MET Norway (CC BY 4.0). Places: your TV's place lookup, or OpenStreetMap contributors. Only the city name you search for and the chosen city's coordinates are sent.",
             style = MaterialTheme.typography.bodyMedium,
             color = TextSecondary,
         )

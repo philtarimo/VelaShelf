@@ -33,7 +33,7 @@ Some features fetch public information from the internet. These requests carry o
 | Feature | Service | What is sent |
 |---|---|---|
 | Weather | MET Norway (the Norwegian Meteorological Institute) | The coordinates of the city you choose |
-| Finding a city for the weather | Your TV's own place lookup (Google), or OpenStreetMap's Nominatim on a TV without one | The city name you type |
+| Finding a city for the weather | Your TV's own place lookup (Google), or OpenStreetMap's Nominatim when that isn't available or finds nothing | The city name you type |
 | Screensaver art, photos and the Picture of the Day wallpaper | Art Institute of Chicago, The Met, Cleveland Museum of Art, NASA, Wikimedia | Nothing personal; VelaShelf just downloads pictures |
 | Live TV | HDHomeRun's lookup service, and the stream or playlist addresses you add | Nothing personal |
 

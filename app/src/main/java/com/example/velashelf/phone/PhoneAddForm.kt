@@ -19,6 +19,8 @@ class PhoneAddForm(
     private val taken: (String) -> Boolean,
     /** True until the streams notice has been accepted on the TV; adds then wait for it there. */
     private val waitsForNotice: () -> Boolean,
+    /** True when playlists need Premium; the TV then offers it, and the phone says so. */
+    private val needsPremium: () -> Boolean = { false },
 ) {
 
     /** What the phone asked to add. [guide] is blank for a stream, or a playlist without one. */
@@ -58,6 +60,7 @@ class PhoneAddForm(
                 if (problem != null) return@LanServer reply(problem)
                 val waiting = waitsForNotice()
                 if (!_added.tryEmit(Submission(playlist, name, url, guide))) return@LanServer reply("The TV is busy. Try again in a moment.")
+                if (playlist && needsPremium()) return@LanServer reply("Playlists are part of VelaShelf Premium. Get it on the TV, then add this again.")
                 Response.json("""{"ok":true,"waiting":$waiting}""")
             }
             else -> Response.text(404, "Not found")
